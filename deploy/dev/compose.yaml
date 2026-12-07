@@ -1,0 +1,99 @@
+# Local development stack: a complete single-node Servera on Docker Desktop.
+#   make dev       build and start
+#   make dev-logs  follow logs
+#   make dev-down  stop (data is kept in named volumes)
+#
+# Dashboard: http://servera.localhost   (or http://localhost:8080 directly)
+# Apps:      http://<service>-<project>.servera.localhost
+
+name: servera
+
+services:
+  servera-db:
+    image: postgres:18-alpine
+    container_name: servera-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: servera
+      POSTGRES_PASSWORD: ${SERVERA_DB_PASSWORD:?run make dev to generate deploy/dev/.env}
+      POSTGRES_DB: servera
+    volumes:
+      - servera-db:/var/lib/postgresql
+    networks: [servera-system]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U servera -d servera"]
+      interval: 5s
+      retries: 20
+
+  servera-server:
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: server }
+    image: servera/server:dev
+    container_name: servera-server
+    restart: unless-stopped
+    depends_on:
+      servera-db: { condition: service_healthy }
+    environment:
+      SERVERA_DATABASE_URL: postgres://servera:${SERVERA_DB_PASSWORD}@servera-db:5432/servera?sslmode=disable
+      SERVERA_SECRET_KEY: ${SERVERA_SECRET_KEY:?run make dev to generate deploy/dev/.env}
+      SERVERA_BASE_DOMAIN: servera.localhost
+      SERVERA_PANEL_DOMAIN: servera.localhost
+      SERVERA_PANEL_UPSTREAM: servera-server:8080
+      SERVERA_DEV_ORIGIN: http://localhost:5173
+      SERVERA_GITHUB_TOKEN: ${SERVERA_GITHUB_TOKEN:-}
+      SERVERA_BOOTSTRAP_NODE_NAME: local
+      SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?run make dev to generate deploy/dev/.env}
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [servera-system]
+
+  servera-agent:
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: agent }
+    image: servera/agent:dev
+    container_name: servera-agent
+    restart: unless-stopped
+    depends_on: [servera-server, servera-buildkit, servera-edge]
+    environment:
+      SERVERA_SERVER_URL: ws://servera-server:8080/api/agent/connect
+      SERVERA_NODE_TOKEN: ${SERVERA_NODE_TOKEN}
+      SERVERA_BUILDKIT_ADDR: tcp://servera-buildkit:1234
+      SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
+      SERVERA_ASK_URL: http://servera-agent:9090/ask
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - servera-data:/var/lib/servera
+      - servera-edge-admin:/run/servera-edge
+    networks: [servera-system]
+
+  servera-edge:
+    image: caddy:2.11-alpine
+    container_name: servera-edge
+    restart: unless-stopped
+    command: ["caddy", "run", "--config", "/etc/servera/caddy.json", "--resume"]
+    volumes:
+      - ./caddy.json:/etc/servera/caddy.json:ro
+      - servera-edge-data:/data
+      - servera-edge-config:/config
+      - servera-edge-admin:/run/servera-edge
+    ports: ["80:80", "443:443"]
+    networks: [servera-system]
+
+  servera-buildkit:
+    image: moby/buildkit:v0.35.1
+    container_name: servera-buildkit
+    restart: unless-stopped
+    privileged: true
+    command: ["--addr", "tcp://0.0.0.0:1234"]
+    volumes:
+      - servera-buildkit:/var/lib/buildkit
+    networks: [servera-system]
+
+networks:
+  servera-system:
+    name: servera-system
+
+volumes:
+  servera-db:
+  servera-data:
+  servera-edge-data:
+  servera-edge-config:
+  servera-edge-admin:
+  servera-buildkit:

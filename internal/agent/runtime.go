@@ -1,0 +1,465 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// Labels put on every object Servera manages. Objects without the managed label are
+// never touched, so Servera can share a Docker host with other software.
+const (
+	LabelManaged     = "dev.servera.managed"
+	LabelKind        = "dev.servera.kind" // workload, exec, system
+	LabelDeployment  = "dev.servera.deployment"
+	LabelService     = "dev.servera.service"
+	LabelEnvironment = "dev.servera.environment"
+	LabelConfigHash  = "dev.servera.config-hash"
+	LabelReplica     = "dev.servera.replica"
+)
+
+// Runtime converges Docker to a DesiredState and reports what is running.
+type Runtime struct {
+	docker *client.Client
+	log    *slog.Logger
+	// systemContainers are joined to every environment network (edge proxy, agent itself)
+	// so they can route to and health-check workloads.
+	systemContainers []string
+
+	mu     sync.Mutex
+	health map[string]*healthState // container name → health tracking
+}
+
+type healthState struct {
+	hash      string
+	started   time.Time
+	healthy   bool
+	failed    bool
+	detail    string
+	cancel    context.CancelFunc
+	lastCheck time.Time
+}
+
+func NewRuntime(docker *client.Client, log *slog.Logger, systemContainers []string) *Runtime {
+	return &Runtime{docker: docker, log: log, systemContainers: systemContainers, health: map[string]*healthState{}}
+}
+
+// Apply converges the node to the desired state. It is idempotent and safe to call
+// repeatedly; every step checks current state first.
+func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
+	var errs []error
+	for _, n := range ds.Networks {
+		if err := r.ensureNetwork(ctx, n.Name); err != nil {
+			errs = append(errs, fmt.Errorf("network %s: %w", n.Name, err))
+		}
+	}
+	for _, v := range ds.Volumes {
+		if err := r.ensureVolume(ctx, v.Name); err != nil {
+			errs = append(errs, fmt.Errorf("volume %s: %w", v.Name, err))
+		}
+	}
+
+	existing, err := r.listWorkloads(ctx)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	want := map[string]protocol.Workload{}
+	for _, w := range ds.Workloads {
+		want[w.Name] = w
+	}
+
+	// Create or replace.
+	for _, w := range ds.Workloads {
+		cur, ok := existing[w.Name]
+		if ok && cur.Labels[LabelConfigHash] == w.ConfigHash {
+			if cur.State != container.StateRunning && cur.State != container.StateRestarting && w.Restart == "always" {
+				if _, err := r.docker.ContainerStart(ctx, cur.ID, client.ContainerStartOptions{}); err != nil {
+					errs = append(errs, fmt.Errorf("start %s: %w", w.Name, err))
+				}
+			}
+			continue
+		}
+		if ok {
+			r.log.Info("replacing workload, config changed", "name", w.Name)
+			if err := r.removeContainer(ctx, cur.ID, 10); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		if err := r.createWorkload(ctx, w); err != nil {
+			errs = append(errs, fmt.Errorf("create %s: %w", w.Name, err))
+			r.setHealth(w.Name, w.ConfigHash, false, true, err.Error())
+		}
+	}
+
+	// Remove workloads that are no longer desired.
+	for name, cur := range existing {
+		if _, ok := want[name]; ok {
+			continue
+		}
+		timeout := 10
+		if t, err := strconv.Atoi(cur.Labels["dev.servera.stop-timeout"]); err == nil {
+			timeout = t
+		}
+		r.log.Info("removing workload", "name", name)
+		if err := r.removeContainer(ctx, cur.ID, timeout); err != nil {
+			errs = append(errs, err)
+		}
+		r.dropHealth(name)
+	}
+
+	// Make sure system containers can reach every environment network.
+	for _, n := range ds.Networks {
+		for _, sc := range r.systemContainers {
+			if err := r.connect(ctx, n.Name, sc, nil); err != nil {
+				errs = append(errs, fmt.Errorf("connect %s to %s: %w", sc, n.Name, err))
+			}
+		}
+	}
+
+	// Start health checks for workloads that need one.
+	for _, w := range ds.Workloads {
+		r.ensureHealthCheck(ctx, w)
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Runtime) ensureNetwork(ctx context.Context, name string) error {
+	if _, err := r.docker.NetworkInspect(ctx, name, client.NetworkInspectOptions{}); err == nil {
+		return nil
+	}
+	_, err := r.docker.NetworkCreate(ctx, name, client.NetworkCreateOptions{
+		Driver: "bridge",
+		Labels: map[string]string{LabelManaged: "true"},
+	})
+	if err != nil && strings.Contains(err.Error(), "already exists") {
+		return nil
+	}
+	return err
+}
+
+func (r *Runtime) ensureVolume(ctx context.Context, name string) error {
+	if _, err := r.docker.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); err == nil {
+		return nil
+	}
+	_, err := r.docker.VolumeCreate(ctx, client.VolumeCreateOptions{
+		Name:   name,
+		Labels: map[string]string{LabelManaged: "true"},
+	})
+	return err
+}
+
+func (r *Runtime) connect(ctx context.Context, networkName, containerName string, aliases []string) error {
+	_, err := r.docker.NetworkConnect(ctx, networkName, client.NetworkConnectOptions{
+		Container:      containerName,
+		EndpointConfig: &network.EndpointSettings{Aliases: aliases},
+	})
+	if err != nil && (strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "already attached")) {
+		return nil
+	}
+	return err
+}
+
+// listWorkloads returns managed workload containers by name.
+func (r *Runtime) listWorkloads(ctx context.Context) (map[string]container.Summary, error) {
+	res, err := r.docker.ContainerList(ctx, client.ContainerListOptions{
+		All:     true,
+		Filters: client.Filters{}.Add("label", LabelManaged+"=true").Add("label", LabelKind+"=workload"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]container.Summary{}
+	for _, c := range res.Items {
+		if len(c.Names) > 0 {
+			out[strings.TrimPrefix(c.Names[0], "/")] = c
+		}
+	}
+	return out, nil
+}
+
+func (r *Runtime) createWorkload(ctx context.Context, w protocol.Workload) error {
+	if err := r.ensureImage(ctx, w.Image); err != nil {
+		return err
+	}
+	env := make([]string, 0, len(w.Env))
+	for k, v := range w.Env {
+		env = append(env, k+"="+v)
+	}
+	cfg := &container.Config{
+		Env: env,
+		Labels: map[string]string{
+			LabelManaged:               "true",
+			LabelKind:                  "workload",
+			LabelDeployment:            w.DeploymentID,
+			LabelService:               w.ServiceID,
+			LabelEnvironment:           w.EnvironmentID,
+			LabelConfigHash:            w.ConfigHash,
+			LabelReplica:               strconv.Itoa(w.Replica),
+			"dev.servera.stop-timeout": strconv.Itoa(max(w.StopTimeout, 1)),
+		},
+	}
+	if len(w.Command) > 0 {
+		cfg.Entrypoint = []string{"/bin/sh", "-c"}
+		cfg.Cmd = []string{strings.Join(w.Command, " ")}
+	}
+	if w.StopTimeout > 0 {
+		t := w.StopTimeout
+		cfg.StopTimeout = &t
+	}
+	host := &container.HostConfig{
+		RestartPolicy: restartPolicy(w.Restart, w.MaxRestarts),
+		LogConfig: container.LogConfig{
+			Type:   "json-file",
+			Config: map[string]string{"max-size": "20m", "max-file": "5"},
+		},
+		Init: boolPtr(true),
+		// Hardening defaults: no new privileges; capabilities stay Docker's default set.
+		SecurityOpt: []string{"no-new-privileges:true"},
+	}
+	if w.MemoryMB > 0 {
+		host.Resources.Memory = int64(w.MemoryMB) << 20
+	}
+	if w.CPUs > 0 {
+		host.Resources.NanoCPUs = int64(w.CPUs * 1e9)
+	}
+	for _, m := range w.Mounts {
+		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
+	}
+	netCfg := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
+		w.Network: {Aliases: w.Aliases},
+	}}
+	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: w.Name, Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Image: w.Image,
+	})
+	if err != nil {
+		return err
+	}
+	r.setHealth(w.Name, w.ConfigHash, false, false, "starting")
+	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func restartPolicy(policy string, maxRetries int) container.RestartPolicy {
+	switch policy {
+	case "always":
+		return container.RestartPolicy{Name: container.RestartPolicyAlways}
+	case "never":
+		return container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	default:
+		return container.RestartPolicy{Name: container.RestartPolicyOnFailure, MaximumRetryCount: maxRetries}
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// ensureImage pulls an image unless it is already present. Images built by Servera are
+// always present locally (they are loaded right after the build).
+func (r *Runtime) ensureImage(ctx context.Context, ref string) error {
+	if _, err := r.docker.ImageInspect(ctx, ref); err == nil {
+		return nil
+	}
+	r.log.Info("pulling image", "image", ref)
+	resp, err := r.docker.ImagePull(ctx, ref, client.ImagePullOptions{})
+	if err != nil {
+		return fmt.Errorf("pull %s: %w", ref, err)
+	}
+	return resp.Wait(ctx)
+}
+
+func (r *Runtime) removeContainer(ctx context.Context, id string, timeout int) error {
+	_, _ = r.docker.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
+	_, err := r.docker.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
+	if err != nil && !strings.Contains(err.Error(), "No such container") {
+		return err
+	}
+	return nil
+}
+
+// ---- health checks -------------------------------------------------------------------
+
+func (r *Runtime) setHealth(name, hash string, healthy, failed bool, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, ok := r.health[name]
+	if !ok || h.hash != hash {
+		if ok && h.cancel != nil {
+			h.cancel()
+		}
+		h = &healthState{hash: hash, started: time.Now()}
+		r.health[name] = h
+	}
+	h.healthy, h.failed, h.detail = healthy, failed, detail
+}
+
+func (r *Runtime) dropHealth(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h, ok := r.health[name]; ok && h.cancel != nil {
+		h.cancel()
+	}
+	delete(r.health, name)
+}
+
+// ensureHealthCheck starts one checker goroutine per workload revision. A workload is
+// healthy when its HTTP health path returns 2xx, or (without a path) when its port accepts
+// TCP connections, or (without a port) when it has been running for 3 seconds.
+func (r *Runtime) ensureHealthCheck(parent context.Context, w protocol.Workload) {
+	r.mu.Lock()
+	h, ok := r.health[w.Name]
+	if !ok || h.hash != w.ConfigHash {
+		h = &healthState{hash: w.ConfigHash, started: time.Now(), detail: "starting"}
+		r.health[w.Name] = h
+	}
+	if h.cancel != nil || h.healthy || h.failed {
+		r.mu.Unlock()
+		return
+	}
+	timeout := 300 * time.Second
+	if w.Healthcheck != nil && w.Healthcheck.Timeout > 0 {
+		timeout = time.Duration(w.Healthcheck.Timeout) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	h.cancel = cancel
+	r.mu.Unlock()
+
+	go func() {
+		defer cancel()
+		err := r.waitHealthy(ctx, w)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		cur, ok := r.health[w.Name]
+		if !ok || cur.hash != w.ConfigHash {
+			return
+		}
+		cur.cancel = nil
+		if err != nil {
+			cur.failed, cur.detail = true, err.Error()
+			r.log.Warn("health check failed", "name", w.Name, "err", err)
+		} else {
+			cur.healthy, cur.detail = true, ""
+		}
+	}()
+}
+
+func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	var lastErr error
+	for {
+		insp, err := r.docker.ContainerInspect(ctx, w.Name, client.ContainerInspectOptions{})
+		if err == nil && insp.Container.State != nil {
+			st := insp.Container.State
+			if st.Status == container.StateExited || st.Status == container.StateDead {
+				if w.Restart == "never" && st.ExitCode == 0 && w.Port == 0 {
+					return nil // a job that finished successfully
+				}
+				lastErr = fmt.Errorf("container exited with code %d", st.ExitCode)
+				if st.OOMKilled {
+					lastErr = errors.New("container was killed: out of memory")
+				}
+			} else if st.Running {
+				switch {
+				case w.Healthcheck != nil && w.Healthcheck.Path != "" && w.Port > 0:
+					url := fmt.Sprintf("http://%s:%d%s", w.Name, w.Port, w.Healthcheck.Path)
+					resp, err := httpClient.Get(url)
+					if err == nil {
+						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+						resp.Body.Close()
+						if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+							return nil
+						}
+						lastErr = fmt.Errorf("health check %s returned %d", w.Healthcheck.Path, resp.StatusCode)
+					} else {
+						lastErr = fmt.Errorf("health check %s: %w", w.Healthcheck.Path, err)
+					}
+				case w.Port > 0:
+					conn, err := net.DialTimeout("tcp", net.JoinHostPort(w.Name, strconv.Itoa(w.Port)), 3*time.Second)
+					if err == nil {
+						conn.Close()
+						return nil
+					}
+					lastErr = fmt.Errorf("port %d is not accepting connections", w.Port)
+				default:
+					if started, err := time.Parse(time.RFC3339Nano, st.StartedAt); err == nil && time.Since(started) > 3*time.Second {
+						return nil
+					}
+				}
+			}
+		} else if err != nil {
+			lastErr = err
+		}
+		select {
+		case <-ctx.Done():
+			if lastErr == nil {
+				lastErr = errors.New("timed out")
+			}
+			return fmt.Errorf("not healthy before timeout: %w", lastErr)
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// Status reports every managed workload with its health and resource usage.
+func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error) {
+	existing, err := r.listWorkloads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.WorkloadStatus, 0, len(existing))
+	for name, c := range existing {
+		ws := protocol.WorkloadStatus{Name: name, DeploymentID: c.Labels[LabelDeployment]}
+		insp, err := r.docker.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
+		if err == nil {
+			st := insp.Container.State
+			ws.Restarts = insp.Container.RestartCount
+			if st != nil {
+				ws.ExitCode = st.ExitCode
+				ws.OOMKilled = st.OOMKilled
+				ws.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
+			}
+		}
+		r.mu.Lock()
+		h := r.health[name]
+		r.mu.Unlock()
+		switch {
+		case c.State == container.StateExited || c.State == container.StateDead:
+			ws.State = protocol.StateExited
+			if h != nil && h.healthy && ws.ExitCode == 0 {
+				ws.State = protocol.StateHealthy // a finished one-off job
+			}
+		case c.State == container.StateRestarting:
+			ws.State, ws.Detail = protocol.StateStarting, "restarting after a crash"
+		case h != nil && h.failed:
+			ws.State, ws.Detail = protocol.StateFailed, h.detail
+		case h != nil && h.healthy:
+			ws.State = protocol.StateHealthy
+		default:
+			ws.State = protocol.StateStarting
+			if h != nil {
+				ws.Detail = h.detail
+			}
+		}
+		if c.State == container.StateRunning {
+			ws.CPUPercent, ws.MemoryBytes = r.usage(ctx, c.ID)
+		}
+		out = append(out, ws)
+	}
+	return out, nil
+}

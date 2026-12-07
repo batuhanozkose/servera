@@ -1,0 +1,32 @@
+# Architecture Decision Records
+
+Every decision that is expensive to reverse gets a short record here: the context, the
+decision, the alternatives and the consequences. Accepted records are not rewritten; a later
+record supersedes an earlier one.
+
+| # | Title | Status |
+|---|---|---|
+| [0001](0001-hosting-provider.md) | Hosting provider for the first production node | Proposed (order at M12) |
+| [0002](0002-operating-system.md) | Host operating system | Proposed |
+| [0003](0003-language-and-stack.md) | Language and stack | Accepted |
+| [0004](0004-orchestration.md) | Orchestration: our own node agent on Docker Engine | Accepted |
+| [0005](0005-edge-proxy.md) | Edge proxy and TLS: Caddy driven by the agent | Accepted |
+| [0006](0006-builds.md) | Builds: BuildKit with Railpack or Dockerfile | Accepted |
+| [0007](0007-data-durability.md) | Data durability | Accepted (staged rollout) |
+| [0008](0008-control-plane-state.md) | Control-plane state in PostgreSQL | Accepted |
+| [0009](0009-networking.md) | Private networking | Accepted / Proposed (multi-node) |
+| [0010](0010-license.md) | License | Proposed |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- **Status:** Proposed | Accepted | Superseded by NNNN
+- **Date:** YYYY-MM-DD
+
+## Context
+## Decision
+## Alternatives considered
+## Consequences
+```

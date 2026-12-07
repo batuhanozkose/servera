@@ -1,0 +1,374 @@
+// JSON shapes returned by the Servera control plane (/api/v1). Kept in sync with
+// internal/server/store.go, internal/model/config.go and internal/protocol/protocol.go.
+
+export type UUID = string
+export type ISODate = string
+
+export interface User {
+  id: UUID
+  email: string
+  name: string
+  createdAt: ISODate
+}
+
+export interface Workspace {
+  id: UUID
+  name: string
+  slug: string
+  role?: string
+}
+
+export interface Me {
+  user: User
+  workspaces: Workspace[]
+  baseDomain: string
+}
+
+export interface Project {
+  id: UUID
+  workspaceId: UUID
+  name: string
+  slug: string
+  description: string
+  createdAt: ISODate
+  updatedAt: ISODate
+}
+
+export interface ProjectListItem extends Project {
+  services: number
+}
+
+export interface Environment {
+  id: UUID
+  projectId: UUID
+  name: string
+  slug: string
+  createdAt: ISODate
+}
+
+export interface ProjectDetail {
+  project: Project
+  environments: Environment[]
+}
+
+export type ServiceKind = 'app' | 'database'
+
+export interface Service {
+  id: UUID
+  projectId: UUID
+  name: string
+  slug: string
+  kind: ServiceKind | string
+  template: string
+  icon: string
+  canvasX: number
+  canvasY: number
+  createdAt: ISODate
+}
+
+// ---- service config (model.ServiceConfig) ----
+
+export type SourceType = 'repo' | 'image'
+export type Builder = 'railpack' | 'dockerfile'
+export type RestartPolicy = 'always' | 'on-failure' | 'never'
+
+export interface SourceConfig {
+  type: SourceType | ''
+  repo?: string
+  branch?: string
+  rootDir?: string
+  watchPaths?: string[]
+  autoDeploy: boolean
+  image?: string
+}
+
+export interface BuildConfig {
+  builder?: Builder | ''
+  dockerfilePath?: string
+  buildCommand?: string
+}
+
+export interface Resources {
+  cpus?: number
+  memoryMB?: number
+}
+
+export interface DeployConfig {
+  startCommand?: string
+  preDeployCommand?: string
+  healthcheckPath?: string
+  healthcheckTimeout?: number
+  restartPolicy?: RestartPolicy | ''
+  maxRestarts?: number
+  replicas?: number
+  cronSchedule?: string
+  resources: Resources
+  drainSeconds?: number
+}
+
+export interface NetworkingConfig {
+  port?: number
+}
+
+export interface BackupConfig {
+  schedule?: string
+  retentionDays?: number
+}
+
+export interface ServiceConfig {
+  source: SourceConfig
+  build: BuildConfig
+  deploy: DeployConfig
+  networking: NetworkingConfig
+  backup: BackupConfig
+}
+
+// ---- deployments ----
+
+export type DeploymentStatus =
+  | 'queued'
+  | 'building'
+  | 'deploying'
+  | 'active'
+  | 'failed'
+  | 'crashed'
+  | 'removed'
+  | 'cancelled'
+
+export interface DeploymentSource {
+  repo?: string
+  branch?: string
+  commit?: string
+  message?: string
+  image?: string
+}
+
+export interface Deployment {
+  id: UUID
+  serviceId: UUID
+  environmentId: UUID
+  nodeId: UUID | null
+  status: DeploymentStatus
+  statusDetail: string
+  trigger: string
+  triggeredBy: UUID | null
+  config: ServiceConfig
+  source: DeploymentSource
+  image: string
+  createdAt: ISODate
+  updatedAt: ISODate
+  buildStartedAt: ISODate | null
+  buildFinishedAt: ISODate | null
+  startedAt: ISODate | null
+  finishedAt: ISODate | null
+}
+
+export type WorkloadState = 'starting' | 'healthy' | 'exited' | 'failed'
+
+export interface WorkloadStatus {
+  name: string
+  deploymentId: string
+  state: WorkloadState | string
+  detail?: string
+  exitCode?: number
+  restarts: number
+  oomKilled?: boolean
+  startedAt: ISODate
+  cpuPercent: number
+  memoryBytes: number
+}
+
+export interface DeploymentDetail {
+  deployment: Deployment
+  replicas: WorkloadStatus[] | null
+}
+
+// ---- variables, volumes, domains, backups ----
+
+export interface Variable {
+  id: UUID
+  environmentId: UUID
+  serviceId: UUID | null
+  key: string
+  value: string
+  updatedAt: ISODate
+}
+
+export interface ServiceVariables {
+  variables: Variable[]
+  resolved: Record<string, string>
+  warnings: string[]
+}
+
+export interface SharedVariables {
+  variables: Variable[]
+}
+
+export interface VariablesPatch {
+  set?: Record<string, string>
+  remove?: string[]
+}
+
+export interface Volume {
+  id: UUID
+  projectId: UUID
+  environmentId: UUID
+  serviceId: UUID | null
+  name: string
+  mountPath: string
+  nodeId: UUID | null
+  usedBytes: number
+  createdAt: ISODate
+}
+
+export interface Domain {
+  id: UUID
+  serviceId: UUID
+  environmentId: UUID
+  hostname: string
+  kind: 'generated' | 'custom' | string
+  targetPort: number | null
+  status: string
+  statusDetail: string
+  createdAt: ISODate
+}
+
+export interface Backup {
+  id: UUID
+  serviceId: UUID
+  environmentId: UUID
+  kind: string
+  trigger: string
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | string
+  statusDetail: string
+  location: string
+  sizeBytes: number
+  sha256: string
+  createdAt: ISODate
+  finishedAt: ISODate | null
+}
+
+// ---- canvas ----
+
+export interface CanvasService {
+  service: Service
+  config: ServiceConfig
+  deployment: Deployment | null
+  domains: Domain[]
+  volumes: Volume[]
+  cpuPercent: number
+  memoryMB: number
+  replicas: WorkloadStatus[] | null
+}
+
+export interface Canvas {
+  services: CanvasService[]
+}
+
+// ---- nodes & templates ----
+
+export interface NodeCapacity {
+  cpus?: number
+  memoryBytes?: number
+  diskBytes?: number
+  diskFree?: number
+  arch?: string
+  os?: string
+  docker?: string
+}
+
+export interface ClusterNode {
+  id: UUID
+  name: string
+  status: string
+  address: string
+  version: string
+  capacity: NodeCapacity | null
+  lastSeenAt: ISODate | null
+  createdAt: ISODate
+  online: boolean
+  workloads: number
+}
+
+export interface Template {
+  key: string
+  name: string
+  description: string
+  icon: string
+  image: string
+  license: string
+  port: number
+  mountPath: string
+}
+
+// ---- log streams ----
+
+export interface DeploymentLogLine {
+  seq: number
+  ts: ISODate
+  stream: 'build' | 'stdout' | 'stderr' | 'system' | string
+  line: string
+}
+
+export interface RuntimeLogLine {
+  ts: ISODate
+  stream: 'stdout' | 'stderr' | 'system' | string
+  line: string
+  source?: string
+}
+
+// ---- request bodies ----
+
+export interface CreateServiceInput {
+  name?: string
+  template?: string
+  source?: SourceConfig
+  variables?: Record<string, string>
+  canvasX?: number
+  canvasY?: number
+  deploy?: boolean
+}
+
+// ---- Railway import (internal/server/importer.go) ----
+
+export interface RailwayProject {
+  id: string
+  name: string
+  services: number
+  environments: Array<{ id: string; name: string }>
+}
+
+export interface ImportServicePlan {
+  railwayId: string
+  name: string
+  kind: 'app' | 'database' | string
+  template?: string
+  config: ServiceConfig
+  /** Variable names only; values never leave the server. */
+  variables: string[]
+  customDomains: string[]
+  generateDomain: boolean
+  domainPort?: number
+  volumeMount?: string
+  warnings: string[]
+}
+
+export interface ImportPlan {
+  projectName: string
+  environmentName: string
+  services: ImportServicePlan[]
+  sharedVariables: string[]
+  checklist: string[]
+}
+
+export interface ImportRequest {
+  token: string
+  projectId: string
+  environmentId?: string
+}
+
+export interface ImportResult {
+  project: Project
+  environment: Environment
+  plan: ImportPlan
+}

@@ -1,0 +1,76 @@
+# Import a project from Railway
+
+Servera can recreate a Railway project from Railway's public API: services, their source and
+settings, variables (with `${{…}}` references intact), shared variables, domains, volumes and
+databases. It **only reads** from Railway and never changes anything there.
+
+## What you need
+
+- A Railway account token: <https://railway.com/account/tokens>. It is used for the import requests
+  only and is never stored by Servera.
+- If your repositories are private: read access for Servera (`SERVERA_GITHUB_TOKEN` for now; a GitHub
+  App integration is planned).
+
+## Steps
+
+1. **Preview.** `POST /api/v1/import/railway/projects {token}` lists your Railway projects and
+   environments. `POST /api/v1/import/railway/plan {token, projectId, environmentId?}` shows exactly what
+   will be created, with variable *names* only, warnings, and a checklist. The dashboard wraps both.
+2. **Import.** `POST /api/v1/import/railway {token, projectId, environmentId?}` creates a new Servera
+   project from one Railway environment (default: `production`). Nothing is deployed yet.
+3. **Copy data** for databases and volumes (see below).
+4. **Deploy** each service and check it on its generated `*.<your base domain>` address.
+5. **Switch DNS** of your custom domains to the Servera server. Certificates are requested on the first
+   HTTPS request after the switch.
+6. Keep the Railway project running until you have verified everything, then remove it on Railway.
+
+## Copying database data
+
+For Postgres and MongoDB services, Servera can pull the whole database from a connection URL:
+
+```
+POST /api/v1/services/{id}/import-data?environment={env}
+{"sourceUrl": "postgresql://postgres:…@…proxy.rlwy.net:12345/railway"}
+```
+
+On Railway, the URL is the database's `DATABASE_PUBLIC_URL` variable (it needs the TCP proxy enabled).
+Servera first takes a **safety backup** of the target database, then streams `pg_dump` from the source
+directly into `pg_restore` inside the target container (`--clean --if-exists --single-transaction`, so a
+failed import leaves the target unchanged). The source URL is passed as an environment variable of the
+command, never logged or stored. Stop writes on the source (or accept that later writes are not copied)
+and repeat the import right before switching DNS.
+
+Volume files of non-database services still have to be copied by hand (for example
+`railway ssh` + `tar`), an automated volume copy is planned.
+
+## How settings are mapped
+
+| Railway | Servera |
+|---|---|
+| GitHub source (repo, branch, root directory, watch paths) | repository source, auto-deploy on |
+| Docker image | image source |
+| Postgres / Redis / MySQL / Mongo template images | Servera database templates (Postgres 18, Valkey, MySQL 8.4, MongoDB 8) with the **same user names, passwords and database names**, so connection strings stay valid |
+| Builder `RAILPACK` / `DOCKERFILE` (+ path) / `NIXPACKS` | Railpack / Dockerfile / Railpack (with a warning) |
+| Build, start and pre-deploy commands | same (multiple pre-deploy commands are joined with `&&`) |
+| Health check path and timeout, restart policy and retries, replicas, cron, draining seconds | same |
+| Variables and shared variables | same, references kept: `${{Postgres.DATABASE_URL}}`, `${{shared.X}}`, `${{VAR}}` |
+| `RAILWAY_PRIVATE_DOMAIN`, `RAILWAY_PUBLIC_DOMAIN`, IDs and names | provided by Servera under the same names (plus `SERVERA_*`) |
+| `<service>.railway.internal` private hostnames | resolve on Servera's private network |
+| Custom domains (+ target port) | custom domains |
+| `*.up.railway.app` domains | a generated `<service>-<project>.<base domain>` domain |
+| Volume mount paths | volumes |
+
+## What is not imported (the plan tells you)
+
+- **Data**: database contents and volume files are copied in a separate step (see "Copying database data").
+- **Sealed variables**: Railway never reveals them; set them again in Servera.
+- **Railway-only addresses**: `*.up.railway.app`, TCP proxy host/ports, static egress IPs.
+- **Not yet supported settings**: app sleeping, multi-region placement, TCP proxies, CDN/edge rules.
+  Each one appears as a warning on the service it affects.
+- Only one environment is imported per run; PR environments are skipped.
+
+## Note on Railway config files
+
+Railway stops reading `railway.json` / `railway.toml` on 2027-01-01. Values from those files override the
+dashboard at deploy time on Railway but are not part of the API data. If your repository still has one,
+compare it with the imported settings.

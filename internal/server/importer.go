@@ -1,0 +1,540 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/model"
+)
+
+// Railway importer.
+//
+// Reads a Railway project through Railway's public GraphQL API with a token the user
+// provides (never stored) and recreates it in Servera: services with their source, build,
+// deploy and networking settings, variables with their ${{…}} references intact, shared
+// variables, custom domains, volumes and databases (mapped to Servera's templates, keeping
+// their passwords so connection strings stay valid).
+//
+// It does not copy data or change anything on Railway. The report lists what needs a human:
+// database/volume data copy, DNS changes, and settings Servera does not support yet.
+
+const railwayAPI = "https://backboard.railway.com/graphql/v2"
+
+type railwayClient struct {
+	token string
+	http  *http.Client
+}
+
+func (c *railwayClient) query(ctx context.Context, q string, vars map[string]any, out any) error {
+	body, _ := json.Marshal(map[string]any{"query": q, "variables": vars})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, railwayAPI, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "servera-importer")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return validationError{errors.New("Railway rejected the token")}
+	}
+	var env struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return fmt.Errorf("railway api: %s", resp.Status)
+	}
+	if len(env.Errors) > 0 {
+		return validationError{fmt.Errorf("railway api: %s", env.Errors[0].Message)}
+	}
+	return json.Unmarshal(env.Data, out)
+}
+
+// ---- Railway shapes (only what we read) -------------------------------------------------
+
+type rwProject struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Environments struct {
+		Edges []struct {
+			Node struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"node"`
+		} `json:"edges"`
+	} `json:"environments"`
+	Services struct {
+		Edges []struct {
+			Node struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				Icon string `json:"icon"`
+			} `json:"node"`
+		} `json:"edges"`
+	} `json:"services"`
+}
+
+type rwVar struct {
+	Value string `json:"value"`
+}
+
+type rwEnvConfig struct {
+	Services        map[string]rwService `json:"services"`
+	SharedVariables map[string]rwVar     `json:"sharedVariables"`
+}
+
+type rwService struct {
+	Source *struct {
+		Repo          string `json:"repo"`
+		Branch        string `json:"branch"`
+		RootDirectory string `json:"rootDirectory"`
+		Image         string `json:"image"`
+	} `json:"source"`
+	Build struct {
+		Builder        string   `json:"builder"`
+		BuildCommand   string   `json:"buildCommand"`
+		DockerfilePath string   `json:"dockerfilePath"`
+		WatchPatterns  []string `json:"watchPatterns"`
+	} `json:"build"`
+	Deploy struct {
+		StartCommand            string                    `json:"startCommand"`
+		PreDeployCommand        json.RawMessage           `json:"preDeployCommand"`
+		HealthcheckPath         string                    `json:"healthcheckPath"`
+		HealthcheckTimeout      int                       `json:"healthcheckTimeout"`
+		RestartPolicyType       string                    `json:"restartPolicyType"`
+		RestartPolicyMaxRetries int                       `json:"restartPolicyMaxRetries"`
+		CronSchedule            string                    `json:"cronSchedule"`
+		SleepApplication        bool                      `json:"sleepApplication"`
+		DrainingSeconds         int                       `json:"drainingSeconds"`
+		NumReplicas             int                       `json:"numReplicas"`
+		MultiRegionConfig       map[string]map[string]int `json:"multiRegionConfig"`
+	} `json:"deploy"`
+	Networking struct {
+		ServiceDomains map[string]struct {
+			Port int `json:"port"`
+		} `json:"serviceDomains"`
+		CustomDomains map[string]struct {
+			Port int `json:"port"`
+		} `json:"customDomains"`
+		TCPProxies             map[string]any `json:"tcpProxies"`
+		PrivateNetworkEndpoint string         `json:"privateNetworkEndpoint"`
+	} `json:"networking"`
+	Variables    map[string]rwVar `json:"variables"`
+	VolumeMounts map[string]struct {
+		MountPath string `json:"mountPath"`
+	} `json:"volumeMounts"`
+}
+
+// ---- plan ----------------------------------------------------------------------------------
+
+// ImportPlan is what the importer will create, without secret values.
+type ImportPlan struct {
+	ProjectName     string              `json:"projectName"`
+	EnvironmentName string              `json:"environmentName"`
+	Services        []ImportServicePlan `json:"services"`
+	SharedVariables []string            `json:"sharedVariables"`
+	Checklist       []string            `json:"checklist"`
+}
+
+type ImportServicePlan struct {
+	RailwayID     string              `json:"railwayId"`
+	Name          string              `json:"name"`
+	Kind          string              `json:"kind"` // app | database
+	Template      string              `json:"template,omitempty"`
+	Config        model.ServiceConfig `json:"config"`
+	Variables     []string            `json:"variables"` // names only
+	CustomDomains []string            `json:"customDomains"`
+	GenerateURL   bool                `json:"generateDomain"`
+	DomainPort    int                 `json:"domainPort,omitempty"`
+	VolumeMount   string              `json:"volumeMount,omitempty"`
+	Warnings      []string            `json:"warnings"`
+
+	vars map[string]string
+}
+
+func (s *Server) railwayProjects(ctx context.Context, token string) ([]map[string]any, error) {
+	c := &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
+	var out struct {
+		Projects struct {
+			Edges []struct {
+				Node rwProject `json:"node"`
+			} `json:"edges"`
+		} `json:"projects"`
+	}
+	err := c.query(ctx, `{ projects { edges { node { id name description
+		environments { edges { node { id name } } } services { edges { node { id name } } } } } } }`, nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	res := []map[string]any{}
+	for _, e := range out.Projects.Edges {
+		envs := []map[string]string{}
+		for _, en := range e.Node.Environments.Edges {
+			envs = append(envs, map[string]string{"id": en.Node.ID, "name": en.Node.Name})
+		}
+		res = append(res, map[string]any{"id": e.Node.ID, "name": e.Node.Name, "services": len(e.Node.Services.Edges), "environments": envs})
+	}
+	return res, nil
+}
+
+// buildImportPlan reads one Railway environment and maps it.
+func (s *Server) buildImportPlan(ctx context.Context, token, projectID, envID string) (*ImportPlan, map[string]string, error) {
+	c := &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
+	var pr struct {
+		Project rwProject `json:"project"`
+	}
+	if err := c.query(ctx, `query($id:String!){ project(id:$id){ id name description
+		environments { edges { node { id name } } } services { edges { node { id name icon } } } } }`,
+		map[string]any{"id": projectID}, &pr); err != nil {
+		return nil, nil, err
+	}
+	envName := ""
+	for _, e := range pr.Project.Environments.Edges {
+		if envID == "" && e.Node.Name == "production" {
+			envID = e.Node.ID
+		}
+		if e.Node.ID == envID {
+			envName = e.Node.Name
+		}
+	}
+	if envID == "" && len(pr.Project.Environments.Edges) > 0 {
+		envID, envName = pr.Project.Environments.Edges[0].Node.ID, pr.Project.Environments.Edges[0].Node.Name
+	}
+	if envName == "" {
+		return nil, nil, validationError{errors.New("environment not found in the Railway project")}
+	}
+	var ec struct {
+		Environment struct {
+			Config rwEnvConfig `json:"config"`
+		} `json:"environment"`
+	}
+	if err := c.query(ctx, `query($id:String!){ environment(id:$id){ config(decryptVariables:true) } }`,
+		map[string]any{"id": envID}, &ec); err != nil {
+		return nil, nil, err
+	}
+
+	names := map[string]string{}
+	for _, e := range pr.Project.Services.Edges {
+		names[e.Node.ID] = e.Node.Name
+	}
+	plan := &ImportPlan{ProjectName: pr.Project.Name, EnvironmentName: envName, Services: []ImportServicePlan{}, SharedVariables: []string{}, Checklist: []string{}}
+	shared := map[string]string{}
+	for k, v := range ec.Environment.Config.SharedVariables {
+		shared[k] = v.Value
+		plan.SharedVariables = append(plan.SharedVariables, k)
+	}
+	sort.Strings(plan.SharedVariables)
+
+	ids := make([]string, 0, len(ec.Environment.Config.Services))
+	for id := range ec.Environment.Config.Services {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return names[ids[i]] < names[ids[j]] })
+	for _, id := range ids {
+		rs := ec.Environment.Config.Services[id]
+		sp := mapRailwayService(names[id], rs)
+		sp.RailwayID = id
+		plan.Services = append(plan.Services, sp)
+		if sp.Kind == "database" {
+			plan.Checklist = append(plan.Checklist, fmt.Sprintf("Copy the data of %q (dump from Railway, restore into Servera) before switching traffic.", sp.Name))
+		} else if sp.VolumeMount != "" {
+			plan.Checklist = append(plan.Checklist, fmt.Sprintf("Copy the volume contents of %q (%s).", sp.Name, sp.VolumeMount))
+		}
+		for _, d := range sp.CustomDomains {
+			plan.Checklist = append(plan.Checklist, fmt.Sprintf("Point DNS for %s to the Servera server when you are ready to switch.", d))
+		}
+	}
+	if len(plan.Services) > 0 {
+		plan.Checklist = append(plan.Checklist, "Private GitHub repositories need SERVERA_GITHUB_TOKEN (or the GitHub App, coming) before the first build.")
+	}
+	return plan, shared, nil
+}
+
+// Railway's own variables that must not be copied (Servera provides or ignores them).
+var railwayInternalVars = map[string]bool{
+	"RAILWAY_DEPLOYMENT_DRAINING_SECONDS": true, "RAILWAY_DEPLOYMENT_OVERLAP_SECONDS": true,
+	"SSL_CERT_DAYS": true, "RAILWAY_RUN_UID": true, "RAILWAY_SHM_SIZE_BYTES": true,
+}
+
+func detectTemplate(image string) string {
+	img := strings.ToLower(image)
+	switch {
+	case strings.Contains(img, "postgres"):
+		return "postgres"
+	case strings.Contains(img, "redis"), strings.Contains(img, "valkey"):
+		return "valkey"
+	case strings.Contains(img, "mysql"), strings.Contains(img, "mariadb"):
+		return "mysql"
+	case strings.Contains(img, "mongo"):
+		return "mongo"
+	}
+	return ""
+}
+
+func mapRailwayService(name string, rs rwService) ImportServicePlan {
+	sp := ImportServicePlan{Name: name, Kind: "app", vars: map[string]string{}, Warnings: []string{}, CustomDomains: []string{}, Variables: []string{}}
+	for k, v := range rs.Variables {
+		if railwayInternalVars[k] {
+			continue
+		}
+		sp.vars[k] = v.Value
+	}
+
+	if rs.Source != nil && rs.Source.Image != "" {
+		if t := detectTemplate(rs.Source.Image); t != "" {
+			tpl, _ := templateByKey(t)
+			sp.Kind, sp.Template, sp.Config = "database", tpl.Key, tpl.config()
+			sp.VolumeMount = tpl.MountPath
+			// Keep credentials so existing connection strings stay valid, but use Servera's
+			// data directory layout.
+			delete(sp.vars, "PGDATA")
+			if t == "postgres" {
+				sp.vars["PGDATA"] = "/var/lib/postgresql/18/docker"
+			}
+			if t == "valkey" {
+				if _, ok := sp.vars["REDIS_PASSWORD"]; !ok {
+					sp.Warnings = append(sp.Warnings, "REDIS_PASSWORD not found; set it before the first deploy")
+				}
+			}
+			sp.Warnings = append(sp.Warnings, fmt.Sprintf("Railway image %s mapped to %s", rs.Source.Image, tpl.Image))
+		} else {
+			sp.Config.Source = model.SourceConfig{Type: model.SourceImage, Image: rs.Source.Image}
+		}
+	} else if rs.Source != nil && rs.Source.Repo != "" {
+		sp.Config.Source = model.SourceConfig{Type: model.SourceRepo, Repo: rs.Source.Repo, Branch: rs.Source.Branch,
+			RootDir: strings.Trim(rs.Source.RootDirectory, "/"), AutoDeploy: true}
+		for _, w := range rs.Build.WatchPatterns {
+			sp.Config.Source.WatchPaths = append(sp.Config.Source.WatchPaths, w)
+		}
+	} else {
+		sp.Warnings = append(sp.Warnings, "no source (CLI uploads cannot be imported); connect a repository or image")
+	}
+
+	if sp.Kind == "app" {
+		switch strings.ToUpper(rs.Build.Builder) {
+		case "DOCKERFILE":
+			sp.Config.Build.Builder = model.BuilderDockerfile
+		case "NIXPACKS":
+			sp.Config.Build.Builder = model.BuilderRailpack
+			sp.Warnings = append(sp.Warnings, "Nixpacks build mapped to Railpack; check the first build")
+		case "RAILPACK", "":
+			sp.Config.Build.Builder = model.BuilderRailpack
+		default:
+			sp.Warnings = append(sp.Warnings, "builder "+rs.Build.Builder+" mapped to Railpack")
+		}
+		sp.Config.Build.DockerfilePath = strings.TrimPrefix(rs.Build.DockerfilePath, "/")
+		sp.Config.Build.BuildCommand = rs.Build.BuildCommand
+
+		d := rs.Deploy
+		sp.Config.Deploy.StartCommand = d.StartCommand
+		sp.Config.Deploy.PreDeployCommand = preDeploy(d.PreDeployCommand)
+		sp.Config.Deploy.HealthcheckPath = d.HealthcheckPath
+		sp.Config.Deploy.HealthcheckTimeout = d.HealthcheckTimeout
+		sp.Config.Deploy.CronSchedule = d.CronSchedule
+		sp.Config.Deploy.DrainSeconds = d.DrainingSeconds
+		switch strings.ToUpper(d.RestartPolicyType) {
+		case "ALWAYS":
+			sp.Config.Deploy.RestartPolicy = model.RestartAlways
+		case "NEVER":
+			sp.Config.Deploy.RestartPolicy = model.RestartNever
+		default:
+			sp.Config.Deploy.RestartPolicy = model.RestartOnFailure
+		}
+		sp.Config.Deploy.MaxRestarts = d.RestartPolicyMaxRetries
+		replicas := d.NumReplicas
+		for _, r := range d.MultiRegionConfig {
+			replicas += r["numReplicas"]
+		}
+		if replicas > 1 {
+			sp.Config.Deploy.Replicas = replicas
+		}
+		if len(d.MultiRegionConfig) > 1 {
+			sp.Warnings = append(sp.Warnings, "multi-region replicas run on one node for now")
+		}
+		if d.SleepApplication {
+			sp.Warnings = append(sp.Warnings, "app sleeping is not supported yet; the service will run continuously")
+		}
+		for vol, m := range rs.VolumeMounts {
+			_ = vol
+			sp.VolumeMount = m.MountPath
+		}
+	}
+
+	for host, dm := range rs.Networking.CustomDomains {
+		sp.CustomDomains = append(sp.CustomDomains, host)
+		if dm.Port > 0 {
+			sp.DomainPort = dm.Port
+		}
+	}
+	sort.Strings(sp.CustomDomains)
+	for _, dm := range rs.Networking.ServiceDomains {
+		sp.GenerateURL = true
+		if dm.Port > 0 && sp.DomainPort == 0 {
+			sp.DomainPort = dm.Port
+		}
+	}
+	if len(rs.Networking.TCPProxies) > 0 {
+		sp.Warnings = append(sp.Warnings, "TCP proxy is not supported yet; external clients must connect another way")
+	}
+	if ep := rs.Networking.PrivateNetworkEndpoint; ep != "" && ep != model.Slugify(name) {
+		sp.Warnings = append(sp.Warnings, fmt.Sprintf("private hostname %q differs from %q", ep+".railway.internal", model.Slugify(name)+".railway.internal"))
+	}
+	for k := range sp.vars {
+		sp.Variables = append(sp.Variables, k)
+	}
+	sort.Strings(sp.Variables)
+	return sp
+}
+
+func preDeploy(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var list []string
+	if json.Unmarshal(raw, &list) == nil {
+		return strings.Join(list, " && ")
+	}
+	var one string
+	_ = json.Unmarshal(raw, &one)
+	return one
+}
+
+// ---- apply ---------------------------------------------------------------------------------
+
+type ImportResult struct {
+	Project     Project     `json:"project"`
+	Environment Environment `json:"environment"`
+	Plan        *ImportPlan `json:"plan"`
+}
+
+func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *ImportPlan, shared map[string]string) (*ImportResult, error) {
+	p, env, err := s.store.CreateProject(ctx, workspaceID, plan.ProjectName, "Imported from Railway ("+plan.EnvironmentName+")")
+	if err != nil {
+		return nil, err
+	}
+	if len(shared) > 0 {
+		if err := s.store.UpsertVariables(ctx, p.ID, env.ID, nil, shared, nil); err != nil {
+			return nil, err
+		}
+	}
+	for i, sp := range plan.Services {
+		ns := NewService{ProjectID: p.ID, Name: sp.Name, Kind: sp.Kind, Template: sp.Template, Config: sp.Config,
+			Variables: sp.vars, CanvasX: float64((i % 4) * 320), CanvasY: float64((i / 4) * 220)}
+		if sp.Kind == "database" {
+			t, _ := templateByKey(sp.Template)
+			ns.Icon, ns.VolumeMount = t.Icon, t.MountPath
+		} else if sp.VolumeMount != "" {
+			ns.VolumeMount = sp.VolumeMount
+		}
+		if sp.Config.Networking.Port == 0 && sp.DomainPort > 0 {
+			ns.Config.Networking.Port = sp.DomainPort
+		}
+		sv, err := s.store.CreateService(ctx, ns)
+		if err != nil {
+			return nil, fmt.Errorf("create service %s: %w", sp.Name, err)
+		}
+		var port *int
+		if sp.DomainPort > 0 {
+			port = &sp.DomainPort
+		}
+		for _, host := range sp.CustomDomains {
+			if _, err := s.store.CreateDomain(ctx, sv.ID, env.ID, host, "custom", port); err != nil {
+				plan.Services[i].Warnings = append(plan.Services[i].Warnings, "domain "+host+": "+err.Error())
+			}
+		}
+		if sp.GenerateURL {
+			label := sv.Slug + "-" + p.Slug
+			if len(label) > 63 {
+				label = strings.Trim(label[:63], "-")
+			}
+			if _, err := s.store.CreateDomain(ctx, sv.ID, env.ID, label+"."+s.cfg.BaseDomain, "generated", port); err != nil {
+				plan.Services[i].Warnings = append(plan.Services[i].Warnings, "generated domain: "+err.Error())
+			}
+		}
+	}
+	return &ImportResult{Project: p, Environment: env, Plan: plan}, nil
+}
+
+// ---- handlers ------------------------------------------------------------------------------
+
+type importRequest struct {
+	Token         string `json:"token"`
+	ProjectID     string `json:"projectId"`
+	EnvironmentID string `json:"environmentId"`
+}
+
+func (s *Server) importRailwayProjects(w http.ResponseWriter, r *http.Request) {
+	var in importRequest
+	if err := decode(r, &in); err != nil || in.Token == "" {
+		writeError(w, http.StatusUnprocessableEntity, "a Railway API token is required")
+		return
+	}
+	ps, err := s.railwayProjects(r.Context(), in.Token)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ps)
+}
+
+func (s *Server) importRailwayPlan(w http.ResponseWriter, r *http.Request) {
+	var in importRequest
+	if err := decode(r, &in); err != nil || in.Token == "" || in.ProjectID == "" {
+		writeError(w, http.StatusUnprocessableEntity, "token and projectId are required")
+		return
+	}
+	plan, _, err := s.buildImportPlan(r.Context(), in.Token, in.ProjectID, in.EnvironmentID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
+func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
+	var in importRequest
+	if err := decode(r, &in); err != nil || in.Token == "" || in.ProjectID == "" {
+		writeError(w, http.StatusUnprocessableEntity, "token and projectId are required")
+		return
+	}
+	uid := principal(r.Context()).UserID
+	wss, err := s.store.UserWorkspaces(r.Context(), uid)
+	if err != nil || len(wss) == 0 || !can(wss[0].Role, "member") {
+		s.fail(w, errForbidden)
+		return
+	}
+	plan, shared, err := s.buildImportPlan(r.Context(), in.Token, in.ProjectID, in.EnvironmentID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	res, err := s.applyImport(r.Context(), wss[0].ID, plan, shared)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &res.Project.ID, "project.import.railway", "project", &res.Project.ID, map[string]string{"railwayProject": in.ProjectID})
+	writeJSON(w, http.StatusCreated, res)
+}

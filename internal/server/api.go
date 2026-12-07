@@ -1,0 +1,1439 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// ---- helpers --------------------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, ErrConflict):
+		writeError(w, http.StatusConflict, "already exists")
+	case errors.Is(err, errForbidden):
+		writeError(w, http.StatusForbidden, "you do not have permission for this action")
+	case errors.Is(err, ErrNodeOffline):
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	default:
+		var ve validationError
+		if errors.As(err, &ve) {
+			writeError(w, http.StatusUnprocessableEntity, ve.Error())
+			return
+		}
+		s.log.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+type validationError struct{ error }
+
+var errForbidden = errors.New("forbidden")
+
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return validationError{fmt.Errorf("invalid request body: %w", err)}
+	}
+	return nil
+}
+
+func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
+	if err != nil {
+		return id, ErrNotFound
+	}
+	return id, nil
+}
+
+func envQuery(r *http.Request) (uuid.UUID, error) {
+	id, err := uuid.Parse(r.URL.Query().Get("environment"))
+	if err != nil {
+		return id, validationError{errors.New("query parameter environment is required")}
+	}
+	return id, nil
+}
+
+// authorizeProject checks the caller's role on a project.
+func (s *Server) authorizeProject(r *http.Request, projectID uuid.UUID, min string) error {
+	role, err := s.store.ProjectRole(r.Context(), principal(r.Context()).UserID, projectID)
+	if err != nil {
+		return err
+	}
+	if !can(role, min) {
+		return errForbidden
+	}
+	return nil
+}
+
+// serviceCtx loads a service from the URL and checks access. If withEnv, it also loads
+// the environment from ?environment= and checks it belongs to the same project.
+func (s *Server) serviceCtx(r *http.Request, min string, withEnv bool) (Service, *Environment, error) {
+	id, err := uuidParam(r, "serviceID")
+	if err != nil {
+		return Service{}, nil, err
+	}
+	sv, err := s.store.GetService(r.Context(), id)
+	if err != nil {
+		return sv, nil, err
+	}
+	if err := s.authorizeProject(r, sv.ProjectID, min); err != nil {
+		return sv, nil, err
+	}
+	if !withEnv {
+		return sv, nil, nil
+	}
+	envID, err := envQuery(r)
+	if err != nil {
+		return sv, nil, err
+	}
+	env, err := s.store.GetEnvironment(r.Context(), envID)
+	if err != nil || env.ProjectID != sv.ProjectID {
+		return sv, nil, ErrNotFound
+	}
+	return sv, &env, nil
+}
+
+func (s *Server) audit(r *http.Request, projectID *uuid.UUID, action, targetKind string, targetID *uuid.UUID, data any) {
+	var ws *uuid.UUID
+	if projectID != nil {
+		if p, err := s.store.GetProject(r.Context(), *projectID); err == nil {
+			ws = &p.WorkspaceID
+		}
+	}
+	p := principal(r.Context())
+	s.store.Audit(r.Context(), ws, &p.UserID, p.Kind, action, targetKind, targetID, data)
+}
+
+// ---- routes ---------------------------------------------------------------------------
+
+func (s *Server) routes() http.Handler {
+	r := chi.NewRouter()
+	r.Use(securityHeaders)
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.store.db.Ping(r.Context()); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.cfg.Version})
+	})
+	r.Get("/api/agent/connect", s.hub.handleConnect)
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/setup", s.getSetup)
+		r.Post("/setup", s.postSetup)
+		r.Post("/auth/login", s.login)
+		r.Post("/auth/logout", s.logout)
+
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireAuth)
+			r.Get("/me", s.me)
+			r.Post("/tokens", s.createToken)
+			r.Get("/templates", s.listTemplates)
+			r.Get("/nodes", s.listNodes)
+			r.Post("/import/railway/projects", s.importRailwayProjects)
+			r.Post("/import/railway/plan", s.importRailwayPlan)
+			r.Post("/import/railway", s.importRailway)
+
+			r.Get("/projects", s.listProjects)
+			r.Post("/projects", s.createProject)
+			r.Get("/projects/{projectID}", s.getProject)
+			r.Patch("/projects/{projectID}", s.updateProject)
+			r.Delete("/projects/{projectID}", s.deleteProject)
+			r.Post("/projects/{projectID}/environments", s.createEnvironment)
+			r.Get("/projects/{projectID}/canvas", s.canvas)
+			r.Post("/projects/{projectID}/services", s.createService)
+			r.Get("/projects/{projectID}/shared-variables", s.getSharedVariables)
+			r.Patch("/projects/{projectID}/shared-variables", s.patchSharedVariables)
+
+			r.Get("/services/{serviceID}", s.getService)
+			r.Patch("/services/{serviceID}", s.updateService)
+			r.Delete("/services/{serviceID}", s.deleteService)
+			r.Get("/services/{serviceID}/config", s.getConfig)
+			r.Put("/services/{serviceID}/config", s.putConfig)
+			r.Get("/services/{serviceID}/variables", s.getVariables)
+			r.Patch("/services/{serviceID}/variables", s.patchVariables)
+			r.Get("/services/{serviceID}/deployments", s.listDeployments)
+			r.Post("/services/{serviceID}/deployments", s.deploy)
+			r.Get("/services/{serviceID}/domains", s.listDomains)
+			r.Post("/services/{serviceID}/domains", s.createDomain)
+			r.Get("/services/{serviceID}/volumes", s.listVolumes)
+			r.Post("/services/{serviceID}/volumes", s.createVolume)
+			r.Get("/services/{serviceID}/backups", s.listBackups)
+			r.Post("/services/{serviceID}/backups", s.createBackup)
+			r.Get("/services/{serviceID}/logs", s.runtimeLogs)
+			r.Post("/services/{serviceID}/import-data", s.importData)
+
+			r.Get("/deployments/{deploymentID}", s.getDeployment)
+			r.Get("/deployments/{deploymentID}/logs", s.deploymentLogs)
+			r.Post("/deployments/{deploymentID}/redeploy", s.redeploy)
+			r.Post("/deployments/{deploymentID}/cancel", s.cancelDeployment)
+			r.Delete("/domains/{domainID}", s.deleteDomain)
+			r.Post("/backups/{backupID}/restore", s.restore)
+		})
+	})
+	r.Handle("/*", s.web)
+	return r
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---- setup & auth ----------------------------------------------------------------------
+
+func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
+	n, err := s.store.CountUsers(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"needsSetup": n == 0})
+}
+
+var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+
+func (s *Server) postSetup(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Email, Name, Password string }
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !emailRe.MatchString(in.Email) || len(in.Password) < 12 {
+		writeError(w, http.StatusUnprocessableEntity, "a valid email and a password of at least 12 characters are required")
+		return
+	}
+	u, ws, err := s.store.CreateOwner(r.Context(), strings.TrimSpace(in.Email), strings.TrimSpace(in.Name), hashPassword(in.Password))
+	if errors.Is(err, ErrConflict) {
+		writeError(w, http.StatusConflict, "setup has already been completed")
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.store.Audit(r.Context(), &ws.ID, &u.ID, "user", "setup.complete", "user", &u.ID, nil)
+	s.startSession(w, r, u.ID)
+	writeJSON(w, http.StatusCreated, u)
+}
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, uid uuid.UUID) {
+	tok, hash := newToken("")
+	if err := s.store.CreateSession(r.Context(), hash, uid, time.Now().Add(sessionTTL), r.UserAgent(), r.RemoteAddr); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.setSessionCookie(w, r, tok)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Email, Password string }
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !s.loginLimiter.allow(r.RemoteAddr) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+		return
+	}
+	u, err := s.store.UserByEmail(r.Context(), in.Email)
+	if err != nil || !checkPassword(u.hash, in.Password) {
+		if err != nil {
+			checkPassword(dummyHash, in.Password) // keep timing similar for unknown users
+		}
+		writeError(w, http.StatusUnauthorized, "email or password is incorrect")
+		return
+	}
+	s.store.Audit(r.Context(), nil, &u.ID, "user", "auth.login", "user", &u.ID, map[string]string{"ip": r.RemoteAddr})
+	s.startSession(w, r, u.ID)
+	writeJSON(w, http.StatusOK, u)
+}
+
+var dummyHash = hashPassword("servera-dummy-password")
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		_ = s.store.DeleteSession(r.Context(), hashToken(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	p := principal(r.Context())
+	u, err := s.store.UserByID(r.Context(), p.UserID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	wss, err := s.store.UserWorkspaces(r.Context(), p.UserID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "workspaces": wss, "baseDomain": s.cfg.BaseDomain})
+}
+
+func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Name string }
+	if err := decode(r, &in); err != nil || in.Name == "" {
+		writeError(w, http.StatusUnprocessableEntity, "name is required")
+		return
+	}
+	tok, hash := newToken(tokenPrefix)
+	p := principal(r.Context())
+	id, err := s.store.CreateAPIToken(r.Context(), p.UserID, in.Name, hash, tok[:8])
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.store.Audit(r.Context(), nil, &p.UserID, p.Kind, "token.create", "api_token", &id, map[string]string{"name": in.Name})
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id.String(), "token": tok})
+}
+
+func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, templates)
+}
+
+func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
+	nodes, err := s.store.ListNodes(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	type nodeOut struct {
+		Node
+		Online    bool `json:"online"`
+		Workloads int  `json:"workloads"`
+	}
+	out := make([]nodeOut, 0, len(nodes))
+	for _, n := range nodes {
+		st, _ := s.hub.NodeStatus(n.ID)
+		out = append(out, nodeOut{Node: n, Online: s.hub.Online(n.ID), Workloads: len(st.Workloads)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- projects -------------------------------------------------------------------------
+
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
+	ps, err := s.store.ListProjects(r.Context(), principal(r.Context()).UserID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	type projectOut struct {
+		Project
+		Services int `json:"services"`
+	}
+	out := make([]projectOut, 0, len(ps))
+	for _, p := range ps {
+		svcs, _ := s.store.ListServices(r.Context(), p.ID)
+		out = append(out, projectOut{Project: p, Services: len(svcs)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name        string    `json:"name"`
+		Description string    `json:"description"`
+		WorkspaceID uuid.UUID `json:"workspaceId"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 80 {
+		writeError(w, http.StatusUnprocessableEntity, "name must be 1-80 characters")
+		return
+	}
+	uid := principal(r.Context()).UserID
+	if in.WorkspaceID == uuid.Nil {
+		wss, err := s.store.UserWorkspaces(r.Context(), uid)
+		if err != nil || len(wss) == 0 {
+			s.fail(w, ErrNotFound)
+			return
+		}
+		in.WorkspaceID = wss[0].ID
+	}
+	role, err := s.store.WorkspaceRole(r.Context(), uid, in.WorkspaceID)
+	if err != nil || !can(role, "member") {
+		s.fail(w, errForbidden)
+		return
+	}
+	p, env, err := s.store.CreateProject(r.Context(), in.WorkspaceID, in.Name, in.Description)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "project.create", "project", &p.ID, map[string]string{"name": p.Name})
+	writeJSON(w, http.StatusCreated, map[string]any{"project": p, "environment": env})
+}
+
+func (s *Server) projectFromURL(r *http.Request, min string) (Project, error) {
+	id, err := uuidParam(r, "projectID")
+	if err != nil {
+		return Project{}, err
+	}
+	if err := s.authorizeProject(r, id, min); err != nil {
+		return Project{}, err
+	}
+	return s.store.GetProject(r.Context(), id)
+}
+
+func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "viewer")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	envs, err := s.store.ListEnvironments(r.Context(), p.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project": p, "environments": envs})
+}
+
+func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "admin")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if in.Name != nil {
+		p.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Description != nil {
+		p.Description = *in.Description
+	}
+	if p.Name == "" {
+		writeError(w, http.StatusUnprocessableEntity, "name is required")
+		return
+	}
+	if err := s.store.UpdateProject(r.Context(), p.ID, p.Name, p.Description); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "project.update", "project", &p.ID, in)
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "owner")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		ConfirmName string `json:"confirmName"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if in.ConfirmName != p.Name {
+		writeError(w, http.StatusUnprocessableEntity, "type the project name to confirm deletion")
+		return
+	}
+	// Final backups of every database before anything stops.
+	if err := s.finalBackups(r.Context(), p.ID); err != nil {
+		writeError(w, http.StatusConflict, "final backup failed, nothing was deleted: "+err.Error())
+		return
+	}
+	if err := s.store.SoftDeleteProject(r.Context(), p.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "project.delete", "project", &p.ID, nil)
+	s.hub.PushAll(r.Context())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// finalBackups backs up every running database of a project.
+func (s *Server) finalBackups(ctx context.Context, projectID uuid.UUID) error {
+	svcs, err := s.store.ListServices(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	envs, err := s.store.ListEnvironments(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	for _, sv := range svcs {
+		if engineOf(sv.Template) == "" {
+			continue
+		}
+		for _, e := range envs {
+			if _, err := s.store.ActiveDeployment(ctx, sv.ID, e.ID); err != nil {
+				continue // not running, nothing to back up beyond the volume, which is kept
+			}
+			if _, err := s.runBackup(ctx, sv.ID, e.ID, "pre-delete"); err != nil {
+				return fmt.Errorf("%s (%s): %w", sv.Name, e.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "admin")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		Name string     `json:"name"`
+		From *uuid.UUID `json:"from"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		writeError(w, http.StatusUnprocessableEntity, "name is required")
+		return
+	}
+	if in.From != nil {
+		if e, err := s.store.GetEnvironment(r.Context(), *in.From); err != nil || e.ProjectID != p.ID {
+			s.fail(w, ErrNotFound)
+			return
+		}
+	}
+	env, err := s.store.CreateEnvironment(r.Context(), p.ID, strings.TrimSpace(in.Name), in.From)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "environment.create", "environment", &env.ID, in)
+	writeJSON(w, http.StatusCreated, env)
+}
+
+// canvas returns everything the project canvas needs for one environment in one call.
+func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "viewer")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	envID, err := envQuery(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	svcs, err := s.store.ListServices(r.Context(), p.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	latest, err := s.store.LatestDeployments(r.Context(), envID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	domains, err := s.store.EnvironmentDomains(r.Context(), envID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	vols, err := s.store.ListVolumes(r.Context(), envID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	type node struct {
+		Service    Service                   `json:"service"`
+		Config     model.ServiceConfig       `json:"config"`
+		Deployment *Deployment               `json:"deployment"`
+		Domains    []Domain                  `json:"domains"`
+		Volumes    []Volume                  `json:"volumes"`
+		CPU        float64                   `json:"cpuPercent"`
+		MemoryMB   float64                   `json:"memoryMB"`
+		Replicas   []protocol.WorkloadStatus `json:"replicas"`
+	}
+	out := make([]node, 0, len(svcs))
+	for _, sv := range svcs {
+		n := node{Service: sv, Domains: []Domain{}, Volumes: []Volume{}, Replicas: []protocol.WorkloadStatus{}}
+		if inst, err := s.store.GetInstance(r.Context(), sv.ID, envID); err == nil {
+			n.Config = inst.Config
+		}
+		for i := range latest {
+			if latest[i].ServiceID == sv.ID {
+				d := latest[i]
+				n.Deployment = &d
+				for _, ws := range s.hub.WorkloadStatuses(d.ID) {
+					n.CPU += ws.CPUPercent
+					n.MemoryMB += float64(ws.MemoryBytes) / (1 << 20)
+					n.Replicas = append(n.Replicas, ws)
+				}
+			}
+		}
+		for _, d := range domains {
+			if d.ServiceID == sv.ID {
+				n.Domains = append(n.Domains, d)
+			}
+		}
+		for _, v := range vols {
+			if v.ServiceID != nil && *v.ServiceID == sv.ID {
+				n.Volumes = append(n.Volumes, v)
+			}
+		}
+		out = append(out, n)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"services": out})
+}
+
+// ---- services -------------------------------------------------------------------------
+
+func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		Name      string              `json:"name"`
+		Template  string              `json:"template"`
+		Source    *model.SourceConfig `json:"source"`
+		Variables map[string]string   `json:"variables"`
+		CanvasX   float64             `json:"canvasX"`
+		CanvasY   float64             `json:"canvasY"`
+		Deploy    bool                `json:"deploy"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	ns := NewService{ProjectID: p.ID, Name: strings.TrimSpace(in.Name), Kind: "app", CanvasX: in.CanvasX, CanvasY: in.CanvasY, Variables: in.Variables}
+	if in.Template != "" {
+		t, ok := templateByKey(in.Template)
+		if !ok {
+			writeError(w, http.StatusUnprocessableEntity, "unknown template")
+			return
+		}
+		ns.Kind, ns.Template, ns.Icon, ns.VolumeMount = "database", t.Key, t.Icon, t.MountPath
+		if ns.Name == "" {
+			ns.Name = t.Name
+		}
+		ns.Config = t.config()
+		slug := model.Slugify(ns.Name)
+		ns.Variables = t.variables(slug)
+	} else {
+		if in.Source != nil {
+			ns.Config.Source = *in.Source
+			ns.Config.Source.AutoDeploy = in.Source.Type == model.SourceRepo
+		}
+		if ns.Name == "" {
+			ns.Name = defaultServiceName(ns.Config.Source)
+		}
+	}
+	if err := ns.Config.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if len(ns.Name) > 64 {
+		writeError(w, http.StatusUnprocessableEntity, "name must be at most 64 characters")
+		return
+	}
+	sv, err := s.store.CreateService(r.Context(), ns)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if ns.Template != "" && model.Slugify(ns.Name) != sv.Slug {
+		// The slug was made unique; regenerate references to the right slug.
+		envs, _ := s.store.ListEnvironments(r.Context(), p.ID)
+		t, _ := templateByKey(ns.Template)
+		for _, e := range envs {
+			vars := t.variables(sv.Slug)
+			cur, _ := s.store.ListVariables(r.Context(), e.ID, &sv.ID, false)
+			for _, v := range cur {
+				if strings.Contains(vars[v.Key], "${{") {
+					continue
+				}
+				if _, ok := vars[v.Key]; ok {
+					vars[v.Key] = v.Value // keep generated secrets
+				}
+			}
+			_ = s.store.UpsertVariables(r.Context(), p.ID, e.ID, &sv.ID, vars, nil)
+		}
+	}
+	s.audit(r, &p.ID, "service.create", "service", &sv.ID, map[string]string{"name": sv.Name, "template": ns.Template})
+
+	if in.Deploy || ns.Template != "" {
+		envs, _ := s.store.ListEnvironments(r.Context(), p.ID)
+		for _, e := range envs {
+			if _, err := s.enqueueDeployment(r.Context(), sv.ID, e.ID, "create", nil); err != nil {
+				s.log.Warn("initial deploy", "err", err)
+			}
+		}
+	}
+	writeJSON(w, http.StatusCreated, sv)
+}
+
+func defaultServiceName(src model.SourceConfig) string {
+	switch src.Type {
+	case model.SourceRepo:
+		parts := strings.Split(strings.TrimSuffix(strings.TrimSuffix(src.Repo, "/"), ".git"), "/")
+		return parts[len(parts)-1]
+	case model.SourceImage:
+		name := src.Image
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		if i := strings.IndexAny(name, ":@"); i >= 0 {
+			name = name[:i]
+		}
+		return name
+	}
+	return "service"
+}
+
+func (s *Server) getService(w http.ResponseWriter, r *http.Request) {
+	sv, _, err := s.serviceCtx(r, "viewer", false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sv)
+}
+
+func (s *Server) updateService(w http.ResponseWriter, r *http.Request) {
+	sv, _, err := s.serviceCtx(r, "member", false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		Name    string   `json:"name"`
+		Icon    string   `json:"icon"`
+		CanvasX *float64 `json:"canvasX"`
+		CanvasY *float64 `json:"canvasY"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.UpdateService(r.Context(), sv.ID, strings.TrimSpace(in.Name), in.Icon, in.CanvasX, in.CanvasY); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if in.Name != "" {
+		s.audit(r, &sv.ProjectID, "service.update", "service", &sv.ID, in)
+	}
+	sv, _ = s.store.GetService(r.Context(), sv.ID)
+	writeJSON(w, http.StatusOK, sv)
+}
+
+func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
+	sv, _, err := s.serviceCtx(r, "admin", false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		ConfirmName string `json:"confirmName"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if in.ConfirmName != sv.Name {
+		writeError(w, http.StatusUnprocessableEntity, "type the service name to confirm deletion")
+		return
+	}
+	if engineOf(sv.Template) != "" {
+		envs, _ := s.store.ListEnvironments(r.Context(), sv.ProjectID)
+		for _, e := range envs {
+			if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, e.ID); err != nil {
+				continue
+			}
+			if _, err := s.runBackup(r.Context(), sv.ID, e.ID, "pre-delete"); err != nil {
+				writeError(w, http.StatusConflict, "final backup failed, nothing was deleted: "+err.Error())
+				return
+			}
+		}
+	}
+	if err := s.store.SoftDeleteService(r.Context(), sv.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "service.delete", "service", &sv.ID, map[string]string{"name": sv.Name})
+	s.hub.PushAll(r.Context())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	inst, err := s.store.GetInstance(r.Context(), sv.ID, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inst.Config)
+}
+
+func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var cfg model.ServiceConfig
+	if err := decode(r, &cfg); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := cfg.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := s.store.UpdateInstanceConfig(r.Context(), sv.ID, env.ID, cfg); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "service.config.update", "service", &sv.ID, cfg)
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+// ---- variables ------------------------------------------------------------------------
+
+var varKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+type variablesPatch struct {
+	Set    map[string]string `json:"set"`
+	Remove []string          `json:"remove"`
+}
+
+func (p variablesPatch) validate() error {
+	for k, v := range p.Set {
+		if !varKeyRe.MatchString(k) || len(k) > 256 {
+			return validationError{fmt.Errorf("invalid variable name %q", k)}
+		}
+		if len(v) > 64*1024 {
+			return validationError{fmt.Errorf("variable %s is larger than 64 KiB", k)}
+		}
+	}
+	return nil
+}
+
+func (s *Server) getVariables(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	vars, err := s.store.ListVariables(r.Context(), env.ID, &sv.ID, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	resolved, warnings, err := s.ResolvedEnv(r.Context(), sv.ProjectID, env.ID, sv.ID, nil)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"variables": vars, "resolved": resolved, "warnings": warnings})
+}
+
+func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in variablesPatch
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := in.validate(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.UpsertVariables(r.Context(), sv.ProjectID, env.ID, &sv.ID, in.Set, in.Remove); err != nil {
+		s.fail(w, err)
+		return
+	}
+	keys := make([]string, 0, len(in.Set))
+	for k := range in.Set {
+		keys = append(keys, k)
+	}
+	s.audit(r, &sv.ProjectID, "variables.update", "service", &sv.ID, map[string]any{"set": keys, "remove": in.Remove})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) getSharedVariables(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	envID, err := envQuery(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if e, err := s.store.GetEnvironment(r.Context(), envID); err != nil || e.ProjectID != p.ID {
+		s.fail(w, ErrNotFound)
+		return
+	}
+	vars, err := s.store.ListVariables(r.Context(), envID, nil, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"variables": vars})
+}
+
+func (s *Server) patchSharedVariables(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	envID, err := envQuery(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if e, err := s.store.GetEnvironment(r.Context(), envID); err != nil || e.ProjectID != p.ID {
+		s.fail(w, ErrNotFound)
+		return
+	}
+	var in variablesPatch
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := in.validate(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.UpsertVariables(r.Context(), p.ID, envID, nil, in.Set, in.Remove); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "shared_variables.update", "environment", &envID, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- deployments ----------------------------------------------------------------------
+
+// enqueueDeployment freezes the current config and queues a deployment.
+func (s *Server) enqueueDeployment(ctx context.Context, serviceID, envID uuid.UUID, trigger string, by *uuid.UUID) (Deployment, error) {
+	inst, err := s.store.GetInstance(ctx, serviceID, envID)
+	if err != nil {
+		return Deployment{}, err
+	}
+	if inst.Config.Source.Type == "" {
+		return Deployment{}, validationError{errors.New("connect a repository or an image before deploying")}
+	}
+	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: trigger, TriggeredBy: by, Config: inst.Config, NodeID: inst.NodeID}
+	if err := s.store.CreateDeployment(ctx, &d); err != nil {
+		return d, err
+	}
+	s.deployer.kick()
+	return d, nil
+}
+
+func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	uid := principal(r.Context()).UserID
+	d, err := s.enqueueDeployment(r.Context(), sv.ID, env.ID, "manual", &uid)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "deployment.create", "deployment", &d.ID, nil)
+	writeJSON(w, http.StatusCreated, d)
+}
+
+func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	deps, err := s.store.ListDeployments(r.Context(), sv.ID, env.ID, limit)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deps)
+}
+
+func (s *Server) deploymentFromURL(r *http.Request, min string) (Deployment, Service, error) {
+	id, err := uuidParam(r, "deploymentID")
+	if err != nil {
+		return Deployment{}, Service{}, err
+	}
+	d, err := s.store.GetDeployment(r.Context(), id)
+	if err != nil {
+		return d, Service{}, err
+	}
+	sv, err := s.store.GetService(r.Context(), d.ServiceID)
+	if err != nil {
+		return d, sv, err
+	}
+	return d, sv, s.authorizeProject(r, sv.ProjectID, min)
+}
+
+func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {
+	d, _, err := s.deploymentFromURL(r, "viewer")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deployment": d, "replicas": s.hub.WorkloadStatuses(d.ID)})
+}
+
+// redeploy deploys the exact same commit/image and config again (also used for rollback).
+func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
+	old, sv, err := s.deploymentFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	uid := principal(r.Context()).UserID
+	d := Deployment{ServiceID: old.ServiceID, EnvironmentID: old.EnvironmentID, Trigger: "redeploy", TriggeredBy: &uid,
+		Config: old.Config, Source: DeploymentSource{Commit: old.Source.Commit}}
+	if r.URL.Query().Get("rollback") == "true" {
+		d.Trigger = "rollback"
+	}
+	if err := s.store.CreateDeployment(r.Context(), &d); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.deployer.kick()
+	s.audit(r, &sv.ProjectID, "deployment."+d.Trigger, "deployment", &d.ID, map[string]string{"from": old.ID.String()})
+	writeJSON(w, http.StatusCreated, d)
+}
+
+func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {
+	d, sv, err := s.deploymentFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	switch d.Status {
+	case "queued", "building", "deploying":
+		_ = s.store.SetDeploymentStatus(r.Context(), d.ID, "cancelled", "cancelled by user")
+		s.deployer.cancel(d.ID)
+		s.hub.PushAll(r.Context())
+	case "active", "crashed":
+		// Stop the running deployment (the service goes offline).
+		_ = s.store.SetDeploymentStatus(r.Context(), d.ID, "removed", "stopped by user")
+		s.hub.PushAll(r.Context())
+	default:
+		writeError(w, http.StatusConflict, "deployment is not running")
+		return
+	}
+	s.audit(r, &sv.ProjectID, "deployment.cancel", "deployment", &d.ID, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deploymentLogs streams build and deploy logs as server-sent events until the
+// deployment reaches a final state.
+func (s *Server) deploymentLogs(w http.ResponseWriter, r *http.Request) {
+	d, _, err := s.deploymentFromURL(r, "viewer")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	var after int64
+	for {
+		lines, err := s.store.DeploymentLogs(r.Context(), d.ID, after, 1000)
+		if err != nil {
+			return
+		}
+		if len(lines) > 0 {
+			raw, _ := json.Marshal(lines)
+			fmt.Fprintf(w, "event: logs\ndata: %s\n\n", raw)
+			after = lines[len(lines)-1].Seq
+		}
+		cur, err := s.store.GetDeployment(r.Context(), d.ID)
+		if err != nil {
+			return
+		}
+		raw, _ := json.Marshal(cur)
+		fmt.Fprintf(w, "event: deployment\ndata: %s\n\n", raw)
+		fl.Flush()
+		final := cur.Status != "queued" && cur.Status != "building" && cur.Status != "deploying"
+		if final && len(lines) == 0 {
+			fmt.Fprint(w, "event: end\ndata: {}\n\n")
+			fl.Flush()
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(700 * time.Millisecond):
+		}
+	}
+}
+
+// runtimeLogs streams the running containers' logs of a service as server-sent events.
+func (s *Server) runtimeLogs(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	d, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID)
+	if err != nil || d.NodeID == nil {
+		writeError(w, http.StatusNotFound, "the service has no running deployment")
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	fl.Flush()
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	_, err = s.hub.Request(r.Context(), *d.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: d.ID.String(), Tail: tail, Follow: true},
+		func(lines []protocol.LogLine) {
+			raw, _ := json.Marshal(lines)
+			fmt.Fprintf(w, "event: logs\ndata: %s\n\n", raw)
+			fl.Flush()
+		})
+	if err != nil && r.Context().Err() == nil {
+		raw, _ := json.Marshal(map[string]string{"error": err.Error()})
+		fmt.Fprintf(w, "event: error\ndata: %s\n\n", raw)
+		fl.Flush()
+	}
+}
+
+// ---- domains --------------------------------------------------------------------------
+
+var hostnameRe = regexp.MustCompile(`^(?i)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+
+func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	ds, err := s.store.ListDomains(r.Context(), sv.ID, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ds)
+}
+
+func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		Hostname   string `json:"hostname"`
+		TargetPort *int   `json:"targetPort"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	kind := "custom"
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(in.Hostname), "."))
+	if host == "" {
+		// Generate <service>-<env>.<base domain>, or <service>-<project>.<base domain> in production.
+		kind = "generated"
+		p, _ := s.store.GetProject(r.Context(), sv.ProjectID)
+		label := sv.Slug + "-" + p.Slug
+		if env.Slug != "production" {
+			label += "-" + env.Slug
+		}
+		if len(label) > 63 {
+			label = strings.Trim(label[:63], "-")
+		}
+		host = label + "." + s.cfg.BaseDomain
+	}
+	if !hostnameRe.MatchString(host) && !strings.HasSuffix(host, ".localhost") {
+		writeError(w, http.StatusUnprocessableEntity, "invalid hostname")
+		return
+	}
+	if host == s.cfg.PanelDomain {
+		writeError(w, http.StatusConflict, "this hostname is used by the Servera dashboard")
+		return
+	}
+	if in.TargetPort != nil && (*in.TargetPort < 1 || *in.TargetPort > 65535) {
+		writeError(w, http.StatusUnprocessableEntity, "targetPort must be between 1 and 65535")
+		return
+	}
+	d, err := s.store.CreateDomain(r.Context(), sv.ID, env.ID, host, kind, in.TargetPort)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "domain.create", "domain", &d.ID, map[string]string{"hostname": host})
+	s.hub.PushAll(r.Context())
+	writeJSON(w, http.StatusCreated, d)
+}
+
+func (s *Server) deleteDomain(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "domainID")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	d, err := s.store.GetDomain(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	sv, err := s.store.GetService(r.Context(), d.ServiceID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.authorizeProject(r, sv.ProjectID, "member"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.DeleteDomain(r.Context(), id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "domain.delete", "domain", &d.ID, map[string]string{"hostname": d.Hostname})
+	s.hub.PushAll(r.Context())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- volumes & backups ----------------------------------------------------------------
+
+func (s *Server) listVolumes(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	vols, err := s.store.ServiceVolumes(r.Context(), sv.ID, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, vols)
+}
+
+func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		MountPath string `json:"mountPath"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !strings.HasPrefix(in.MountPath, "/") || strings.Contains(in.MountPath, "..") || in.MountPath == "/" {
+		writeError(w, http.StatusUnprocessableEntity, "mountPath must be an absolute path")
+		return
+	}
+	existing, _ := s.store.ServiceVolumes(r.Context(), sv.ID, env.ID)
+	if len(existing) > 0 {
+		writeError(w, http.StatusConflict, "the service already has a volume")
+		return
+	}
+	v, err := s.store.CreateVolume(r.Context(), sv.ProjectID, env.ID, sv.ID, sv.Slug+"-volume", in.MountPath)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "volume.create", "volume", &v.ID, in)
+	writeJSON(w, http.StatusCreated, v)
+}
+
+func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	bs, err := s.store.ListBackups(r.Context(), sv.ID, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, bs)
+}
+
+func (s *Server) createBackup(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if engineOf(sv.Template) == "" {
+		writeError(w, http.StatusConflict, "backups are available for database services")
+		return
+	}
+	if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID); err != nil {
+		writeError(w, http.StatusConflict, "the database is not running")
+		return
+	}
+	s.audit(r, &sv.ProjectID, "backup.create", "service", &sv.ID, nil)
+	if r.URL.Query().Get("wait") != "true" {
+		// Large databases take minutes: run in the background, the backup list shows progress.
+		go func() {
+			if _, err := s.runBackup(context.Background(), sv.ID, env.ID, "manual"); err != nil {
+				s.log.Warn("manual backup failed", "service", sv.ID, "err", err)
+			}
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
+		return
+	}
+	b, err := s.runBackup(r.Context(), sv.ID, env.ID, "manual")
+	if err != nil && b.ID == uuid.Nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, b)
+}
+
+func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "backupID")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	b, err := s.store.GetBackup(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	sv, err := s.store.GetService(r.Context(), b.ServiceID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.authorizeProject(r, sv.ProjectID, "admin"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "backup.restore", "backup", &b.ID, nil)
+	if err := s.restoreBackup(r.Context(), b); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// importData copies a whole database from an external URL into a database service,
+// after taking a safety backup of the current contents.
+func (s *Server) importData(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "admin", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		SourceURL string `json:"sourceUrl"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	engine := engineOf(sv.Template)
+	if engine != "postgres" && engine != "mongo" {
+		writeError(w, http.StatusUnprocessableEntity, "data import is available for Postgres and MongoDB services")
+		return
+	}
+	if !strings.Contains(in.SourceURL, "://") {
+		writeError(w, http.StatusUnprocessableEntity, "sourceUrl must be a connection URL, e.g. postgresql://user:pass@host:port/db")
+		return
+	}
+	dep, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID)
+	if err != nil || dep.NodeID == nil {
+		writeError(w, http.StatusConflict, "the database is not running")
+		return
+	}
+	if _, err := s.runBackup(r.Context(), sv.ID, env.ID, "pre-restore"); err != nil {
+		writeError(w, http.StatusConflict, "safety backup failed, import aborted: "+err.Error())
+		return
+	}
+	denv, err := s.store.DeploymentEnv(r.Context(), dep.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &sv.ProjectID, "database.import", "service", &sv.ID, nil) // the URL holds credentials: not logged
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Hour)
+	defer cancel()
+	err = s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestImportDB, protocol.ImportDBRequest{
+		Engine: engine, Container: workloadName(sv.Slug, dep.ID, 0), Env: denv, SourceURL: in.SourceURL,
+	}, nil, nil)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

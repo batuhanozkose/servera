@@ -1,0 +1,196 @@
+// The only module that talks to the Servera HTTP API. Everything else goes through
+// the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
+import type {
+  Backup,
+  Canvas,
+  ClusterNode,
+  CreateServiceInput,
+  Deployment,
+  DeploymentDetail,
+  Domain,
+  Environment,
+  ImportPlan,
+  ImportRequest,
+  ImportResult,
+  Me,
+  Project,
+  ProjectDetail,
+  ProjectListItem,
+  RailwayProject,
+  Service,
+  ServiceConfig,
+  ServiceVariables,
+  SharedVariables,
+  Template,
+  User,
+  UUID,
+  VariablesPatch,
+  Volume,
+} from './types'
+
+export const API_BASE = '/api/v1'
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export function isApiError(err: unknown): err is ApiError {
+  return err instanceof ApiError
+}
+
+/** A human-readable message for any thrown value. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  return 'Something went wrong'
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+type Query = Record<string, string | number | boolean | undefined>
+
+function buildUrl(path: string, query?: Query): string {
+  const url = API_BASE + path
+  if (!query) return url
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined) params.set(k, String(v))
+  }
+  const qs = params.toString()
+  return qs ? `${url}?${qs}` : url
+}
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** Registers a callback for 401 responses (the session expired or was revoked). */
+export function onUnauthorized(fn: () => void) {
+  unauthorizedHandler = fn
+}
+
+async function request<T>(method: Method, path: string, opts: { body?: unknown; query?: Query } = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  let body: string | undefined
+  if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(opts.body)
+  }
+  let res: Response
+  try {
+    res = await fetch(buildUrl(path, opts.query), { method, headers, body, credentials: 'include' })
+  } catch {
+    throw new ApiError(0, 'Cannot reach the Servera API. Check your connection.')
+  }
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  let data: unknown = undefined
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = undefined
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : `Request failed (${res.status})`
+    if (res.status === 401 && !path.startsWith('/auth/') && unauthorizedHandler) unauthorizedHandler()
+    throw new ApiError(res.status, msg)
+  }
+  return data as T
+}
+
+const env = (environmentId: UUID) => ({ environment: environmentId })
+
+export const api = {
+  // setup & auth
+  getSetup: () => request<{ needsSetup: boolean }>('GET', '/setup'),
+  setup: (input: { email: string; name: string; password: string }) => request<User>('POST', '/setup', { body: input }),
+  login: (input: { email: string; password: string }) => request<User>('POST', '/auth/login', { body: input }),
+  logout: () => request<void>('POST', '/auth/logout'),
+  me: () => request<Me>('GET', '/me'),
+
+  // catalog
+  templates: () => request<Template[]>('GET', '/templates'),
+  nodes: () => request<ClusterNode[]>('GET', '/nodes'),
+
+  // projects
+  projects: () => request<ProjectListItem[]>('GET', '/projects'),
+  createProject: (input: { name: string; description?: string }) =>
+    request<{ project: Project; environment: Environment }>('POST', '/projects', { body: input }),
+  project: (id: UUID) => request<ProjectDetail>('GET', `/projects/${id}`),
+  updateProject: (id: UUID, input: { name?: string; description?: string }) =>
+    request<Project>('PATCH', `/projects/${id}`, { body: input }),
+  deleteProject: (id: UUID, confirmName: string) =>
+    request<void>('DELETE', `/projects/${id}`, { body: { confirmName } }),
+  createEnvironment: (projectId: UUID, input: { name: string; from?: UUID }) =>
+    request<Environment>('POST', `/projects/${projectId}/environments`, { body: input }),
+  canvas: (projectId: UUID, environmentId: UUID) =>
+    request<Canvas>('GET', `/projects/${projectId}/canvas`, { query: env(environmentId) }),
+  createService: (projectId: UUID, input: CreateServiceInput) =>
+    request<Service>('POST', `/projects/${projectId}/services`, { body: input }),
+  sharedVariables: (projectId: UUID, environmentId: UUID) =>
+    request<SharedVariables>('GET', `/projects/${projectId}/shared-variables`, { query: env(environmentId) }),
+  patchSharedVariables: (projectId: UUID, environmentId: UUID, patch: VariablesPatch) =>
+    request<void>('PATCH', `/projects/${projectId}/shared-variables`, { query: env(environmentId), body: patch }),
+
+  // services
+  service: (id: UUID) => request<Service>('GET', `/services/${id}`),
+  updateService: (id: UUID, input: { name?: string; icon?: string; canvasX?: number; canvasY?: number }) =>
+    request<Service>('PATCH', `/services/${id}`, { body: input }),
+  deleteService: (id: UUID, confirmName: string) =>
+    request<void>('DELETE', `/services/${id}`, { body: { confirmName } }),
+  config: (id: UUID, environmentId: UUID) =>
+    request<ServiceConfig>('GET', `/services/${id}/config`, { query: env(environmentId) }),
+  putConfig: (id: UUID, environmentId: UUID, config: ServiceConfig) =>
+    request<ServiceConfig>('PUT', `/services/${id}/config`, { query: env(environmentId), body: config }),
+  variables: (id: UUID, environmentId: UUID) =>
+    request<ServiceVariables>('GET', `/services/${id}/variables`, { query: env(environmentId) }),
+  patchVariables: (id: UUID, environmentId: UUID, patch: VariablesPatch) =>
+    request<void>('PATCH', `/services/${id}/variables`, { query: env(environmentId), body: patch }),
+  deployments: (id: UUID, environmentId: UUID, limit = 30) =>
+    request<Deployment[]>('GET', `/services/${id}/deployments`, { query: { ...env(environmentId), limit } }),
+  deploy: (id: UUID, environmentId: UUID) =>
+    request<Deployment>('POST', `/services/${id}/deployments`, { query: env(environmentId) }),
+  domains: (id: UUID, environmentId: UUID) =>
+    request<Domain[]>('GET', `/services/${id}/domains`, { query: env(environmentId) }),
+  createDomain: (id: UUID, environmentId: UUID, input: { hostname?: string; targetPort?: number }) =>
+    request<Domain>('POST', `/services/${id}/domains`, { query: env(environmentId), body: input }),
+  deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
+  volumes: (id: UUID, environmentId: UUID) =>
+    request<Volume[]>('GET', `/services/${id}/volumes`, { query: env(environmentId) }),
+  createVolume: (id: UUID, environmentId: UUID, mountPath: string) =>
+    request<Volume>('POST', `/services/${id}/volumes`, { query: env(environmentId), body: { mountPath } }),
+  backups: (id: UUID, environmentId: UUID) =>
+    request<Backup[]>('GET', `/services/${id}/backups`, { query: env(environmentId) }),
+  createBackup: (id: UUID, environmentId: UUID) =>
+    request<Backup>('POST', `/services/${id}/backups`, { query: env(environmentId) }),
+  restoreBackup: (backupId: UUID) => request<void>('POST', `/backups/${backupId}/restore`),
+  /** Copies a whole Postgres/MongoDB database from a connection URL (a safety backup is taken first). */
+  importData: (id: UUID, environmentId: UUID, sourceUrl: string) =>
+    request<void>('POST', `/services/${id}/import-data`, { query: env(environmentId), body: { sourceUrl } }),
+
+  // Railway import. The token is sent with each call and never stored by the server.
+  railwayProjects: (token: string) => request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } }),
+  railwayPlan: (input: ImportRequest) => request<ImportPlan>('POST', '/import/railway/plan', { body: input }),
+  railwayImport: (input: ImportRequest) => request<ImportResult>('POST', '/import/railway', { body: input }),
+
+  // deployments
+  deployment: (id: UUID) => request<DeploymentDetail>('GET', `/deployments/${id}`),
+  redeploy: (id: UUID, rollback = false) =>
+    request<Deployment>('POST', `/deployments/${id}/redeploy`, { query: rollback ? { rollback: true } : undefined }),
+  cancelDeployment: (id: UUID) => request<void>('POST', `/deployments/${id}/cancel`),
+}
+
+/** URLs for server-sent event streams (consumed with EventSource, see sse.ts). */
+export const streamUrls = {
+  deploymentLogs: (deploymentId: UUID) => buildUrl(`/deployments/${deploymentId}/logs`),
+  runtimeLogs: (serviceId: UUID, environmentId: UUID, tail = 200) =>
+    buildUrl(`/services/${serviceId}/logs`, { environment: environmentId, tail }),
+}

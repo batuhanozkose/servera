@@ -1,0 +1,398 @@
+import { Braces, Check, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { CopyButton } from '@/components/ui/CopyButton'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { IconButton } from '@/components/ui/IconButton'
+import { Input, Textarea } from '@/components/ui/Input'
+import { cn } from '@/lib/cn'
+import { isValidKey, parseDotenv, toDotenv } from '@/lib/dotenv'
+import type { Variable, VariablesPatch } from '@/lib/types'
+import { ReferencePicker, type ReferenceSource } from './ReferencePicker'
+
+const REF_RE = /\$\{\{\s*[A-Za-z0-9_.-]+\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}/
+
+export interface VariablesEditorProps {
+  variables: Variable[]
+  /** Final values after reference expansion (service variables only). */
+  resolved?: Record<string, string>
+  warnings?: string[]
+  onPatch: (patch: VariablesPatch) => Promise<unknown>
+  saving: boolean
+  referenceSources?: ReferenceSource[]
+  emptyHint: string
+}
+
+export function VariablesEditor({
+  variables,
+  resolved,
+  warnings,
+  onPatch,
+  saving,
+  referenceSources,
+  emptyHint,
+}: VariablesEditorProps) {
+  const [raw, setRaw] = useState(false)
+  const [revealAll, setRevealAll] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [adding, setAdding] = useState(false)
+  const sorted = useMemo(() => [...variables].sort((a, b) => a.key.localeCompare(b.key)), [variables])
+  const visible = filter
+    ? sorted.filter((v) => v.key.toLowerCase().includes(filter.toLowerCase()))
+    : sorted
+
+  if (raw) {
+    return (
+      <RawEditor
+        variables={variables}
+        saving={saving}
+        onCancel={() => setRaw(false)}
+        onSave={async (patch) => {
+          await onPatch(patch)
+          setRaw(false)
+        }}
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {warnings && warnings.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2" role="status">
+          {warnings.map((w) => (
+            <li key={w} className="flex items-start gap-1.5 text-xs text-warning">
+              <TriangleAlert className="mt-0.5 size-3 shrink-0" />
+              {w}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
+          <Input
+            aria-label="Filter variables"
+            placeholder="Filter variables"
+            className="pl-8"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
+        <IconButton label={revealAll ? 'Hide all values' : 'Reveal all values'} onClick={() => setRevealAll((r) => !r)}>
+          {revealAll ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </IconButton>
+        <Button size="md" icon={<FileText className="size-3.5" />} onClick={() => setRaw(true)}>
+          Raw editor
+        </Button>
+        <Button size="md" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
+          New variable
+        </Button>
+      </div>
+
+      {adding && (
+        <VariableForm
+          existingKeys={variables.map((v) => v.key)}
+          referenceSources={referenceSources}
+          saving={saving}
+          onCancel={() => setAdding(false)}
+          onSave={async (key, value) => {
+            await onPatch({ set: { [key]: value } })
+            setAdding(false)
+          }}
+        />
+      )}
+
+      {variables.length === 0 && !adding ? (
+        <EmptyState
+          icon={<Braces className="size-5" />}
+          title="No variables yet"
+          description={emptyHint}
+          action={
+            <div className="flex gap-2">
+              <Button onClick={() => setRaw(true)}>Paste a .env file</Button>
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                New variable
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+          {visible.map((v) => (
+            <VariableRow
+              key={v.id}
+              variable={v}
+              resolved={resolved?.[v.key]}
+              revealAll={revealAll}
+              referenceSources={referenceSources}
+              saving={saving}
+              onSave={(value) => onPatch({ set: { [v.key]: value } })}
+              onDelete={() => onPatch({ remove: [v.key] })}
+            />
+          ))}
+          {visible.length === 0 && variables.length > 0 && (
+            <li className="px-3 py-6 text-center text-[13px] text-fg-muted">No variables match “{filter}”.</li>
+          )}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function VariableRow({
+  variable,
+  resolved,
+  revealAll,
+  referenceSources,
+  saving,
+  onSave,
+  onDelete,
+}: {
+  variable: Variable
+  resolved?: string
+  revealAll: boolean
+  referenceSources?: ReferenceSource[]
+  saving: boolean
+  onSave: (value: string) => Promise<unknown>
+  onDelete: () => Promise<unknown>
+}) {
+  const [revealed, setRevealed] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const show = revealed || revealAll
+  const isRef = REF_RE.test(variable.value)
+
+  if (editing) {
+    return (
+      <li className="p-2">
+        <VariableForm
+          fixedKey={variable.key}
+          initialValue={variable.value}
+          referenceSources={referenceSources}
+          saving={saving}
+          onCancel={() => setEditing(false)}
+          onSave={async (_k, value) => {
+            await onSave(value)
+            setEditing(false)
+          }}
+        />
+      </li>
+    )
+  }
+
+  return (
+    <li className="group flex items-start gap-3 bg-surface px-3 py-2 hover:bg-surface-2/60">
+      <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[12.5px]" title={variable.key}>
+        {variable.key}
+      </span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <p className={cn('font-mono text-[12.5px] break-all', show ? 'text-fg' : 'text-fg-subtle')}>
+          {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '••••••••••••'}
+        </p>
+        {show && isRef && resolved !== undefined && resolved !== variable.value && (
+          <p className="mt-0.5 font-mono text-[11.5px] break-all text-fg-muted">
+            <span className="text-fg-subtle">→ </span>
+            {resolved}
+          </p>
+        )}
+        {isRef && !show && <span className="text-[11px] text-accent-text">reference</span>}
+      </div>
+      <div className="flex shrink-0 items-center opacity-70 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <IconButton size="sm" label={show ? `Hide ${variable.key}` : `Reveal ${variable.key}`} onClick={() => setRevealed((r) => !r)}>
+          {show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+        </IconButton>
+        <CopyButton value={resolved ?? variable.value} label={`Copy ${variable.key}`} />
+        <IconButton size="sm" label={`Edit ${variable.key}`} onClick={() => setEditing(true)}>
+          <Pencil className="size-3.5" />
+        </IconButton>
+        <IconButton size="sm" label={`Delete ${variable.key}`} onClick={() => setConfirmDelete(true)}>
+          <Trash2 className="size-3.5" />
+        </IconButton>
+      </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${variable.key}?`}
+        description="The variable is removed from the next deployment."
+        confirmLabel="Delete variable"
+        danger
+        loading={deleting}
+        onConfirm={() => {
+          setDeleting(true)
+          void onDelete()
+            .then(() => setConfirmDelete(false))
+            .catch(() => undefined)
+            .finally(() => setDeleting(false))
+        }}
+      />
+    </li>
+  )
+}
+
+function VariableForm({
+  fixedKey,
+  initialValue = '',
+  existingKeys = [],
+  referenceSources,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  fixedKey?: string
+  initialValue?: string
+  existingKeys?: string[]
+  referenceSources?: ReferenceSource[]
+  saving: boolean
+  onCancel: () => void
+  onSave: (key: string, value: string) => Promise<unknown>
+}) {
+  const [key, setKey] = useState(fixedKey ?? '')
+  const [value, setValue] = useState(initialValue)
+  const [touched, setTouched] = useState(false)
+  const k = (fixedKey ?? key).trim()
+  const keyError = !fixedKey
+    ? !k
+      ? 'Name is required'
+      : !isValidKey(k)
+        ? 'Use letters, digits and underscores; do not start with a digit'
+        : existingKeys.includes(k)
+          ? 'A variable with this name exists; edit it instead'
+          : null
+    : null
+
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-lg border border-accent/40 bg-surface p-2.5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setTouched(true)
+        if (keyError) return
+        void onSave(k, value).catch(() => undefined)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onCancel()
+        }
+      }}
+    >
+      <div className="flex items-start gap-2">
+        {fixedKey ? (
+          <span className="w-[38%] shrink-0 truncate pt-1.5 font-mono text-[12.5px]">{fixedKey}</span>
+        ) : (
+          <div className="w-[38%] shrink-0">
+            <Input
+              aria-label="Variable name"
+              placeholder="VARIABLE_NAME"
+              autoFocus
+              spellCheck={false}
+              className="font-mono"
+              aria-invalid={(touched && !!keyError) || undefined}
+              value={key}
+              onChange={(e) => setKey(e.target.value.replace(/\s/g, '_'))}
+            />
+            {touched && keyError && <p className="mt-1 text-[11px] text-danger">{keyError}</p>}
+          </div>
+        )}
+        <Textarea
+          aria-label="Value"
+          placeholder="value or ${{service.VARIABLE}}"
+          autoFocus={!!fixedKey}
+          spellCheck={false}
+          rows={Math.min(6, Math.max(1, value.split('\n').length))}
+          className="min-h-8 flex-1 resize-y py-1.5 font-mono"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              e.currentTarget.form?.requestSubmit()
+            }
+          }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        {referenceSources && referenceSources.length > 0 ? (
+          <ReferencePicker sources={referenceSources} onPick={(ref) => setValue((v) => v + ref)} />
+        ) : (
+          <span />
+        )}
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="ghost" icon={<X className="size-3.5" />} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button size="sm" type="submit" variant="primary" icon={<Check className="size-3.5" />} loading={saving}>
+            {fixedKey ? 'Save' : 'Add'}
+          </Button>
+        </div>
+      </div>
+    </form>
+  )
+}
+
+function RawEditor({
+  variables,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  variables: Variable[]
+  saving: boolean
+  onCancel: () => void
+  onSave: (patch: VariablesPatch) => Promise<void>
+}) {
+  const current = useMemo(() => Object.fromEntries(variables.map((v) => [v.key, v.value])), [variables])
+  const [text, setText] = useState(() => toDotenv(current))
+  const parsed = useMemo(() => parseDotenv(text), [text])
+  const set: Record<string, string> = {}
+  for (const [k, v] of Object.entries(parsed.values)) if (current[k] !== v) set[k] = v
+  const remove = Object.keys(current).filter((k) => !(k in parsed.values))
+  const changes = Object.keys(set).length + remove.length
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-fg-muted">
+        Edit all variables as a <span className="font-mono">.env</span> file. Paste one in to bulk import. Lines removed
+        here are deleted.
+      </p>
+      <Textarea
+        aria-label="Variables in .env format"
+        spellCheck={false}
+        autoFocus
+        rows={16}
+        className="font-mono text-[12.5px]"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {parsed.errors.length > 0 && (
+        <ul className="flex flex-col gap-0.5 text-xs text-danger" role="alert">
+          {parsed.errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-fg-muted">
+          {changes === 0
+            ? 'No changes'
+            : `${Object.keys(set).length} to add or update, ${remove.length} to delete`}
+        </span>
+        <div className="flex gap-2">
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={changes === 0 || parsed.errors.length > 0}
+            onClick={() => void onSave({ set, remove }).catch(() => undefined)}
+          >
+            Save changes
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

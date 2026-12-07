@@ -1,0 +1,427 @@
+package agent
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// ---- logs ---------------------------------------------------------------------------
+
+// StreamLogs sends the runtime logs of all containers of a deployment.
+func (r *Runtime) StreamLogs(ctx context.Context, req protocol.LogsRequest, send func(protocol.LogLine)) error {
+	res, err := r.docker.ContainerList(ctx, client.ContainerListOptions{
+		All:     true,
+		Filters: client.Filters{}.Add("label", LabelDeployment+"="+req.DeploymentID),
+	})
+	if err != nil {
+		return err
+	}
+	if len(res.Items) == 0 {
+		return errors.New("no containers for this deployment on the node")
+	}
+	tail := "200"
+	if req.Tail > 0 {
+		tail = strconv.Itoa(min(req.Tail, 5000))
+	}
+	errCh := make(chan error, len(res.Items))
+	for _, c := range res.Items {
+		name := strings.TrimPrefix(c.Names[0], "/")
+		go func() {
+			rc, err := r.docker.ContainerLogs(ctx, c.ID, client.ContainerLogsOptions{
+				ShowStdout: true, ShowStderr: true, Timestamps: true,
+				Follow: req.Follow, Tail: tail, Since: req.Since,
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			defer rc.Close()
+			outR, outW := io.Pipe()
+			errR, errW := io.Pipe()
+			go func() {
+				_, err := stdcopy.StdCopy(outW, errW, rc)
+				outW.CloseWithError(err)
+				errW.CloseWithError(err)
+			}()
+			done := make(chan struct{}, 2)
+			pump := func(rd io.Reader, stream string) {
+				sc := bufio.NewScanner(rd)
+				sc.Buffer(make([]byte, 64*1024), 1024*1024)
+				for sc.Scan() {
+					ts, line := splitTimestamp(sc.Text())
+					send(protocol.LogLine{TS: ts, Stream: stream, Line: line, Source: name})
+				}
+				done <- struct{}{}
+			}
+			go pump(outR, "stdout")
+			go pump(errR, "stderr")
+			<-done
+			<-done
+			errCh <- nil
+		}()
+	}
+	var errs []error
+	for range res.Items {
+		if err := <-errCh; err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func splitTimestamp(s string) (time.Time, string) {
+	if i := strings.IndexByte(s, ' '); i > 0 {
+		if ts, err := time.Parse(time.RFC3339Nano, s[:i]); err == nil {
+			return ts, s[i+1:]
+		}
+	}
+	return time.Now(), s
+}
+
+// ---- one-off commands ---------------------------------------------------------------
+
+// Exec runs a one-off container to completion (pre-deploy commands, cron runs) and
+// streams its output. The container is removed afterwards.
+func (r *Runtime) Exec(ctx context.Context, req protocol.ExecRequest, send func(protocol.LogLine)) (int, error) {
+	if err := r.ensureImage(ctx, req.Image); err != nil {
+		return -1, err
+	}
+	env := make([]string, 0, len(req.Env))
+	for k, v := range req.Env {
+		env = append(env, k+"="+v)
+	}
+	cfg := &container.Config{
+		Env:        env,
+		Entrypoint: []string{"/bin/sh", "-c"},
+		Cmd:        []string{strings.Join(req.Command, " ")},
+		Labels:     map[string]string{LabelManaged: "true", LabelKind: "exec"},
+	}
+	host := &container.HostConfig{SecurityOpt: []string{"no-new-privileges:true"}, Init: boolPtr(true)}
+	if req.MemoryMB > 0 {
+		host.Resources.Memory = int64(req.MemoryMB) << 20
+	}
+	for _, m := range req.Mounts {
+		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
+	}
+	netCfg := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{req.Network: {}}}
+	_, _ = r.docker.ContainerRemove(ctx, req.Name, client.ContainerRemoveOptions{Force: true})
+	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: req.Name, Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Image: req.Image,
+	})
+	if err != nil {
+		return -1, err
+	}
+	defer func() {
+		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true})
+	}()
+	timeout := time.Duration(max(req.Timeout, 1)) * time.Second
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	wait := r.docker.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
+	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		return -1, err
+	}
+	logsDone := make(chan struct{})
+	go func() {
+		defer close(logsDone)
+		_ = r.StreamLogsByID(ctx, created.ID, req.Name, send)
+	}()
+	select {
+	case res := <-wait.Result:
+		<-logsDone
+		if res.Error != nil && res.Error.Message != "" {
+			return int(res.StatusCode), errors.New(res.Error.Message)
+		}
+		return int(res.StatusCode), nil
+	case err := <-wait.Error:
+		return -1, err
+	case <-ctx.Done():
+		return -1, fmt.Errorf("command timed out after %s", timeout)
+	}
+}
+
+// StreamLogsByID follows one container's logs until it exits.
+func (r *Runtime) StreamLogsByID(ctx context.Context, id, name string, send func(protocol.LogLine)) error {
+	rc, err := r.docker.ContainerLogs(ctx, id, client.ContainerLogsOptions{
+		ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: true,
+	})
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	pr, pw := io.Pipe()
+	go func() {
+		_, err := stdcopy.StdCopy(pw, pw, rc)
+		pw.CloseWithError(err)
+	}()
+	sc := bufio.NewScanner(pr)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		ts, line := splitTimestamp(sc.Text())
+		send(protocol.LogLine{TS: ts, Stream: "stdout", Line: line, Source: name})
+	}
+	return sc.Err()
+}
+
+// ---- backups ------------------------------------------------------------------------
+
+// dumpCommand returns the command that writes a logical backup of the engine to stdout.
+func dumpCommand(engine string) ([]string, error) {
+	switch engine {
+	case "postgres":
+		// Custom format: compressed, supports selective and parallel restore.
+		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges`}, nil
+	case "mysql":
+		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --databases "$MYSQL_DATABASE" | gzip`}, nil
+	case "mongo":
+		return []string{"sh", "-c", `mongodump --quiet --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+	case "redis":
+		return []string{"sh", "-c", `REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --rdb /tmp/servera-dump.rdb >/dev/null 2>&1 || REDISCLI_AUTH="$REDIS_PASSWORD" valkey-cli --rdb /tmp/servera-dump.rdb >/dev/null; cat /tmp/servera-dump.rdb; rm -f /tmp/servera-dump.rdb`}, nil
+	}
+	return nil, fmt.Errorf("backups are not supported for %q", engine)
+}
+
+func restoreCommand(engine string) ([]string, error) {
+	switch engine {
+	case "postgres":
+		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
+	case "mysql":
+		return []string{"sh", "-c", `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root`}, nil
+	case "mongo":
+		return []string{"sh", "-c", `mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+	}
+	return nil, fmt.Errorf("one-click restore is not supported for %q yet", engine)
+}
+
+// Backup streams a logical dump from a running database container into the node's
+// backup directory, fsyncs it and returns its checksum. The file is written to a
+// temporary name and renamed only after a successful, complete dump.
+func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.BackupRequest) (*protocol.BackupResult, error) {
+	cmd, err := dumpCommand(req.Engine)
+	if err != nil {
+		return nil, err
+	}
+	target := filepath.Join(backupDir, filepath.Clean("/"+req.Target))
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return nil, err
+	}
+	// Never overwrite an existing backup.
+	if _, err := os.Stat(target); err == nil {
+		return nil, fmt.Errorf("backup %s already exists", req.Target)
+	}
+	tmp := target + ".partial"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp)
+	h := sha256.New()
+	var stderr strings.Builder
+	code, err := r.execIn(ctx, req.Container, cmd, nil, io.MultiWriter(f, h), &stderr)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("dump exited with code %d: %s", code, strings.TrimSpace(stderr.String()))
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(tmp)
+	if err != nil {
+		return nil, err
+	}
+	if st.Size() == 0 {
+		return nil, errors.New("dump produced no data")
+	}
+	// Link instead of rename: fails if the target appeared meanwhile, never replaces it.
+	if err := os.Link(tmp, target); err != nil {
+		return nil, err
+	}
+	if d, err := os.Open(filepath.Dir(target)); err == nil {
+		_ = d.Sync() // persist the directory entry
+		d.Close()
+	}
+	return &protocol.BackupResult{Location: req.Target, SizeBytes: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+// Restore verifies a backup's checksum and streams it into the database.
+func (r *Runtime) Restore(ctx context.Context, backupDir string, req protocol.RestoreRequest) error {
+	cmd, err := restoreCommand(req.Engine)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(backupDir, filepath.Clean("/"+req.Location))
+	if err := verifyChecksum(path, req.SHA256); err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var stderr strings.Builder
+	code, err := r.execIn(ctx, req.Container, cmd, f, io.Discard, &stderr)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("restore exited with code %d: %s", code, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func verifyChecksum(path, want string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); want != "" && got != want {
+		return fmt.Errorf("backup checksum mismatch: file is corrupted (want %s, got %s)", want, got)
+	}
+	return nil
+}
+
+// execIn runs a command inside a running container, optionally feeding stdin.
+func (r *Runtime) execIn(ctx context.Context, containerName string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	ex, err := r.docker.ExecCreate(ctx, containerName, client.ExecCreateOptions{
+		Cmd: cmd, AttachStdout: true, AttachStderr: true, AttachStdin: stdin != nil,
+	})
+	if err != nil {
+		return -1, err
+	}
+	att, err := r.docker.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return -1, err
+	}
+	defer att.Close()
+	if stdin != nil {
+		go func() {
+			_, _ = io.Copy(att.Conn, stdin)
+			_ = att.CloseWrite()
+		}()
+	}
+	if _, err := stdcopy.StdCopy(stdout, stderr, att.Reader); err != nil {
+		return -1, err
+	}
+	insp, err := r.docker.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
+	if err != nil {
+		return -1, err
+	}
+	return insp.ExitCode, nil
+}
+
+// DeleteBackup removes a backup file. Paths are confined to the backup directory.
+func (r *Runtime) DeleteBackup(backupDir, location string) error {
+	if location == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(backupDir, filepath.Clean("/"+location)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// importCommand streams a dump from SOURCE_URL straight into the local database.
+// pipefail makes a failing dump fail the whole import.
+func importCommand(engine string) ([]string, error) {
+	switch engine {
+	case "postgres":
+		return []string{"sh", "-c", `set -o pipefail; pg_dump "$SOURCE_URL" -Fc --no-owner --no-privileges | PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
+	case "mongo":
+		return []string{"sh", "-c", `set -o pipefail; mongodump --quiet --archive --uri "$SOURCE_URL" | mongorestore --quiet --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+	}
+	return nil, fmt.Errorf("data import is not supported for %q yet", engine)
+}
+
+// ImportDB copies a database from req.SourceURL into the container. The source URL is
+// passed as an environment variable of the exec, never on a command line.
+func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) error {
+	cmd, err := importCommand(req.Engine)
+	if err != nil {
+		return err
+	}
+	ex, err := r.docker.ExecCreate(ctx, req.Container, client.ExecCreateOptions{
+		Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: []string{"SOURCE_URL=" + req.SourceURL},
+	})
+	if err != nil {
+		return err
+	}
+	att, err := r.docker.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return err
+	}
+	defer att.Close()
+	var stderr strings.Builder
+	if _, err := stdcopy.StdCopy(io.Discard, &stderr, att.Reader); err != nil {
+		return err
+	}
+	insp, err := r.docker.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
+	if err != nil {
+		return err
+	}
+	if insp.ExitCode != 0 {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 2000 {
+			msg = msg[len(msg)-2000:]
+		}
+		return fmt.Errorf("import failed (exit %d): %s", insp.ExitCode, redactURL(msg))
+	}
+	return nil
+}
+
+// InspectImage pulls the image if needed and returns its exposed TCP ports, lowest first.
+func (r *Runtime) InspectImage(ctx context.Context, ref string, logf LogFunc) (*protocol.InspectImageResult, error) {
+	if _, err := r.docker.ImageInspect(ctx, ref); err != nil {
+		logf("system", "Pulling "+ref)
+	}
+	if err := r.ensureImage(ctx, ref); err != nil {
+		return nil, err
+	}
+	insp, err := r.docker.ImageInspect(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	res := &protocol.InspectImageResult{ExposedPorts: []int{}}
+	if insp.Config != nil {
+		for p := range insp.Config.ExposedPorts {
+			port, proto, _ := strings.Cut(string(p), "/")
+			if proto != "" && proto != "tcp" {
+				continue
+			}
+			if n, err := strconv.Atoi(port); err == nil {
+				res.ExposedPorts = append(res.ExposedPorts, n)
+			}
+		}
+	}
+	sort.Ints(res.ExposedPorts)
+	return res, nil
+}

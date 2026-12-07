@@ -1,0 +1,68 @@
+// Command servera-server runs the Servera control plane.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/tayfunerbilen/servera/internal/db"
+	"github.com/tayfunerbilen/servera/internal/env"
+	"github.com/tayfunerbilen/servera/internal/secretbox"
+	"github.com/tayfunerbilen/servera/internal/server"
+	"github.com/tayfunerbilen/servera/web"
+)
+
+var version = "dev"
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	dbURL, err := env.Required("SERVERA_DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	key, err := env.Required("SERVERA_SECRET_KEY")
+	if err != nil {
+		return errors.New("SERVERA_SECRET_KEY is required (32 random bytes, base64); generate one with: openssl rand -base64 32")
+	}
+	box, err := secretbox.FromBase64(key)
+	if err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, dbURL, 2*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	cfg := server.Config{
+		Version:            version,
+		Listen:             env.String("SERVERA_LISTEN", ":8080"),
+		BaseDomain:         env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
+		PanelDomain:        env.String("SERVERA_PANEL_DOMAIN", ""),
+		PanelUpstream:      env.String("SERVERA_PANEL_UPSTREAM", ""),
+		DisableTLS:         env.Bool("SERVERA_DISABLE_TLS", false),
+		DevOrigin:          env.String("SERVERA_DEV_ORIGIN", ""),
+		GitHubToken:        env.String("SERVERA_GITHUB_TOKEN", ""),
+		BootstrapNodeName:  env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),
+		BootstrapNodeToken: env.String("SERVERA_BOOTSTRAP_NODE_TOKEN", ""),
+	}
+	return server.New(cfg, pool, box, web.Handler(), log).Run(ctx)
+}

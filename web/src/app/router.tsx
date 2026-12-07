@@ -1,0 +1,124 @@
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  redirect,
+} from '@tanstack/react-router'
+import type { QueryClient } from '@tanstack/react-query'
+import { isApiError } from '@/lib/api'
+import { meQuery, setupQuery } from '@/lib/queries'
+import { LoginPage } from '@/features/auth/LoginPage'
+import { SetupPage } from '@/features/auth/SetupPage'
+import { NodesPage } from '@/features/nodes/NodesPage'
+import { ProjectsPage } from '@/features/projects/ProjectsPage'
+import { AppShell } from './AppShell'
+import { NotFound, RouteError } from './RouteStates'
+import { queryClient } from './queryClient'
+
+interface RouterContext {
+  queryClient: QueryClient
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+  notFoundComponent: NotFound,
+  errorComponent: RouteError,
+})
+
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  beforeLoad: async ({ context }) => {
+    const s = await context.queryClient.fetchQuery(setupQuery)
+    if (!s.needsSetup) throw redirect({ to: '/login' })
+  },
+  component: SetupPage,
+})
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  validateSearch: (s: Record<string, unknown>): { redirect?: string } => ({
+    redirect: typeof s.redirect === 'string' && s.redirect.startsWith('/') ? s.redirect : undefined,
+  }),
+  beforeLoad: async ({ context }) => {
+    const s = await context.queryClient.fetchQuery(setupQuery)
+    if (s.needsSetup) throw redirect({ to: '/setup' })
+  },
+  component: LoginPage,
+})
+
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  beforeLoad: async ({ context, location }) => {
+    const s = await context.queryClient.ensureQueryData(setupQuery)
+    if (s.needsSetup) throw redirect({ to: '/setup' })
+    try {
+      await context.queryClient.ensureQueryData(meQuery)
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        throw redirect({ to: '/login', search: { redirect: location.href === '/' ? undefined : location.href } })
+      }
+      throw err
+    }
+  },
+  component: AppShell,
+})
+
+const projectsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/',
+  component: ProjectsPage,
+})
+
+const nodesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/nodes',
+  component: NodesPage,
+})
+
+export const SERVICE_TABS = ['deployments', 'logs', 'variables', 'metrics', 'settings', 'backups'] as const
+export type ServiceTab = (typeof SERVICE_TABS)[number]
+
+export interface ProjectSearch {
+  env?: string
+  service?: string
+  tab?: ServiceTab
+  deployment?: string
+}
+
+export const projectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/projects/$projectId',
+  validateSearch: (s: Record<string, unknown>): ProjectSearch => ({
+    env: typeof s.env === 'string' ? s.env : undefined,
+    service: typeof s.service === 'string' ? s.service : undefined,
+    tab: SERVICE_TABS.includes(s.tab as ServiceTab) ? (s.tab as ServiceTab) : undefined,
+    deployment: typeof s.deployment === 'string' ? s.deployment : undefined,
+  }),
+  // The canvas (React Flow) and command palette load on demand.
+  component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),
+})
+
+const routeTree = rootRoute.addChildren([
+  setupRoute,
+  loginRoute,
+  appRoute.addChildren([projectsRoute, nodesRoute, projectRoute]),
+])
+
+export const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  defaultPreload: 'intent',
+  defaultPreloadStaleTime: 0,
+  scrollRestoration: true,
+})
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

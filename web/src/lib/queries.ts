@@ -1,0 +1,149 @@
+// Query keys and TanStack Query hooks for every API resource.
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from './api'
+import type { Canvas, Service, ServiceConfig, UUID, VariablesPatch } from './types'
+
+export const keys = {
+  setup: ['setup'] as const,
+  me: ['me'] as const,
+  templates: ['templates'] as const,
+  nodes: ['nodes'] as const,
+  projects: ['projects'] as const,
+  project: (id: UUID) => ['project', id] as const,
+  canvas: (projectId: UUID, envId: UUID) => ['canvas', projectId, envId] as const,
+  sharedVariables: (projectId: UUID, envId: UUID) => ['shared-variables', projectId, envId] as const,
+  service: (id: UUID) => ['service', id] as const,
+  serviceScoped: (id: UUID, envId: UUID) => ['service', id, envId] as const,
+  config: (id: UUID, envId: UUID) => ['service', id, envId, 'config'] as const,
+  variables: (id: UUID, envId: UUID) => ['service', id, envId, 'variables'] as const,
+  deployments: (id: UUID, envId: UUID) => ['service', id, envId, 'deployments'] as const,
+  domains: (id: UUID, envId: UUID) => ['service', id, envId, 'domains'] as const,
+  volumes: (id: UUID, envId: UUID) => ['service', id, envId, 'volumes'] as const,
+  backups: (id: UUID, envId: UUID) => ['service', id, envId, 'backups'] as const,
+  deployment: (id: UUID) => ['deployment', id] as const,
+}
+
+export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.getSetup, staleTime: 60_000 })
+export const meQuery = queryOptions({ queryKey: keys.me, queryFn: api.me, staleTime: 5 * 60_000, retry: false })
+
+export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates, staleTime: Infinity })
+export const useNodes = () => useQuery({ queryKey: keys.nodes, queryFn: api.nodes, refetchInterval: 5000 })
+export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects })
+export const useProject = (id: UUID) => useQuery({ queryKey: keys.project(id), queryFn: () => api.project(id) })
+
+export const useCanvas = (projectId: UUID, envId: UUID | undefined) =>
+  useQuery({
+    queryKey: keys.canvas(projectId, envId ?? ''),
+    queryFn: () => api.canvas(projectId, envId as UUID),
+    enabled: !!envId,
+    refetchInterval: 3000,
+  })
+
+export const useServiceConfig = (id: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.config(id, envId), queryFn: () => api.config(id, envId) })
+
+export const useVariables = (id: UUID, envId: UUID, enabled = true) =>
+  useQuery({ queryKey: keys.variables(id, envId), queryFn: () => api.variables(id, envId), enabled })
+
+export const useSharedVariables = (projectId: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.sharedVariables(projectId, envId), queryFn: () => api.sharedVariables(projectId, envId) })
+
+export const useDeployments = (id: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.deployments(id, envId), queryFn: () => api.deployments(id, envId), refetchInterval: 3000 })
+
+export const useDomains = (id: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.domains(id, envId), queryFn: () => api.domains(id, envId) })
+
+export const useVolumes = (id: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.volumes(id, envId), queryFn: () => api.volumes(id, envId) })
+
+export const useBackups = (id: UUID, envId: UUID, enabled = true) =>
+  useQuery({
+    queryKey: keys.backups(id, envId),
+    queryFn: () => api.backups(id, envId),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.some((b) => b.status === 'running' || b.status === 'pending') ? 2000 : false),
+  })
+
+// ---- mutations ----
+
+/** Invalidates everything scoped to one service in one environment, plus the canvas. */
+function useInvalidateService() {
+  const qc = useQueryClient()
+  return (serviceId: UUID, envId: UUID, projectId?: UUID) => {
+    void qc.invalidateQueries({ queryKey: keys.serviceScoped(serviceId, envId) })
+    if (projectId) void qc.invalidateQueries({ queryKey: keys.canvas(projectId, envId) })
+    else void qc.invalidateQueries({ queryKey: ['canvas'] })
+  }
+}
+
+export function useDeploy(projectId: UUID, envId: UUID) {
+  const invalidate = useInvalidateService()
+  return useMutation({
+    mutationFn: (serviceId: UUID) => api.deploy(serviceId, envId),
+    onSuccess: (_d, serviceId) => invalidate(serviceId, envId, projectId),
+  })
+}
+
+export function useRedeploy(projectId: UUID, envId: UUID) {
+  const invalidate = useInvalidateService()
+  return useMutation({
+    mutationFn: ({ id, rollback }: { id: UUID; rollback?: boolean; serviceId: UUID }) => api.redeploy(id, rollback),
+    onSuccess: (_d, v) => invalidate(v.serviceId, envId, projectId),
+  })
+}
+
+export function useCancelDeployment(projectId: UUID, envId: UUID) {
+  const invalidate = useInvalidateService()
+  return useMutation({
+    mutationFn: ({ id }: { id: UUID; serviceId: UUID }) => api.cancelDeployment(id),
+    onSuccess: (_d, v) => invalidate(v.serviceId, envId, projectId),
+  })
+}
+
+export function usePatchVariables(serviceId: UUID, envId: UUID) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: VariablesPatch) => api.patchVariables(serviceId, envId, patch),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.variables(serviceId, envId) }),
+  })
+}
+
+export function usePatchSharedVariables(projectId: UUID, envId: UUID) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: VariablesPatch) => api.patchSharedVariables(projectId, envId, patch),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.sharedVariables(projectId, envId) })
+      // Resolved values of every service may change.
+      void qc.invalidateQueries({ queryKey: ['service'] })
+    },
+  })
+}
+
+export function usePutConfig(projectId: UUID, serviceId: UUID, envId: UUID) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (cfg: ServiceConfig) => api.putConfig(serviceId, envId, cfg),
+    onSuccess: (cfg) => {
+      qc.setQueryData(keys.config(serviceId, envId), cfg)
+      void qc.invalidateQueries({ queryKey: keys.canvas(projectId, envId) })
+    },
+  })
+}
+
+export function useUpdateService(projectId: UUID) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: UUID; name?: string; canvasX?: number; canvasY?: number }) =>
+      api.updateService(id, input),
+    onSuccess: (svc: Service) => {
+      // Patch every cached canvas of this project so the new name/position shows at once.
+      qc.setQueriesData<Canvas>({ queryKey: ['canvas', projectId] }, (old) =>
+        old
+          ? { services: old.services.map((n) => (n.service.id === svc.id ? { ...n, service: svc } : n)) }
+          : old,
+      )
+    },
+  })
+}

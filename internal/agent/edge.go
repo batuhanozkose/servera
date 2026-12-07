@@ -1,0 +1,177 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// Edge configures the node's Caddy edge proxy through its admin API.
+//
+// The whole configuration is rendered from the desired routes and loaded atomically with
+// POST /load, so the proxy never holds a half-applied state. Caddy keeps serving the
+// previous config if a load fails.
+type Edge struct {
+	AdminURL string // e.g. http://servera-edge:2019
+	// ACMEEmail enables automatic HTTPS for routes with TLS "acme".
+	ACMEEmail string
+	// AskURL is served by the agent itself (never by the control plane) so certificate
+	// decisions keep working when the control plane is unreachable.
+	AskURL string
+
+	http        *http.Client
+	adminListen string
+	lastHash    string
+}
+
+// NewEdge creates an edge client. adminURL may be http://host:port or unix:///path/to.sock;
+// a unix socket keeps the admin API unreachable from workloads that share a network with
+// the proxy.
+func NewEdge(adminURL, acmeEmail, askURL string) *Edge {
+	e := &Edge{AdminURL: adminURL, ACMEEmail: acmeEmail, AskURL: askURL, http: &http.Client{Timeout: 30 * time.Second}}
+	if strings.HasPrefix(adminURL, "unix://") {
+		sock := strings.TrimPrefix(adminURL, "unix://")
+		e.adminListen = "unix/" + sock
+		e.AdminURL = "http://caddy-admin"
+		e.http.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", sock)
+		}}
+	} else if u, err := url.Parse(adminURL); err == nil {
+		e.adminListen = ":" + u.Port()
+	}
+	return e
+}
+
+// Apply loads the routes into Caddy if they changed since the last successful load.
+func (e *Edge) Apply(ctx context.Context, routes []protocol.Route) error {
+	cfg := e.render(routes)
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	hash := fmt.Sprintf("%x", body)
+	if hash == e.lastHash {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.AdminURL+"/load", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if strings.HasPrefix(e.adminListen, "unix/") {
+		req.Host = "" // Caddy accepts only an empty Host on unix-socket admin endpoints
+	}
+	resp, err := e.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("edge admin api: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("edge rejected config: %s: %s", resp.Status, msg)
+	}
+	e.lastHash = hash
+	return nil
+}
+
+type obj = map[string]any
+
+func (e *Edge) render(routes []protocol.Route) obj {
+	sorted := append([]protocol.Route(nil), routes...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Host < sorted[j].Host })
+
+	var httpRoutes, httpsRoutes []obj
+	var acmeHosts, internalHosts []string
+	for _, r := range sorted {
+		if len(r.Upstreams) == 0 {
+			continue
+		}
+		ups := make([]obj, 0, len(r.Upstreams))
+		for _, u := range r.Upstreams {
+			ups = append(ups, obj{"dial": u})
+		}
+		route := obj{
+			"match": []obj{{"host": []string{r.Host}}},
+			"handle": []obj{{
+				"handler":   "reverse_proxy",
+				"upstreams": ups,
+				// Retry other replicas briefly instead of failing the request during a rollout.
+				"load_balancing": obj{"try_duration": "5s", "try_interval": "250ms"},
+				"headers": obj{"request": obj{"set": obj{
+					"X-Forwarded-Host": []string{"{http.request.host}"},
+				}}},
+			}},
+			"terminal": true,
+		}
+		switch r.TLS {
+		case "acme":
+			acmeHosts = append(acmeHosts, r.Host)
+			httpsRoutes = append(httpsRoutes, route)
+		case "internal":
+			internalHosts = append(internalHosts, r.Host)
+			httpsRoutes = append(httpsRoutes, route)
+		default:
+			httpRoutes = append(httpRoutes, route)
+		}
+	}
+
+	notFound := obj{"handle": []obj{{
+		"handler":     "static_response",
+		"status_code": 404,
+		"body":        "No service is deployed at this address.\n",
+	}}}
+	servers := obj{
+		"http": obj{
+			"listen":          []string{":80"},
+			"routes":          append(httpRoutes, notFound),
+			"automatic_https": obj{"disable_redirects": len(httpsRoutes) == 0},
+			"logs":            obj{},
+		},
+	}
+	if len(httpsRoutes) > 0 {
+		servers["https"] = obj{
+			"listen": []string{":443"},
+			"routes": append(httpsRoutes, notFound),
+			"logs":   obj{},
+		}
+	}
+	apps := obj{"http": obj{"servers": servers}}
+
+	var policies []obj
+	if len(acmeHosts) > 0 {
+		issuer := obj{"module": "acme"}
+		if e.ACMEEmail != "" {
+			issuer["email"] = e.ACMEEmail
+		}
+		// On-demand: a certificate is requested only when the first TLS handshake for the
+		// host arrives (and the agent's ask endpoint approves it). Imported or newly added
+		// domains whose DNS does not point here yet therefore never trigger failing ACME
+		// orders that would burn Let's Encrypt rate limits.
+		policies = append(policies, obj{"subjects": acmeHosts, "issuers": []obj{issuer}, "on_demand": true})
+	}
+	if len(internalHosts) > 0 {
+		policies = append(policies, obj{"subjects": internalHosts, "issuers": []obj{{"module": "internal"}}})
+	}
+	if len(policies) > 0 {
+		tlsApp := obj{"automation": obj{"policies": policies}}
+		if e.AskURL != "" {
+			tlsApp["automation"].(obj)["on_demand"] = obj{"permission": obj{"module": "http", "endpoint": e.AskURL}}
+		}
+		apps["tls"] = tlsApp
+	}
+	return obj{
+		"admin": obj{"listen": e.adminListen, "config": obj{"persist": true}},
+		"apps":  apps,
+	}
+}

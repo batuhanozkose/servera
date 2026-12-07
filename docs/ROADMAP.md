@@ -1,0 +1,228 @@
+# Roadmap
+
+Servera is a production product, not a prototype. Every milestone ships something that is
+tested, secure by default, observable, documented and upgradeable. Milestones are ordered so
+that each one builds on finished work; nothing is "fixed later".
+
+Development is **local-first**: everything up to M11 is built and tested on a developer
+machine (Docker + an Ubuntu VM that mirrors production). The production server is bought
+only when we are ready to migrate real projects (M12).
+
+Status: ✅ done · 🚧 in progress · ⏳ next · ○ planned
+
+---
+
+## Product principles
+
+1. **Self-hosted only.** Servera is software you install on your own servers. There is no
+   hosted Servera Cloud. A single installation can still have many users and teams.
+2. **No data loss.** Durability beats convenience and speed. Every piece of state (databases,
+   volumes, the control plane itself) has replication and/or off-site backups, restores are
+   tested automatically, and destructive actions are guarded and reversible where possible.
+3. **Scales with the hardware you add.** Start on one server; add nodes at any time (scale out),
+   move services and volumes between nodes, or move to a bigger server (scale up) without
+   redesign or downtime for the platform.
+4. **Railway-class experience.** Push-to-deploy, one-click databases, domains with automatic TLS,
+   and a dashboard that is better designed than the one it replaces.
+
+---
+
+## Definition of done (applies to every milestone)
+
+A milestone is done only when all of these hold:
+
+- **Tested:** unit tests, integration tests against real dependencies (Docker, Postgres), and
+  end-to-end tests for user-facing flows. CI is green.
+- **Secure by default:** threat model updated; no secrets in logs; least privilege; inputs
+  validated; dependencies scanned.
+- **Observable:** structured logs, metrics and health endpoints for every new component.
+- **Recoverable:** state that matters is backed up and restore is tested.
+- **Upgradeable:** schema migrations are forward-only and tested on upgrade from the previous release.
+- **Documented:** user docs, operator docs and ADRs for decisions that are hard to reverse.
+
+---
+
+## Current state (2026-12-07): first working version
+
+A first end-to-end version runs locally and passes `scripts/smoke-test.sh`. It already covers
+parts of M1-M8; each milestone below lists what is done (✅) and what remains.
+
+- ✅ Control plane: projects, environments (with copy), services, per-environment config,
+  encrypted variables with references, deployments with logs, domains, volumes, backups,
+  users/sessions/API tokens, RBAC, audit log
+- ✅ Node agent: desired-state reconciliation, health checks, crash/OOM detection, metrics,
+  builds (Railpack/Dockerfile via BuildKit), edge configuration, log streaming, backups/restores
+- ✅ Zero-downtime deploys, rollback/redeploy, cancel, pre-deploy commands, cron services
+- ✅ Databases (Postgres, Valkey/Redis, MySQL, MongoDB) with daily backups by default,
+  restore with checksum + safety backup, final backup before delete
+- ✅ Auto-deploy on new commits (polling, works without a public URL)
+- ✅ Railway importer: plan preview and import of one environment (services, settings, variables with
+  references, domains, volumes, databases with their credentials) + database data import from a URL
+  ([guide](guides/import-from-railway.md))
+- ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,
+  variables with reference picker, metrics, settings, domains, volumes, backups, data import),
+  environments, shared variables, nodes, ⌘K palette, Railway import wizard, dark/light themes
+- ⏳ Next: off-site backups + PITR, GitHub App (webhooks, private repos), multi-node mesh,
+  installer for Ubuntu servers, CLI/MCP; see the milestones below
+
+---
+
+## M0: Research and decisions ✅
+
+- ✅ Analysis of the Railway workload and bill that started the project (kept private)
+- ✅ Server and OS selection (ADR [0001](adr/0001-hosting-provider.md), [0002](adr/0002-operating-system.md))
+- ✅ Competitive landscape ([competitive-landscape.md](research/competitive-landscape.md))
+- ✅ Component evaluation ([component-evaluation.md](research/component-evaluation.md))
+- ✅ Railway feature and data-model map ([railway-feature-map.md](research/railway-feature-map.md))
+- ✅ Architecture overview ([architecture/overview.md](architecture/overview.md))
+- ✅ Core ADRs 0003-0009 (stack, orchestration, edge/TLS, builds, durability, state, networking)
+- ⏳ License decision ([ADR 0010](adr/0010-license.md))
+- ○ Threat model v1
+- ○ Product name/domain registration
+
+**Exit:** all core ADRs accepted; architecture overview reviewed.
+
+## M1: Engineering foundation
+
+- Monorepo layout, Go workspace, web app workspace, shared API schema
+- CI: lint, unit and integration tests, build, container images, SBOM, dependency and secret scanning
+- Local dev environment: one command brings up the control plane, an agent, the edge proxy,
+  a registry and a builder on Docker; an Ubuntu 26.04 VM acts as a "remote node"
+- Release process: semantic versioning, signed artifacts, changelog
+- Contributor docs: `CONTRIBUTING.md`, code style, commit conventions, `SECURITY.md`
+
+**Exit:** a fresh clone runs the full stack locally with one command, CI enforces quality gates.
+
+## M2: Node agent and container runtime
+
+- Agent enrollment with one-time join token → mTLS identity; agent dials out to the control plane
+- Container lifecycle: create, start, stop, replace (zero-downtime), restart policies, resource limits
+- Volumes: create, attach, resize, usage reporting
+- Health checks, crash detection, OOM detection, event stream to the control plane
+- Log shipping and metrics collection per container
+- Reconciliation: the agent converges to the desired state it receives, survives restarts and network loss
+
+**Exit:** the control plane can run, update and roll back a container on a remote node without downtime.
+
+## M3: Control plane
+
+- Data model: workspace → project → environment → service → deployment; volumes; variables
+- Users, teams, roles (owner/admin/member/viewer), API tokens, sessions, 2FA
+- Desired-state store and scheduler (which node runs what): node capacity, placement rules,
+  draining a node, moving services and volumes between nodes
+- Control-plane state is replicated and backed up; the platform survives the loss of any single node once there are three or more
+- Durable job queue for builds, deploys, backups
+- Variables: service, shared, references (`${{Postgres.DATABASE_URL}}`), encrypted at rest
+- Environments: create, clone, delete; staged changes and "deploy" commit model
+- Audit log for every mutating action
+- Public API (versioned) that the dashboard, CLI and MCP server all use
+
+**Exit:** every operation available through the API, authorized, audited and covered by tests.
+
+## M4: Build pipeline
+
+- GitHub App: install, repo access, push and PR webhooks, commit statuses
+- Builders: Railpack (zero-config), Dockerfile, prebuilt image (public and private registries)
+- Monorepo support: root directory, watch paths
+- Build cache, build logs streamed live, build timeouts and resource limits
+- Internal registry with garbage collection
+- Deploy on push, wait-for-CI, manual deploys, rollbacks, pre-deploy commands
+
+**Exit:** pushing to GitHub builds and deploys any of our 12 current projects locally.
+
+## M5: Networking and edge
+
+- Edge proxy with automatic TLS; generated domains (`<service>.<base-domain>`)
+- Custom domains with DNS verification and on-demand certificates; wildcard support
+- Private networking between a project's services with internal DNS names
+- Cross-node encrypted mesh
+- TCP proxies for databases and non-HTTP services
+- HTTP access logs, request metrics, rate-limit and abuse protection at the edge
+
+**Exit:** a service is reachable on a custom domain with valid TLS and talks privately to its database on another node.
+
+## M6: Data services and backups
+
+- One-click Postgres, MySQL, Redis, MongoDB with sensible defaults and volumes
+- Continuous WAL archiving and point-in-time recovery for Postgres (and binlog-based for MySQL)
+- Optional replicas on another node with automatic failover (high availability)
+- Scheduled backups to S3-compatible storage / SFTP (Hetzner Storage Box), 3-2-1 policy, retention, encryption
+- One-click restore into the same or a new service; restore drills run automatically and alert on failure
+- Volume snapshots, backups and replication for arbitrary services
+- Guard rails: soft delete with a grace period for services, volumes and databases; confirmation
+  and automatic final backup before any destructive action
+
+**Exit:** a node is destroyed in a drill; its databases fail over or are restored to the last
+second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
+
+## M7: Observability and alerting
+
+- Logs: deploy, build, HTTP; search and filters; retention
+- Metrics: CPU, memory, disk, network per service and per node; history
+- Monitors and alerts (email, webhook, Slack, Discord, Telegram)
+- Platform self-monitoring: control plane, agents, edge, disks, RAID, backups
+
+**Exit:** a crashing service, a full disk or a failed backup raises an alert within a minute.
+
+## M8: Dashboard
+
+- Design system based on the reference designs (to be provided)
+- Project canvas, service panels, deployments, variables, domains, metrics, logs, settings
+- Real-time updates, keyboard navigation, accessibility (WCAG 2.2 AA)
+- Onboarding: first project from a GitHub repo in under two minutes
+
+**Exit:** every M2-M7 capability is usable from the dashboard; usability-tested with real projects.
+
+## M9: CLI, config as code and agent tooling
+
+- CLI: login, link, up, deploy, logs, variables, run commands with project env, shell into service
+- Config as code (`servera.json`), compatible with `railway.json` fields where possible
+- MCP server for AI agents, backed by the public API, with scoped tokens
+- Webhooks and API SDK
+
+**Exit:** an AI agent can create, deploy and debug a project end to end with the MCP server.
+
+## M10: Railway importer
+
+- Read a Railway project through Railway's public API: services, sources, build/deploy settings,
+  variables and references, domains, volumes, cron, health checks, replicas
+- Recreate it in Servera with a dry-run diff before applying
+- Data migration: Postgres (`pg_dump`/`pg_restore` or logical replication for near-zero downtime),
+  MySQL, Redis, MongoDB, volume contents
+- Guided DNS cutover and rollback plan
+
+**Exit:** a full Railway project with a database is imported, verified and cut over with minimal downtime.
+
+## M11: Installer and operations
+
+- One-line installer for Ubuntu 24.04/26.04 LTS (single node), join command for extra nodes
+- Host bootstrap and hardening: SSH, firewall, unattended upgrades, Docker, RAID/SMART checks
+- Servera self-upgrade with rollback; control-plane backup and disaster-recovery runbook
+- Operator documentation
+
+**Exit:** a clean Ubuntu VM goes from zero to a working Servera in one command; upgrade and DR drills pass.
+
+## M12: Production rollout (our own projects)
+
+- Buy the server (see [ADR 0001](adr/0001-hosting-provider.md); re-check prices and sizing first)
+- Install with the M11 installer, configure off-site backups
+- Migrate projects in waves, lowest risk first: static/stateless → apps with databases → critical
+- Run each wave in parallel with Railway until verified; cut DNS; decommission on Railway
+- Post-migration review: costs, incidents, lessons
+
+**Exit:** all projects run on Servera; the Railway subscription is cancelled.
+
+## M13: Scale-out drill
+
+- Add a second node (e.g. a Hetzner Server Auction box) to the production installation
+- Move services and a volume between nodes, add a database replica, drain a node for maintenance
+- Simulate the loss of a node and verify recovery against the documented RPO/RTO
+
+**Exit:** scale-out and failure recovery are proven on real hardware, not only in tests.
+
+## M14: Open-source release
+
+- License chosen and applied; CLA/DCO decision
+- Docs site, guides for every major language/framework, "move from Railway" guide
+- External security review; responsible disclosure process
+- Launch

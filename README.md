@@ -1,0 +1,50 @@
+# Servera
+
+**An open-source, self-hostable platform for deploying apps, databases and domains with
+a Railway-like experience, on a server you control.**
+
+> Status: first working version, local development only. Not ready for production use yet.
+
+## Why
+
+Usage-based PaaS pricing is great until it isn't. Our own bill kept multiplying as we added
+projects, although most of it paid for memory held by idle containers and for traffic. The same
+workload fits on one dedicated server for a flat monthly price; Servera brings back the
+convenience that a raw server takes away.
+
+Servera aims to keep the experience (push to deploy, one-click databases, domains with
+automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter.
+
+## How you will use it
+
+- **Self-hosted:** install Servera on your own Ubuntu servers and own everything. Start with
+  one server, add more nodes as you grow.
+- **No data loss by design:** replicated and backed-up databases and volumes, tested restores.
+- **Move from Railway:** import projects with their services, variables, domains and data.
+- **Agent-ready:** a CLI, a public API and an MCP server so AI agents can deploy and operate projects.
+
+## Documentation
+
+- [Roadmap](docs/ROADMAP.md)
+- [Architecture overview](docs/architecture/overview.md)
+- [Local development](docs/guides/local-development.md)
+- [Import a project from Railway](docs/guides/import-from-railway.md)
+- Research
+  - [Competitive landscape](docs/research/competitive-landscape.md)
+  - [Component evaluation](docs/research/component-evaluation.md)
+  - [Railway feature map](docs/research/railway-feature-map.md)
+- [Architecture decision records](docs/adr/README.md)
+- Tools
+  - [`railway-audit`](tools/railway-audit/README.md): see where your Railway bill goes
+
+## Quick start (local)
+
+```bash
+make dev   # needs Docker, Go and Node.js
+```
+
+Then open http://servera.localhost. See [local development](docs/guides/local-development.md).
+
+## License
+
+To be decided before the first public release ([ADR 0010](docs/adr/0010-license.md)).

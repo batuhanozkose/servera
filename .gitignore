@@ -1,0 +1,23 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+
+# Local audit output
+*.usage.json
+
+# Local secrets and build output
+deploy/dev/.env
+bin/
+web/node_modules/

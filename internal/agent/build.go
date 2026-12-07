@@ -1,0 +1,340 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/containerd/platforms"
+	bk "github.com/moby/buildkit/client"
+	"github.com/moby/buildkit/client/llb"
+	"github.com/moby/buildkit/session"
+	"github.com/moby/buildkit/session/secrets/secretsprovider"
+	"github.com/moby/moby/client"
+	specs "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/railwayapp/railpack/buildkit"
+	"github.com/railwayapp/railpack/core"
+	rpapp "github.com/railwayapp/railpack/core/app"
+	"github.com/tonistiigi/fsutil"
+
+	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// Builder turns a Git repository into a container image using BuildKit, with either
+// Railpack (zero-config) or the repository's Dockerfile. The image is loaded into the
+// node's Docker engine.
+type Builder struct {
+	BuildKitAddr string // e.g. tcp://servera-buildkit:1234
+	WorkDir      string // scratch space for checkouts
+	Docker       *client.Client
+}
+
+// LogFunc receives build output line by line.
+type LogFunc func(stream, line string)
+
+func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf LogFunc) (*protocol.BuildResult, error) {
+	dir, err := os.MkdirTemp(b.WorkDir, "build-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+
+	logf("system", fmt.Sprintf("Cloning %s (%s)", redactURL(req.RepoURL), firstNonEmpty(req.Commit, req.Branch, "default branch")))
+	commit, message, err := gitCheckout(ctx, dir, req, logf)
+	if err != nil {
+		return nil, err
+	}
+	logf("system", fmt.Sprintf("Checked out %s %s", shortSHA(commit), message))
+
+	appDir := dir
+	if req.RootDir != "" {
+		appDir = filepath.Join(dir, filepath.Clean("/"+req.RootDir))
+		if st, err := os.Stat(appDir); err != nil || !st.IsDir() {
+			return nil, fmt.Errorf("root directory %q does not exist in the repository", req.RootDir)
+		}
+	}
+
+	builder := req.Builder
+	dockerfile := firstNonEmpty(req.DockerfilePath, "Dockerfile")
+	if builder == "" {
+		if _, err := os.Stat(filepath.Join(appDir, dockerfile)); err == nil {
+			builder = model.BuilderDockerfile
+		} else {
+			builder = model.BuilderRailpack
+		}
+	}
+
+	bkc, err := bk.New(ctx, b.BuildKitAddr)
+	if err != nil {
+		return nil, fmt.Errorf("connect to buildkit: %w", err)
+	}
+	defer bkc.Close()
+
+	platform := platforms.Normalize(platforms.DefaultSpec())
+	platform.OS = "linux"
+	platform.Architecture = runtime.GOARCH
+
+	appFS, err := fsutil.NewFS(appDir)
+	if err != nil {
+		return nil, err
+	}
+	secrets := map[string][]byte{}
+	for k, v := range req.Env {
+		secrets[k] = []byte(v)
+	}
+
+	pipeR, pipeW := io.Pipe()
+	loadErr := make(chan error, 1)
+	go func() {
+		res, err := b.Docker.ImageLoad(ctx, pipeR)
+		if err == nil {
+			_, err = io.Copy(io.Discard, res)
+			res.Close()
+		}
+		_ = pipeR.CloseWithError(err)
+		loadErr <- err
+	}()
+
+	solve := bk.SolveOpt{
+		LocalMounts: map[string]fsutil.FS{"context": appFS},
+		Session:     []session.Attachable{secretsprovider.FromMap(secrets)},
+		Exports: []bk.ExportEntry{{
+			Type:   bk.ExporterDocker,
+			Attrs:  map[string]string{"name": req.Image},
+			Output: func(map[string]string) (io.WriteCloser, error) { return pipeW, nil },
+		}},
+	}
+
+	statusCh := make(chan *bk.SolveStatus)
+	progressDone := make(chan struct{})
+	go func() {
+		streamProgress(statusCh, logf)
+		close(progressDone)
+	}()
+
+	switch builder {
+	case model.BuilderDockerfile:
+		logf("system", "Building with Dockerfile "+dockerfile)
+		dfDir := filepath.Dir(filepath.Join(appDir, filepath.Clean("/"+dockerfile)))
+		dfFS, err := fsutil.NewFS(dfDir)
+		if err != nil {
+			close(statusCh)
+			return nil, err
+		}
+		solve.LocalMounts["dockerfile"] = dfFS
+		solve.Frontend = "dockerfile.v0"
+		solve.FrontendAttrs = map[string]string{
+			"filename": filepath.Base(dockerfile),
+			"platform": platforms.Format(platform),
+		}
+		for k, v := range req.Env {
+			solve.FrontendAttrs["build-arg:"+k] = v
+		}
+		_, err = bkc.Solve(ctx, nil, solve, statusCh)
+		<-progressDone
+		_ = pipeW.CloseWithError(err)
+		if err != nil {
+			return nil, fmt.Errorf("build failed: %w", err)
+		}
+	default:
+		logf("system", "Building with Railpack")
+		env := map[string]string{}
+		for k, v := range req.Env {
+			env[k] = v
+		}
+		app, err := rpapp.NewApp(appDir)
+		if err != nil {
+			close(statusCh)
+			return nil, err
+		}
+		result, err := core.GenerateBuildPlan(app, rpapp.NewEnvironment(&env), &core.GenerateBuildPlanOptions{
+			BuildCommand: req.BuildCommand,
+			StartCommand: req.StartCommand,
+		})
+		if result != nil {
+			for _, l := range result.Logs {
+				logf("build", strings.TrimSpace(l.Msg))
+			}
+			if len(result.DetectedProviders) > 0 {
+				logf("system", "Detected: "+strings.Join(result.DetectedProviders, ", "))
+			}
+		}
+		if err != nil {
+			close(statusCh)
+			return nil, fmt.Errorf("railpack: %w", err)
+		}
+		if !result.Success || result.Plan == nil {
+			close(statusCh)
+			return nil, errors.New("railpack could not determine how to build this app; add a Dockerfile or set build/start commands")
+		}
+		state, image, err := buildkit.ConvertPlanToLLB(result.Plan, buildkit.ConvertPlanOptions{
+			BuildPlatform: platform,
+			SecretsHash:   secretsHash(req.Env),
+			CacheKey:      "servera",
+		})
+		if err != nil {
+			close(statusCh)
+			return nil, fmt.Errorf("railpack: %w", err)
+		}
+		imageJSON, err := json.Marshal(image)
+		if err != nil {
+			close(statusCh)
+			return nil, err
+		}
+		solve.Exports[0].Attrs["containerimage.config"] = string(imageJSON)
+		def, err := state.Marshal(ctx, platformConstraint(platform))
+		if err != nil {
+			close(statusCh)
+			return nil, err
+		}
+		_, err = bkc.Solve(ctx, def, solve, statusCh)
+		<-progressDone
+		_ = pipeW.CloseWithError(err)
+		if err != nil {
+			return nil, fmt.Errorf("build failed: %w", err)
+		}
+	}
+
+	if err := <-loadErr; err != nil {
+		return nil, fmt.Errorf("load image into docker: %w", err)
+	}
+	logf("system", "Image built: "+req.Image)
+	return &protocol.BuildResult{Image: req.Image, Commit: commit, Message: message}, nil
+}
+
+// gitCheckout fetches exactly one commit with depth 1. Credentials are passed in an
+// HTTP header for this command only and never written to disk or the remote URL.
+func gitCheckout(ctx context.Context, dir string, req protocol.BuildRequest, logf LogFunc) (string, string, error) {
+	var auth []string
+	if req.GitToken != "" {
+		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + req.GitToken))
+		auth = []string{"-c", "http.extraHeader=Authorization: Basic " + cred}
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append(auth, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		err := cmd.Run()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(redactURL(out.String())))
+		}
+		return strings.TrimSpace(out.String()), nil
+	}
+	if _, err := run("init", "-q"); err != nil {
+		return "", "", err
+	}
+	if _, err := run("remote", "add", "origin", req.RepoURL); err != nil {
+		return "", "", err
+	}
+	ref := firstNonEmpty(req.Commit, req.Branch, "HEAD")
+	if _, err := run("fetch", "-q", "--depth", "1", "origin", ref); err != nil {
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "could not read Username"), strings.Contains(msg, "Authentication failed"), strings.Contains(msg, "Repository not found"):
+			return "", "", fmt.Errorf("cannot access %s: the repository is private or does not exist. Give Servera read access (SERVERA_GITHUB_TOKEN) and redeploy", redactURL(req.RepoURL))
+		case strings.Contains(msg, "couldn't find remote ref"):
+			return "", "", fmt.Errorf("branch, tag or commit %q not found in %s", ref, redactURL(req.RepoURL))
+		}
+		return "", "", err
+	}
+	if _, err := run("checkout", "-q", "FETCH_HEAD"); err != nil {
+		return "", "", err
+	}
+	if _, err := run("submodule", "update", "-q", "--init", "--recursive", "--depth", "1"); err != nil {
+		logf("system", "warning: "+err.Error())
+	}
+	sha, err := run("rev-parse", "HEAD")
+	if err != nil {
+		return "", "", err
+	}
+	msg, _ := run("log", "-1", "--format=%s")
+	_ = os.RemoveAll(filepath.Join(dir, ".git"))
+	return sha, msg, nil
+}
+
+// streamProgress converts BuildKit status updates into readable log lines.
+func streamProgress(ch chan *bk.SolveStatus, logf LogFunc) {
+	started := map[string]bool{}
+	done := map[string]bool{}
+	names := map[string]string{}
+	for s := range ch {
+		for _, v := range s.Vertexes {
+			id := v.Digest.String()
+			names[id] = v.Name
+			if v.Started != nil && !started[id] && !strings.HasPrefix(v.Name, "[internal]") {
+				started[id] = true
+				logf("build", "▸ "+v.Name)
+			}
+			if v.Completed != nil && !done[id] {
+				done[id] = true
+				if v.Error != "" && !strings.Contains(v.Error, "context canceled") {
+					logf("build", "✖ "+v.Name+": "+v.Error)
+				} else if v.Cached && !strings.HasPrefix(v.Name, "[internal]") {
+					logf("build", "  cached")
+				}
+			}
+		}
+		for _, l := range s.Logs {
+			for _, line := range strings.Split(strings.TrimRight(string(l.Data), "\n"), "\n") {
+				if line = strings.TrimRight(line, "\r"); line != "" {
+					logf("build", "  "+line)
+				}
+			}
+		}
+	}
+}
+
+func secretsHash(env map[string]string) string {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		fmt.Fprintf(h, "%s=%s\n", k, env[k])
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func shortSHA(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
+}
+
+// redactURL removes credentials embedded in URLs from log output.
+func redactURL(s string) string {
+	return credRe.ReplaceAllString(s, "${1}***@")
+}
+
+var credRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@`)
+
+func platformConstraint(p specs.Platform) llb.ConstraintsOpt {
+	return llb.Platform(p)
+}

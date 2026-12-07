@@ -1,0 +1,213 @@
+// Package model holds the domain types shared by the control plane, the agent and the API.
+package model
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/robfig/cron/v3"
+)
+
+// ServiceConfig is the per-environment configuration of a service. It is stored as JSON
+// in service_instances.config and frozen into every deployment.
+type ServiceConfig struct {
+	Source     SourceConfig     `json:"source"`
+	Build      BuildConfig      `json:"build"`
+	Deploy     DeployConfig     `json:"deploy"`
+	Networking NetworkingConfig `json:"networking"`
+	Backup     BackupConfig     `json:"backup"`
+}
+
+// Source types.
+const (
+	SourceRepo  = "repo"  // a Git repository
+	SourceImage = "image" // a prebuilt container image
+)
+
+type SourceConfig struct {
+	Type string `json:"type"` // repo | image
+	// Repo source.
+	Repo       string   `json:"repo,omitempty"`       // https clone URL or owner/name for GitHub
+	Branch     string   `json:"branch,omitempty"`     // default: repository default branch
+	RootDir    string   `json:"rootDir,omitempty"`    // monorepo subdirectory
+	WatchPaths []string `json:"watchPaths,omitempty"` // only deploy when these paths change
+	AutoDeploy bool     `json:"autoDeploy"`           // deploy on push
+	// Image source.
+	Image string `json:"image,omitempty"`
+}
+
+// Builders.
+const (
+	BuilderRailpack   = "railpack"
+	BuilderDockerfile = "dockerfile"
+)
+
+type BuildConfig struct {
+	Builder        string `json:"builder,omitempty"` // railpack (default) | dockerfile
+	DockerfilePath string `json:"dockerfilePath,omitempty"`
+	BuildCommand   string `json:"buildCommand,omitempty"`
+}
+
+// Restart policies, matching Docker's.
+const (
+	RestartAlways    = "always"
+	RestartOnFailure = "on-failure"
+	RestartNever     = "never"
+)
+
+type DeployConfig struct {
+	StartCommand       string    `json:"startCommand,omitempty"`
+	PreDeployCommand   string    `json:"preDeployCommand,omitempty"`
+	HealthcheckPath    string    `json:"healthcheckPath,omitempty"`
+	HealthcheckTimeout int       `json:"healthcheckTimeout,omitempty"` // seconds, default 300
+	RestartPolicy      string    `json:"restartPolicy,omitempty"`      // default on-failure
+	MaxRestarts        int       `json:"maxRestarts,omitempty"`        // for on-failure, default 10
+	Replicas           int       `json:"replicas,omitempty"`           // default 1
+	CronSchedule       string    `json:"cronSchedule,omitempty"`       // run as a cron job instead of a long-running service
+	Resources          Resources `json:"resources"`
+	DrainSeconds       int       `json:"drainSeconds,omitempty"` // grace period for the old deployment, default 10
+}
+
+type Resources struct {
+	CPUs     float64 `json:"cpus,omitempty"`     // 0 = unlimited
+	MemoryMB int     `json:"memoryMB,omitempty"` // 0 = unlimited
+}
+
+type NetworkingConfig struct {
+	// Port the service listens on. If zero, the PORT variable is injected and used.
+	Port int `json:"port,omitempty"`
+}
+
+type BackupConfig struct {
+	Schedule      string `json:"schedule,omitempty"`      // cron expression; empty = no scheduled backups
+	RetentionDays int    `json:"retentionDays,omitempty"` // default 14
+}
+
+// Defaults returns the config with defaults filled in. It never mutates c.
+func (c ServiceConfig) Defaults() ServiceConfig {
+	if c.Build.Builder == "" {
+		c.Build.Builder = BuilderRailpack
+	}
+	if c.Deploy.RestartPolicy == "" {
+		c.Deploy.RestartPolicy = RestartOnFailure
+	}
+	if c.Deploy.MaxRestarts == 0 {
+		c.Deploy.MaxRestarts = 10
+	}
+	if c.Deploy.Replicas == 0 {
+		c.Deploy.Replicas = 1
+	}
+	if c.Deploy.HealthcheckTimeout == 0 {
+		c.Deploy.HealthcheckTimeout = 300
+	}
+	if c.Deploy.DrainSeconds == 0 {
+		c.Deploy.DrainSeconds = 10
+	}
+	if c.Backup.RetentionDays == 0 {
+		c.Backup.RetentionDays = 14
+	}
+	return c
+}
+
+var (
+	imageRe  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$`)
+	branchRe = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
+)
+
+// Validate checks a config for errors a user can fix.
+func (c ServiceConfig) Validate() error {
+	var errs []error
+	switch c.Source.Type {
+	case SourceRepo:
+		if c.Source.Repo == "" {
+			errs = append(errs, errors.New("source.repo is required"))
+		} else if _, err := NormalizeRepoURL(c.Source.Repo); err != nil {
+			errs = append(errs, err)
+		}
+		if c.Source.Branch != "" && !branchRe.MatchString(c.Source.Branch) {
+			errs = append(errs, errors.New("source.branch contains invalid characters"))
+		}
+		if strings.Contains(c.Source.RootDir, "..") {
+			errs = append(errs, errors.New("source.rootDir must not contain .."))
+		}
+	case SourceImage:
+		if !imageRe.MatchString(c.Source.Image) {
+			errs = append(errs, errors.New("source.image is not a valid image reference"))
+		}
+	case "":
+		// A service without a source yet (e.g. created empty) is valid but cannot deploy.
+	default:
+		errs = append(errs, fmt.Errorf("source.type %q is not supported", c.Source.Type))
+	}
+	switch c.Build.Builder {
+	case "", BuilderRailpack, BuilderDockerfile:
+	default:
+		errs = append(errs, fmt.Errorf("build.builder %q is not supported", c.Build.Builder))
+	}
+	if strings.Contains(c.Build.DockerfilePath, "..") {
+		errs = append(errs, errors.New("build.dockerfilePath must not contain .."))
+	}
+	switch c.Deploy.RestartPolicy {
+	case "", RestartAlways, RestartOnFailure, RestartNever:
+	default:
+		errs = append(errs, fmt.Errorf("deploy.restartPolicy %q is not supported", c.Deploy.RestartPolicy))
+	}
+	if c.Deploy.Replicas < 0 || c.Deploy.Replicas > 50 {
+		errs = append(errs, errors.New("deploy.replicas must be between 1 and 50"))
+	}
+	if c.Deploy.HealthcheckPath != "" && !strings.HasPrefix(c.Deploy.HealthcheckPath, "/") {
+		errs = append(errs, errors.New("deploy.healthcheckPath must start with /"))
+	}
+	if c.Deploy.CronSchedule != "" {
+		if _, err := cron.ParseStandard(c.Deploy.CronSchedule); err != nil {
+			errs = append(errs, fmt.Errorf("deploy.cronSchedule: %w", err))
+		}
+	}
+	if c.Backup.Schedule != "" {
+		if _, err := cron.ParseStandard(c.Backup.Schedule); err != nil {
+			errs = append(errs, fmt.Errorf("backup.schedule: %w", err))
+		}
+	}
+	if c.Networking.Port < 0 || c.Networking.Port > 65535 {
+		errs = append(errs, errors.New("networking.port must be between 1 and 65535"))
+	}
+	if c.Deploy.Resources.CPUs < 0 || c.Deploy.Resources.MemoryMB < 0 {
+		errs = append(errs, errors.New("deploy.resources must not be negative"))
+	}
+	return errors.Join(errs...)
+}
+
+var ghShortRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// NormalizeRepoURL accepts "owner/name", "github.com/owner/name" or an https URL and
+// returns an https clone URL. Only https is accepted so credentials are never sent in clear.
+func NormalizeRepoURL(repo string) (string, error) {
+	r := strings.TrimSpace(repo)
+	r = strings.TrimSuffix(r, "/")
+	switch {
+	case ghShortRe.MatchString(r):
+		return "https://github.com/" + strings.TrimSuffix(r, ".git") + ".git", nil
+	case strings.HasPrefix(r, "github.com/"):
+		return "https://" + strings.TrimSuffix(r, ".git") + ".git", nil
+	case strings.HasPrefix(r, "https://"):
+		return r, nil
+	}
+	return "", fmt.Errorf("source.repo %q must be owner/name or an https URL", repo)
+}
+
+var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slugify turns a display name into a DNS-safe label (max 48 chars).
+func Slugify(name string) string {
+	s := slugRe.ReplaceAllString(strings.ToLower(name), "-")
+	s = strings.Trim(s, "-")
+	if len(s) > 48 {
+		s = strings.Trim(s[:48], "-")
+	}
+	if s == "" {
+		s = "service"
+	}
+	return s
+}

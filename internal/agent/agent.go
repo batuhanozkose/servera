@@ -1,0 +1,443 @@
+// Package agent implements the Servera node agent: it keeps one connection to the control
+// plane, converges the node's containers to the desired state and runs builds, backups and
+// log streams on request.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/moby/moby/client"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+	"github.com/tayfunerbilen/servera/internal/wire"
+)
+
+// Config configures an agent.
+type Config struct {
+	ServerURL    string // ws(s)://host/api/agent/connect
+	Token        string // node token issued by the control plane
+	Version      string
+	BuildKitAddr string
+	EdgeAdmin    string // Caddy admin API, e.g. http://servera-edge:2019
+	ACMEEmail    string
+	AskListen    string // address for the on-demand TLS permission endpoint, e.g. :9090
+	AskURL       string // how Caddy reaches it, e.g. http://servera-agent:9090/ask
+	DataDir      string // /var/lib/servera
+	// SystemContainers are joined to every environment network (the edge proxy and the agent).
+	SystemContainers []string
+}
+
+type Agent struct {
+	cfg     Config
+	log     *slog.Logger
+	docker  *client.Client
+	runtime *Runtime
+	edge    *Edge
+	builder *Builder
+
+	desiredMu sync.Mutex
+	desired   *protocol.DesiredState
+	applied   int64
+	applyErr  string
+	kick      chan struct{}
+
+	reqMu    sync.Mutex
+	requests map[string]context.CancelFunc
+}
+
+func New(cfg Config, log *slog.Logger) (*Agent, error) {
+	docker, err := client.New(client.FromEnv)
+	if err != nil {
+		return nil, fmt.Errorf("docker client: %w", err)
+	}
+	for _, d := range []string{"builds", "backups"} {
+		if err := os.MkdirAll(cfg.DataDir+"/"+d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return &Agent{
+		cfg:      cfg,
+		log:      log,
+		docker:   docker,
+		runtime:  NewRuntime(docker, log, cfg.SystemContainers),
+		edge:     NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
+		builder:  &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker},
+		kick:     make(chan struct{}, 1),
+		requests: map[string]context.CancelFunc{},
+	}, nil
+}
+
+// Run connects to the control plane and reconnects with backoff until ctx is done.
+// Workloads keep running while the control plane is unreachable.
+func (a *Agent) Run(ctx context.Context) error {
+	go a.serveAsk(ctx)
+	go a.reconcileLoop(ctx)
+	backoff := time.Second
+	for {
+		started := time.Now()
+		err := a.session(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if time.Since(started) > time.Minute {
+			backoff = time.Second
+		}
+		a.log.Warn("disconnected from control plane", "err", err, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+func (a *Agent) session(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, a.cfg.ServerURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}},
+	})
+	if err != nil {
+		return err
+	}
+	conn := wire.New(ws)
+	defer conn.Close("bye")
+
+	if err := conn.Send(ctx, protocol.TypeHello, "", protocol.Hello{
+		ProtocolVersion: protocol.Version,
+		AgentVersion:    a.cfg.Version,
+		Hostname:        hostname(),
+		Capacity:        a.capacity(ctx),
+	}); err != nil {
+		return err
+	}
+	env, err := conn.Recv(ctx)
+	if err != nil {
+		return err
+	}
+	if env.Type != protocol.TypeWelcome {
+		return fmt.Errorf("expected welcome, got %q", env.Type)
+	}
+	a.log.Info("connected to control plane")
+
+	go a.statusLoop(ctx, conn)
+	go func() {
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := conn.Ping(ctx); err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		env, err := conn.Recv(ctx)
+		if err != nil {
+			return err
+		}
+		switch env.Type {
+		case protocol.TypeDesiredState:
+			var ds protocol.DesiredState
+			if err := json.Unmarshal(env.Data, &ds); err != nil {
+				a.log.Error("bad desired state", "err", err)
+				continue
+			}
+			a.setDesired(&ds)
+		case protocol.TypeRequest:
+			var req protocol.Request
+			if err := json.Unmarshal(env.Data, &req); err != nil {
+				_ = conn.Send(ctx, protocol.TypeResult, env.ID, protocol.Result{Error: "bad request"})
+				continue
+			}
+			go a.handleRequest(ctx, conn, env.ID, req)
+		case protocol.TypeCancel:
+			a.reqMu.Lock()
+			if c, ok := a.requests[env.ID]; ok {
+				c()
+			}
+			a.reqMu.Unlock()
+		}
+	}
+}
+
+func (a *Agent) setDesired(ds *protocol.DesiredState) {
+	a.desiredMu.Lock()
+	if a.desired == nil || ds.Revision >= a.desired.Revision {
+		a.desired = ds
+	}
+	a.desiredMu.Unlock()
+	select {
+	case a.kick <- struct{}{}:
+	default:
+	}
+}
+
+// reconcileLoop applies the latest desired state on every change and every 30s, so
+// manual changes on the host (a removed container, a stopped proxy) are repaired.
+func (a *Agent) reconcileLoop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.kick:
+		case <-t.C:
+		}
+		a.desiredMu.Lock()
+		ds := a.desired
+		a.desiredMu.Unlock()
+		if ds == nil {
+			continue
+		}
+		actx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		err := a.runtime.Apply(actx, *ds)
+		if eerr := a.edge.Apply(actx, ds.Routes); eerr != nil {
+			err = errors.Join(err, eerr)
+		}
+		cancel()
+		a.desiredMu.Lock()
+		a.applied = ds.Revision
+		a.applyErr = ""
+		if err != nil {
+			a.applyErr = err.Error()
+			a.log.Error("apply desired state", "revision", ds.Revision, "err", err)
+		}
+		a.desiredMu.Unlock()
+	}
+}
+
+func (a *Agent) statusLoop(ctx context.Context, conn *wire.Conn) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		ws, err := a.runtime.Status(ctx)
+		if err == nil {
+			a.desiredMu.Lock()
+			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx)}
+			a.desiredMu.Unlock()
+			if err := conn.Send(ctx, protocol.TypeNodeStatus, "", st); err != nil {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, req protocol.Request) {
+	ctx, cancel := context.WithCancel(ctx)
+	a.reqMu.Lock()
+	a.requests[id] = cancel
+	a.reqMu.Unlock()
+	defer func() {
+		cancel()
+		a.reqMu.Lock()
+		delete(a.requests, id)
+		a.reqMu.Unlock()
+	}()
+
+	// Log lines are batched to keep frame count low during verbose builds.
+	batcher := newBatcher(ctx, conn, id)
+	defer batcher.close()
+	send := func(l protocol.LogLine) { batcher.add(l) }
+	logf := func(stream, line string) { send(protocol.LogLine{TS: time.Now(), Stream: stream, Line: line}) }
+
+	var data any
+	var err error
+	switch req.Kind {
+	case protocol.RequestBuild:
+		var p protocol.BuildRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.builder.Build(ctx, p, logf)
+		}
+	case protocol.RequestLogs:
+		var p protocol.LogsRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.runtime.StreamLogs(ctx, p, send)
+		}
+	case protocol.RequestExec:
+		var p protocol.ExecRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			var code int
+			code, err = a.runtime.Exec(ctx, p, send)
+			data = protocol.ExecResult{ExitCode: code}
+		}
+	case protocol.RequestBackup:
+		var p protocol.BackupRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.Backup(ctx, a.cfg.DataDir+"/backups", p)
+		}
+	case protocol.RequestRestore:
+		var p protocol.RestoreRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.runtime.Restore(ctx, a.cfg.DataDir+"/backups", p)
+		}
+	case protocol.RequestImportDB:
+		var p protocol.ImportDBRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.runtime.ImportDB(ctx, p)
+		}
+	case protocol.RequestInspectImage:
+		var p protocol.InspectImageRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.InspectImage(ctx, p.Image, logf)
+		}
+	case "delete_backup":
+		var p struct {
+			Location string `json:"location"`
+		}
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.runtime.DeleteBackup(a.cfg.DataDir+"/backups", p.Location)
+		}
+	default:
+		err = fmt.Errorf("unknown request kind %q", req.Kind)
+	}
+	batcher.close()
+
+	res := protocol.Result{OK: err == nil}
+	if err != nil {
+		res.Error = err.Error()
+	}
+	if data != nil {
+		res.Data, _ = json.Marshal(data)
+	}
+	if serr := conn.Send(context.WithoutCancel(ctx), protocol.TypeResult, id, res); serr != nil {
+		a.log.Warn("could not send result", "request", id, "err", serr)
+	}
+}
+
+// serveAsk answers Caddy's on-demand TLS question "may I get a certificate for this
+// host?" from the locally cached desired state, so it keeps working without the
+// control plane.
+func (a *Agent) serveAsk(ctx context.Context) {
+	if a.cfg.AskListen == "" {
+		return
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ask", func(w http.ResponseWriter, r *http.Request) {
+		host := strings.ToLower(r.URL.Query().Get("domain"))
+		a.desiredMu.Lock()
+		ds := a.desired
+		a.desiredMu.Unlock()
+		if ds != nil {
+			for _, rt := range ds.Routes {
+				if strings.EqualFold(rt.Host, host) && rt.TLS == "acme" {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+			}
+		}
+		http.Error(w, "unknown host", http.StatusNotFound)
+	})
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	srv := &http.Server{Addr: a.cfg.AskListen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		a.log.Error("ask endpoint", "err", err)
+	}
+}
+
+func (a *Agent) capacity(ctx context.Context) protocol.Capacity {
+	c := protocol.Capacity{Arch: runtime.GOARCH}
+	if info, err := a.docker.Info(ctx, client.InfoOptions{}); err == nil {
+		c.CPUs = info.Info.NCPU
+		c.MemoryBytes = uint64(info.Info.MemTotal)
+		c.OS = info.Info.OperatingSystem
+		c.Docker = info.Info.ServerVersion
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(a.cfg.DataDir, &fs); err == nil {
+		c.DiskBytes = fs.Blocks * uint64(fs.Bsize)
+		c.DiskFree = fs.Bavail * uint64(fs.Bsize)
+	}
+	return c
+}
+
+func hostname() string {
+	h, _ := os.Hostname()
+	return h
+}
+
+// batcher groups log lines into Progress frames (up to 200 lines or 250ms).
+type batcher struct {
+	ctx    context.Context
+	conn   *wire.Conn
+	id     string
+	mu     sync.Mutex
+	buf    []protocol.LogLine
+	done   chan struct{}
+	closed sync.Once
+	wg     sync.WaitGroup
+}
+
+func newBatcher(ctx context.Context, conn *wire.Conn, id string) *batcher {
+	b := &batcher{ctx: ctx, conn: conn, id: id, done: make(chan struct{})}
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		t := time.NewTicker(250 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-b.done:
+				b.flush()
+				return
+			case <-t.C:
+				b.flush()
+			}
+		}
+	}()
+	return b
+}
+
+func (b *batcher) add(l protocol.LogLine) {
+	b.mu.Lock()
+	b.buf = append(b.buf, l)
+	full := len(b.buf) >= 200
+	b.mu.Unlock()
+	if full {
+		b.flush()
+	}
+}
+
+func (b *batcher) flush() {
+	b.mu.Lock()
+	lines := b.buf
+	b.buf = nil
+	b.mu.Unlock()
+	if len(lines) > 0 {
+		_ = b.conn.Send(context.WithoutCancel(b.ctx), protocol.TypeProgress, b.id, lines)
+	}
+}
+
+func (b *batcher) close() {
+	b.closed.Do(func() { close(b.done) })
+	b.wg.Wait()
+}

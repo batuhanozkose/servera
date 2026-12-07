@@ -1,0 +1,294 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/ids"
+	"github.com/tayfunerbilen/servera/internal/protocol"
+	"github.com/tayfunerbilen/servera/internal/wire"
+)
+
+// Hub tracks connected node agents and routes requests and status between them and
+// the rest of the control plane.
+type Hub struct {
+	srv *Server
+
+	mu     sync.RWMutex
+	agents map[uuid.UUID]*agentConn
+	status map[uuid.UUID]protocol.NodeStatus // last status per node
+}
+
+type agentConn struct {
+	nodeID  uuid.UUID
+	conn    *wire.Conn
+	mu      sync.Mutex
+	pending map[string]*pendingRequest
+}
+
+type pendingRequest struct {
+	progress func([]protocol.LogLine)
+	done     chan protocol.Result
+}
+
+func newHub(s *Server) *Hub {
+	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}}
+}
+
+// ErrNodeOffline is returned when a request targets a node without a live agent.
+var ErrNodeOffline = errors.New("node is offline")
+
+// handleConnect upgrades an agent connection.
+func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	node, err := h.srv.store.NodeByToken(r.Context(), hashToken(tok))
+	if err != nil || tok == "" {
+		http.Error(w, "invalid node token", http.StatusUnauthorized)
+		return
+	}
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	conn := wire.New(ws)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	env, err := conn.Recv(ctx)
+	if err != nil || env.Type != protocol.TypeHello {
+		_ = conn.Close("expected hello")
+		return
+	}
+	var hello protocol.Hello
+	if err := json.Unmarshal(env.Data, &hello); err != nil || strings.Split(hello.ProtocolVersion, ".")[0] != protocol.Version {
+		_ = conn.Close("unsupported protocol version")
+		return
+	}
+	capRaw, _ := json.Marshal(hello.Capacity)
+	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if err := h.srv.store.NodeSeen(ctx, node.ID, "online", hello.AgentVersion, addr, capRaw); err != nil {
+		h.srv.log.Error("node seen", "err", err)
+	}
+	if err := conn.Send(ctx, protocol.TypeWelcome, "", protocol.Welcome{NodeID: node.ID.String(), EdgeBaseDomain: h.srv.cfg.BaseDomain}); err != nil {
+		return
+	}
+
+	ac := &agentConn{nodeID: node.ID, conn: conn, pending: map[string]*pendingRequest{}}
+	h.mu.Lock()
+	if old, ok := h.agents[node.ID]; ok {
+		_ = old.conn.Close("replaced by a new connection")
+	}
+	h.agents[node.ID] = ac
+	h.mu.Unlock()
+	h.srv.log.Info("agent connected", "node", node.Name, "version", hello.AgentVersion)
+
+	defer func() {
+		h.mu.Lock()
+		if h.agents[node.ID] == ac {
+			delete(h.agents, node.ID)
+		}
+		h.mu.Unlock()
+		ac.failAll("agent disconnected")
+		_ = h.srv.store.NodeSeen(context.Background(), node.ID, "offline", "", "", nil)
+		h.srv.log.Warn("agent disconnected", "node", node.Name)
+	}()
+
+	h.Push(ctx, node.ID)
+
+	for {
+		env, err := conn.Recv(ctx)
+		if err != nil {
+			return
+		}
+		switch env.Type {
+		case protocol.TypeNodeStatus:
+			var st protocol.NodeStatus
+			if json.Unmarshal(env.Data, &st) != nil {
+				continue
+			}
+			h.mu.Lock()
+			h.status[node.ID] = st
+			h.mu.Unlock()
+			capRaw, _ := json.Marshal(st.Capacity)
+			_ = h.srv.store.NodeSeen(ctx, node.ID, "online", "", "", capRaw)
+			h.srv.onNodeStatus(node.ID, st)
+		case protocol.TypeProgress:
+			var lines []protocol.LogLine
+			if json.Unmarshal(env.Data, &lines) != nil {
+				continue
+			}
+			if p := ac.get(env.ID); p != nil && p.progress != nil {
+				p.progress(lines)
+			}
+		case protocol.TypeResult:
+			var res protocol.Result
+			if json.Unmarshal(env.Data, &res) != nil {
+				continue
+			}
+			if p := ac.take(env.ID); p != nil {
+				p.done <- res
+			}
+		case protocol.TypeEvent:
+			var ev protocol.Event
+			if json.Unmarshal(env.Data, &ev) == nil {
+				h.srv.log.Info("node event", "node", node.Name, "kind", ev.Kind, "name", ev.Name, "detail", ev.Detail)
+			}
+		}
+	}
+}
+
+func (a *agentConn) get(id string) *pendingRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.pending[id]
+}
+
+func (a *agentConn) take(id string) *pendingRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.pending[id]
+	delete(a.pending, id)
+	return p
+}
+
+func (a *agentConn) failAll(reason string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, p := range a.pending {
+		p.done <- protocol.Result{Error: reason}
+		delete(a.pending, id)
+	}
+}
+
+// Online reports whether a node has a live agent connection.
+func (h *Hub) Online(nodeID uuid.UUID) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	_, ok := h.agents[nodeID]
+	return ok
+}
+
+// OnlineNodes returns the ids of nodes with a live agent.
+func (h *Hub) OnlineNodes() []uuid.UUID {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make([]uuid.UUID, 0, len(h.agents))
+	for id := range h.agents {
+		out = append(out, id)
+	}
+	return out
+}
+
+// NodeStatus returns the last reported status of a node.
+func (h *Hub) NodeStatus(nodeID uuid.UUID) (protocol.NodeStatus, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	st, ok := h.status[nodeID]
+	return st, ok
+}
+
+// WorkloadStatuses returns the last known status of every workload of a deployment.
+func (h *Hub) WorkloadStatuses(deploymentID uuid.UUID) []protocol.WorkloadStatus {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []protocol.WorkloadStatus
+	id := deploymentID.String()
+	for _, st := range h.status {
+		for _, w := range st.Workloads {
+			if w.DeploymentID == id {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+// Request sends a request to a node and waits for its result. progress receives log
+// lines while the request runs. Cancelling ctx cancels the request on the agent.
+func (h *Hub) Request(ctx context.Context, nodeID uuid.UUID, kind string, payload any, progress func([]protocol.LogLine)) (protocol.Result, error) {
+	h.mu.RLock()
+	ac, ok := h.agents[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return protocol.Result{}, ErrNodeOffline
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return protocol.Result{}, err
+	}
+	id := ids.New().String()
+	p := &pendingRequest{progress: progress, done: make(chan protocol.Result, 1)}
+	ac.mu.Lock()
+	ac.pending[id] = p
+	ac.mu.Unlock()
+	if err := ac.conn.Send(ctx, protocol.TypeRequest, id, protocol.Request{Kind: kind, Payload: raw}); err != nil {
+		ac.take(id)
+		return protocol.Result{}, err
+	}
+	select {
+	case res := <-p.done:
+		return res, nil
+	case <-ctx.Done():
+		ac.take(id)
+		_ = ac.conn.Send(context.Background(), protocol.TypeCancel, id, nil)
+		return protocol.Result{}, ctx.Err()
+	}
+}
+
+// RequestOK is Request that turns an unsuccessful result into an error.
+func (h *Hub) RequestOK(ctx context.Context, nodeID uuid.UUID, kind string, payload any, progress func([]protocol.LogLine), out any) error {
+	res, err := h.Request(ctx, nodeID, kind, payload, progress)
+	if err != nil {
+		return err
+	}
+	if !res.OK {
+		return errors.New(res.Error)
+	}
+	if out != nil && len(res.Data) > 0 {
+		return json.Unmarshal(res.Data, out)
+	}
+	return nil
+}
+
+// Push computes and sends the desired state of one node.
+func (h *Hub) Push(ctx context.Context, nodeID uuid.UUID) {
+	h.mu.RLock()
+	ac, ok := h.agents[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return
+	}
+	ds, err := h.srv.desiredState(ctx, nodeID)
+	if err != nil {
+		h.srv.log.Error("compute desired state", "node", nodeID, "err", err)
+		return
+	}
+	if err := ac.conn.Send(ctx, protocol.TypeDesiredState, "", ds); err != nil {
+		h.srv.log.Warn("push desired state", "node", nodeID, "err", err)
+	}
+}
+
+// PushAll sends the desired state to every connected node.
+func (h *Hub) PushAll(ctx context.Context) {
+	for _, id := range h.OnlineNodes() {
+		h.Push(ctx, id)
+	}
+}
+
+func (h *Hub) String() string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return fmt.Sprintf("hub(%d agents)", len(h.agents))
+}
+
+var _ = time.Second

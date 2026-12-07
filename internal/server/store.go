@@ -1,0 +1,1085 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tayfunerbilen/servera/internal/ids"
+	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/secretbox"
+)
+
+// ErrNotFound is returned when a row does not exist (or is soft-deleted).
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict is returned on unique constraint violations.
+var ErrConflict = errors.New("already exists")
+
+// Store is the control plane's data access layer. All SQL lives in this package.
+type Store struct {
+	db  *pgxpool.Pool
+	box *secretbox.Box
+}
+
+func NewStore(db *pgxpool.Pool, box *secretbox.Box) *Store { return &Store{db: db, box: box} }
+
+func mapErr(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}
+
+// tx runs fn in a transaction.
+func (s *Store) tx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.db, fn)
+}
+
+// ---- types ---------------------------------------------------------------------------
+
+type User struct {
+	ID        uuid.UUID `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+	hash      string
+}
+
+type Workspace struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+	Role string    `json:"role,omitempty"`
+}
+
+type Project struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Name        string    `json:"name"`
+	Slug        string    `json:"slug"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+type Environment struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"projectId"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type Service struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"projectId"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+	Kind      string    `json:"kind"`
+	Template  string    `json:"template"`
+	Icon      string    `json:"icon"`
+	CanvasX   float64   `json:"canvasX"`
+	CanvasY   float64   `json:"canvasY"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type ServiceInstance struct {
+	ID            uuid.UUID           `json:"id"`
+	ServiceID     uuid.UUID           `json:"serviceId"`
+	EnvironmentID uuid.UUID           `json:"environmentId"`
+	Config        model.ServiceConfig `json:"config"`
+	NodeID        *uuid.UUID          `json:"nodeId"`
+}
+
+type Deployment struct {
+	ID              uuid.UUID           `json:"id"`
+	ServiceID       uuid.UUID           `json:"serviceId"`
+	EnvironmentID   uuid.UUID           `json:"environmentId"`
+	NodeID          *uuid.UUID          `json:"nodeId"`
+	Status          string              `json:"status"`
+	StatusDetail    string              `json:"statusDetail"`
+	Trigger         string              `json:"trigger"`
+	TriggeredBy     *uuid.UUID          `json:"triggeredBy"`
+	Config          model.ServiceConfig `json:"config"`
+	Source          DeploymentSource    `json:"source"`
+	Image           string              `json:"image"`
+	CreatedAt       time.Time           `json:"createdAt"`
+	UpdatedAt       time.Time           `json:"updatedAt"`
+	BuildStartedAt  *time.Time          `json:"buildStartedAt"`
+	BuildFinishedAt *time.Time          `json:"buildFinishedAt"`
+	StartedAt       *time.Time          `json:"startedAt"`
+	FinishedAt      *time.Time          `json:"finishedAt"`
+}
+
+type DeploymentSource struct {
+	Repo    string `json:"repo,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	Message string `json:"message,omitempty"`
+	Image   string `json:"image,omitempty"`
+}
+
+type Variable struct {
+	ID            uuid.UUID  `json:"id"`
+	EnvironmentID uuid.UUID  `json:"environmentId"`
+	ServiceID     *uuid.UUID `json:"serviceId"`
+	Key           string     `json:"key"`
+	Value         string     `json:"value"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+}
+
+type Volume struct {
+	ID            uuid.UUID  `json:"id"`
+	ProjectID     uuid.UUID  `json:"projectId"`
+	EnvironmentID uuid.UUID  `json:"environmentId"`
+	ServiceID     *uuid.UUID `json:"serviceId"`
+	Name          string     `json:"name"`
+	MountPath     string     `json:"mountPath"`
+	NodeID        *uuid.UUID `json:"nodeId"`
+	UsedBytes     int64      `json:"usedBytes"`
+	CreatedAt     time.Time  `json:"createdAt"`
+}
+
+// DockerName is the name of the Docker volume backing this volume.
+func (v Volume) DockerName() string { return "servera-vol-" + v.ID.String() }
+
+type Domain struct {
+	ID            uuid.UUID `json:"id"`
+	ServiceID     uuid.UUID `json:"serviceId"`
+	EnvironmentID uuid.UUID `json:"environmentId"`
+	Hostname      string    `json:"hostname"`
+	Kind          string    `json:"kind"`
+	TargetPort    *int      `json:"targetPort"`
+	Status        string    `json:"status"`
+	StatusDetail  string    `json:"statusDetail"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+type Node struct {
+	ID         uuid.UUID       `json:"id"`
+	Name       string          `json:"name"`
+	Status     string          `json:"status"`
+	Address    string          `json:"address"`
+	Version    string          `json:"version"`
+	Capacity   json.RawMessage `json:"capacity"`
+	LastSeenAt *time.Time      `json:"lastSeenAt"`
+	CreatedAt  time.Time       `json:"createdAt"`
+}
+
+type Backup struct {
+	ID            uuid.UUID  `json:"id"`
+	ServiceID     uuid.UUID  `json:"serviceId"`
+	EnvironmentID uuid.UUID  `json:"environmentId"`
+	Kind          string     `json:"kind"`
+	Trigger       string     `json:"trigger"`
+	Status        string     `json:"status"`
+	StatusDetail  string     `json:"statusDetail"`
+	Location      string     `json:"location"`
+	SizeBytes     int64      `json:"sizeBytes"`
+	SHA256        string     `json:"sha256"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	FinishedAt    *time.Time `json:"finishedAt"`
+}
+
+type LogLine struct {
+	Seq    int64     `json:"seq"`
+	TS     time.Time `json:"ts"`
+	Stream string    `json:"stream"`
+	Line   string    `json:"line"`
+}
+
+// ---- settings --------------------------------------------------------------------------
+
+func (s *Store) GetSetting(ctx context.Context, key string, v any) error {
+	var raw []byte
+	if err := s.db.QueryRow(ctx, `SELECT value FROM settings WHERE key=$1`, key).Scan(&raw); err != nil {
+		return mapErr(err)
+	}
+	return json.Unmarshal(raw, v)
+}
+
+func (s *Store) SetSetting(ctx context.Context, key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1,$2)
+		ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=now()`, key, raw)
+	return err
+}
+
+// ---- users, sessions, tokens -----------------------------------------------------------
+
+func (s *Store) CountUsers(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	return n, err
+}
+
+// CreateOwner creates the first user and their workspace in one transaction.
+func (s *Store) CreateOwner(ctx context.Context, email, name, hash string) (*User, *Workspace, error) {
+	u := &User{ID: ids.New(), Email: email, Name: name, CreatedAt: time.Now()}
+	ws := &Workspace{ID: ids.New(), Name: "Personal", Slug: "personal", Role: "owner"}
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrConflict
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO users (id,email,name,password_hash) VALUES ($1,$2,$3,$4)`, u.ID, email, name, hash); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id,name,slug) VALUES ($1,$2,$3)`, ws.ID, ws.Name, ws.Slug); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'owner')`, ws.ID, u.ID)
+		return err
+	})
+	if err != nil {
+		return nil, nil, mapErr(err)
+	}
+	return u, ws, nil
+}
+
+func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
+	u := &User{}
+	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash FROM users WHERE lower(email)=lower($1)`, email).
+		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash)
+	return u, mapErr(err)
+}
+
+func (s *Store) UserByID(ctx context.Context, id uuid.UUID) (*User, error) {
+	u := &User{}
+	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash FROM users WHERE id=$1`, id).
+		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash)
+	return u, mapErr(err)
+}
+
+func (s *Store) CreateSession(ctx context.Context, idHash []byte, userID uuid.UUID, expires time.Time, ua, ip string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO sessions (id_hash,user_id,expires_at,user_agent,ip) VALUES ($1,$2,$3,$4,$5)`,
+		idHash, userID, expires, ua, ip)
+	return err
+}
+
+// SessionUser returns the user of a valid session and slides its expiry.
+func (s *Store) SessionUser(ctx context.Context, idHash []byte, ttl time.Duration) (uuid.UUID, error) {
+	var uid uuid.UUID
+	err := s.db.QueryRow(ctx, `UPDATE sessions SET last_seen_at=now(), expires_at=greatest(expires_at, now()+make_interval(secs => $2))
+		WHERE id_hash=$1 AND expires_at > now() RETURNING user_id`, idHash, ttl.Seconds()).Scan(&uid)
+	return uid, mapErr(err)
+}
+
+func (s *Store) DeleteSession(ctx context.Context, idHash []byte) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE id_hash=$1`, idHash)
+	return err
+}
+
+func (s *Store) CreateAPIToken(ctx context.Context, userID uuid.UUID, name string, hash []byte, prefix string) (uuid.UUID, error) {
+	id := ids.New()
+	_, err := s.db.Exec(ctx, `INSERT INTO api_tokens (id,user_id,name,token_hash,prefix) VALUES ($1,$2,$3,$4,$5)`, id, userID, name, hash, prefix)
+	return id, err
+}
+
+func (s *Store) APITokenUser(ctx context.Context, hash []byte) (uuid.UUID, error) {
+	var uid uuid.UUID
+	err := s.db.QueryRow(ctx, `UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1
+		AND (expires_at IS NULL OR expires_at > now()) RETURNING user_id`, hash).Scan(&uid)
+	return uid, mapErr(err)
+}
+
+// ---- workspaces & authorization --------------------------------------------------------
+
+func (s *Store) UserWorkspaces(ctx context.Context, userID uuid.UUID) ([]Workspace, error) {
+	rows, err := s.db.Query(ctx, `SELECT w.id,w.name,w.slug,m.role FROM workspaces w
+		JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=$1 ORDER BY w.created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Workspace, error) {
+		var w Workspace
+		return w, r.Scan(&w.ID, &w.Name, &w.Slug, &w.Role)
+	})
+}
+
+// ProjectRole returns the user's role on the project's workspace.
+func (s *Store) ProjectRole(ctx context.Context, userID, projectID uuid.UUID) (string, error) {
+	var role string
+	err := s.db.QueryRow(ctx, `SELECT m.role FROM projects p JOIN workspace_members m ON m.workspace_id=p.workspace_id
+		WHERE p.id=$1 AND p.deleted_at IS NULL AND m.user_id=$2`, projectID, userID).Scan(&role)
+	return role, mapErr(err)
+}
+
+func (s *Store) WorkspaceRole(ctx context.Context, userID, workspaceID uuid.UUID) (string, error) {
+	var role string
+	err := s.db.QueryRow(ctx, `SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, workspaceID, userID).Scan(&role)
+	return role, mapErr(err)
+}
+
+// ---- projects & environments ------------------------------------------------------------
+
+const projectCols = `id,workspace_id,name,slug,description,created_at,updated_at`
+
+func scanProject(r pgx.Row) (Project, error) {
+	var p Project
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.Description, &p.CreatedAt, &p.UpdatedAt)
+	return p, mapErr(err)
+}
+
+func (s *Store) ListProjects(ctx context.Context, userID uuid.UUID) ([]Project, error) {
+	rows, err := s.db.Query(ctx, `SELECT p.id,p.workspace_id,p.name,p.slug,p.description,p.created_at,p.updated_at FROM projects p
+		JOIN workspace_members m ON m.workspace_id=p.workspace_id AND m.user_id=$1
+		WHERE p.deleted_at IS NULL ORDER BY p.updated_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
+}
+
+func (s *Store) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
+	return scanProject(s.db.QueryRow(ctx, `SELECT `+projectCols+` FROM projects WHERE id=$1 AND deleted_at IS NULL`, id))
+}
+
+// CreateProject creates a project with a "production" environment.
+func (s *Store) CreateProject(ctx context.Context, workspaceID uuid.UUID, name, description string) (Project, Environment, error) {
+	p := Project{ID: ids.New(), WorkspaceID: workspaceID, Name: name, Slug: model.Slugify(name), Description: description}
+	env := Environment{ID: ids.New(), ProjectID: p.ID, Name: "production", Slug: "production"}
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		slug, err := uniqueSlug(ctx, tx, `SELECT 1 FROM projects WHERE workspace_id=$1 AND slug=$2 AND deleted_at IS NULL`, workspaceID, p.Slug)
+		if err != nil {
+			return err
+		}
+		p.Slug = slug
+		if err := tx.QueryRow(ctx, `INSERT INTO projects (id,workspace_id,name,slug,description) VALUES ($1,$2,$3,$4,$5)
+			RETURNING created_at,updated_at`, p.ID, workspaceID, name, p.Slug, description).Scan(&p.CreatedAt, &p.UpdatedAt); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO environments (id,project_id,name,slug) VALUES ($1,$2,$3,$4) RETURNING created_at`,
+			env.ID, p.ID, env.Name, env.Slug).Scan(&env.CreatedAt)
+	})
+	return p, env, mapErr(err)
+}
+
+func uniqueSlug(ctx context.Context, tx pgx.Tx, query string, scope uuid.UUID, base string) (string, error) {
+	slug := base
+	for i := 2; i < 1000; i++ {
+		var one int
+		err := tx.QueryRow(ctx, query, scope, slug).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return slug, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		slug = fmt.Sprintf("%s-%d", base, i)
+	}
+	return "", ErrConflict
+}
+
+func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, name, description string) error {
+	_, err := s.db.Exec(ctx, `UPDATE projects SET name=$2, description=$3, updated_at=now() WHERE id=$1 AND deleted_at IS NULL`, id, name, description)
+	return err
+}
+
+func (s *Store) SoftDeleteProject(ctx context.Context, id uuid.UUID) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE services SET deleted_at=now() WHERE project_id=$1 AND deleted_at IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE volumes SET deleted_at=now() WHERE project_id=$1 AND deleted_at IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE deployments d SET status='removed', finished_at=now(), updated_at=now()
+			FROM services s WHERE d.service_id=s.id AND s.project_id=$1 AND d.status IN ('queued','building','deploying','active')`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE projects SET deleted_at=now() WHERE id=$1`, id)
+		return err
+	})
+}
+
+func (s *Store) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]Environment, error) {
+	rows, err := s.db.Query(ctx, `SELECT id,project_id,name,slug,created_at FROM environments
+		WHERE project_id=$1 AND deleted_at IS NULL ORDER BY created_at`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Environment, error) {
+		var e Environment
+		return e, r.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Slug, &e.CreatedAt)
+	})
+}
+
+func (s *Store) GetEnvironment(ctx context.Context, id uuid.UUID) (Environment, error) {
+	var e Environment
+	err := s.db.QueryRow(ctx, `SELECT id,project_id,name,slug,created_at FROM environments WHERE id=$1 AND deleted_at IS NULL`, id).
+		Scan(&e.ID, &e.ProjectID, &e.Name, &e.Slug, &e.CreatedAt)
+	return e, mapErr(err)
+}
+
+// CreateEnvironment creates an environment and copies every service's config, variables
+// and volume definitions from the source environment (data is not copied).
+func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name string, from *uuid.UUID) (Environment, error) {
+	env := Environment{ID: ids.New(), ProjectID: projectID, Name: name, Slug: model.Slugify(name)}
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		slug, err := uniqueSlug(ctx, tx, `SELECT 1 FROM environments WHERE project_id=$1 AND slug=$2 AND deleted_at IS NULL`, projectID, env.Slug)
+		if err != nil {
+			return err
+		}
+		env.Slug = slug
+		if err := tx.QueryRow(ctx, `INSERT INTO environments (id,project_id,name,slug) VALUES ($1,$2,$3,$4) RETURNING created_at`,
+			env.ID, projectID, name, env.Slug).Scan(&env.CreatedAt); err != nil {
+			return err
+		}
+		if from == nil {
+			// Every service exists in every environment; without a source environment it
+			// starts unconfigured (no source), like a new service.
+			_, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
+				SELECT gen_random_uuid(), id, $2, '{}'::jsonb FROM services WHERE project_id=$1 AND deleted_at IS NULL`, projectID, env.ID)
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
+			SELECT gen_random_uuid(), si.service_id, $2, si.config FROM service_instances si
+			JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL WHERE si.environment_id=$1`, *from, env.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO variables (id,project_id,environment_id,service_id,key,value_enc)
+			SELECT gen_random_uuid(), project_id, $2, service_id, key, value_enc FROM variables WHERE environment_id=$1`, *from, env.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path)
+			SELECT gen_random_uuid(), project_id, $2, service_id, name, mount_path FROM volumes WHERE environment_id=$1 AND deleted_at IS NULL`, *from, env.ID)
+		return err
+	})
+	return env, mapErr(err)
+}
+
+// ---- services -----------------------------------------------------------------------
+
+const serviceCols = `id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y,created_at`
+
+func scanService(r pgx.Row) (Service, error) {
+	var sv Service
+	err := r.Scan(&sv.ID, &sv.ProjectID, &sv.Name, &sv.Slug, &sv.Kind, &sv.Template, &sv.Icon, &sv.CanvasX, &sv.CanvasY, &sv.CreatedAt)
+	return sv, mapErr(err)
+}
+
+func (s *Store) ListServices(ctx context.Context, projectID uuid.UUID) ([]Service, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+serviceCols+` FROM services WHERE project_id=$1 AND deleted_at IS NULL ORDER BY created_at`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scanService(r) })
+}
+
+func (s *Store) GetService(ctx context.Context, id uuid.UUID) (Service, error) {
+	return scanService(s.db.QueryRow(ctx, `SELECT `+serviceCols+` FROM services WHERE id=$1 AND deleted_at IS NULL`, id))
+}
+
+// NewService describes a service to create, with its config for every environment.
+type NewService struct {
+	ProjectID uuid.UUID
+	Name      string
+	Kind      string
+	Template  string
+	Icon      string
+	CanvasX   float64
+	CanvasY   float64
+	Config    model.ServiceConfig
+	// Variables are created as service variables in every environment.
+	Variables map[string]string
+	// Volume is created in every environment when set.
+	VolumeMount string
+}
+
+// CreateService creates the service, an instance per environment, its variables and volume.
+func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, error) {
+	sv := Service{ID: ids.New(), ProjectID: ns.ProjectID, Name: ns.Name, Slug: model.Slugify(ns.Name),
+		Kind: ns.Kind, Template: ns.Template, Icon: ns.Icon, CanvasX: ns.CanvasX, CanvasY: ns.CanvasY}
+	cfg, err := json.Marshal(ns.Config)
+	if err != nil {
+		return sv, err
+	}
+	err = s.tx(ctx, func(tx pgx.Tx) error {
+		slug, err := uniqueSlug(ctx, tx, `SELECT 1 FROM services WHERE project_id=$1 AND slug=$2 AND deleted_at IS NULL`, ns.ProjectID, sv.Slug)
+		if err != nil {
+			return err
+		}
+		sv.Slug = slug
+		if sv.CanvasX == 0 && sv.CanvasY == 0 {
+			// Place new cards on the next free slot of a 4-column grid.
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM services WHERE project_id=$1 AND deleted_at IS NULL`, ns.ProjectID).Scan(&n); err != nil {
+				return err
+			}
+			sv.CanvasX, sv.CanvasY = float64((n%4)*320), float64((n/4)*220)
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO services (id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at`,
+			sv.ID, sv.ProjectID, sv.Name, sv.Slug, sv.Kind, sv.Template, sv.Icon, sv.CanvasX, sv.CanvasY).Scan(&sv.CreatedAt); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM environments WHERE project_id=$1 AND deleted_at IS NULL`, ns.ProjectID)
+		if err != nil {
+			return err
+		}
+		envIDs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, envID := range envIDs {
+			if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config) VALUES ($1,$2,$3,$4)`,
+				ids.New(), sv.ID, envID, cfg); err != nil {
+				return err
+			}
+			for k, v := range ns.Variables {
+				vid := ids.New()
+				if _, err := tx.Exec(ctx, `INSERT INTO variables (id,project_id,environment_id,service_id,key,value_enc) VALUES ($1,$2,$3,$4,$5,$6)`,
+					vid, ns.ProjectID, envID, sv.ID, k, s.box.Seal([]byte(v), vid[:])); err != nil {
+					return err
+				}
+			}
+			if ns.VolumeMount != "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path) VALUES ($1,$2,$3,$4,$5,$6)`,
+					ids.New(), ns.ProjectID, envID, sv.ID, sv.Slug+"-volume", ns.VolumeMount); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return sv, mapErr(err)
+}
+
+func (s *Store) UpdateService(ctx context.Context, id uuid.UUID, name, icon string, x, y *float64) error {
+	_, err := s.db.Exec(ctx, `UPDATE services SET name=coalesce(nullif($2,''),name), icon=coalesce(nullif($3,''),icon),
+		canvas_x=coalesce($4,canvas_x), canvas_y=coalesce($5,canvas_y), updated_at=now() WHERE id=$1 AND deleted_at IS NULL`, id, name, icon, x, y)
+	return err
+}
+
+// SoftDeleteService marks the service deleted and stops its deployments. Volumes are kept
+// (soft-deleted) until the purge job removes them after the grace period.
+func (s *Store) SoftDeleteService(ctx context.Context, id uuid.UUID) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', finished_at=now(), updated_at=now()
+			WHERE service_id=$1 AND status IN ('queued','building','deploying','active')`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE volumes SET deleted_at=now() WHERE service_id=$1 AND deleted_at IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM domains WHERE service_id=$1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE services SET deleted_at=now() WHERE id=$1`, id)
+		return err
+	})
+}
+
+func (s *Store) GetInstance(ctx context.Context, serviceID, envID uuid.UUID) (ServiceInstance, error) {
+	var si ServiceInstance
+	var raw []byte
+	err := s.db.QueryRow(ctx, `SELECT id,service_id,environment_id,config,node_id FROM service_instances WHERE service_id=$1 AND environment_id=$2`,
+		serviceID, envID).Scan(&si.ID, &si.ServiceID, &si.EnvironmentID, &raw, &si.NodeID)
+	if err != nil {
+		return si, mapErr(err)
+	}
+	return si, json.Unmarshal(raw, &si.Config)
+}
+
+func (s *Store) UpdateInstanceConfig(ctx context.Context, serviceID, envID uuid.UUID, cfg model.ServiceConfig) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE service_instances SET config=$3, updated_at=now() WHERE service_id=$1 AND environment_id=$2`, serviceID, envID, raw)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Store) SetInstanceNode(ctx context.Context, serviceID, envID, nodeID uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `UPDATE service_instances SET node_id=$3 WHERE service_id=$1 AND environment_id=$2`, serviceID, envID, nodeID)
+	return err
+}
+
+// ---- variables ----------------------------------------------------------------------
+
+// ListVariables returns decrypted variables of an environment: shared ones (serviceID nil)
+// and, if serviceID is set, that service's.
+func (s *Store) ListVariables(ctx context.Context, envID uuid.UUID, serviceID *uuid.UUID, all bool) ([]Variable, error) {
+	q := `SELECT id,environment_id,service_id,key,value_enc,updated_at FROM variables WHERE environment_id=$1`
+	args := []any{envID}
+	switch {
+	case all:
+	case serviceID == nil:
+		q += ` AND service_id IS NULL`
+	default:
+		q += ` AND service_id=$2`
+		args = append(args, *serviceID)
+	}
+	rows, err := s.db.Query(ctx, q+` ORDER BY key`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Variable, error) {
+		var v Variable
+		var enc []byte
+		if err := r.Scan(&v.ID, &v.EnvironmentID, &v.ServiceID, &v.Key, &enc, &v.UpdatedAt); err != nil {
+			return v, err
+		}
+		pt, err := s.box.Open(enc, v.ID[:])
+		if err != nil {
+			return v, fmt.Errorf("decrypt variable %s: %w", v.Key, err)
+		}
+		v.Value = string(pt)
+		return v, nil
+	})
+}
+
+// UpsertVariables sets variables and deletes the keys in remove, atomically.
+func (s *Store) UpsertVariables(ctx context.Context, projectID, envID uuid.UUID, serviceID *uuid.UUID, set map[string]string, remove []string) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		for _, k := range remove {
+			if _, err := tx.Exec(ctx, `DELETE FROM variables WHERE environment_id=$1 AND service_id IS NOT DISTINCT FROM $2 AND key=$3`, envID, serviceID, k); err != nil {
+				return err
+			}
+		}
+		for k, v := range set {
+			var id uuid.UUID
+			err := tx.QueryRow(ctx, `SELECT id FROM variables WHERE environment_id=$1 AND service_id IS NOT DISTINCT FROM $2 AND key=$3`, envID, serviceID, k).Scan(&id)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				id = ids.New()
+				if _, err := tx.Exec(ctx, `INSERT INTO variables (id,project_id,environment_id,service_id,key,value_enc) VALUES ($1,$2,$3,$4,$5,$6)`,
+					id, projectID, envID, serviceID, k, s.box.Seal([]byte(v), id[:])); err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			default:
+				if _, err := tx.Exec(ctx, `UPDATE variables SET value_enc=$2, updated_at=now() WHERE id=$1`, id, s.box.Seal([]byte(v), id[:])); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// ---- volumes ------------------------------------------------------------------------
+
+const volumeCols = `id,project_id,environment_id,service_id,name,mount_path,node_id,used_bytes,created_at`
+
+func scanVolume(r pgx.Row) (Volume, error) {
+	var v Volume
+	err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &v.ServiceID, &v.Name, &v.MountPath, &v.NodeID, &v.UsedBytes, &v.CreatedAt)
+	return v, mapErr(err)
+}
+
+func (s *Store) ListVolumes(ctx context.Context, envID uuid.UUID) ([]Volume, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+volumeCols+` FROM volumes WHERE environment_id=$1 AND deleted_at IS NULL ORDER BY created_at`, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Volume, error) { return scanVolume(r) })
+}
+
+func (s *Store) ServiceVolumes(ctx context.Context, serviceID, envID uuid.UUID) ([]Volume, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+volumeCols+` FROM volumes WHERE service_id=$1 AND environment_id=$2 AND deleted_at IS NULL`, serviceID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Volume, error) { return scanVolume(r) })
+}
+
+func (s *Store) CreateVolume(ctx context.Context, projectID, envID, serviceID uuid.UUID, name, mount string) (Volume, error) {
+	return scanVolume(s.db.QueryRow(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path)
+		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+volumeCols, ids.New(), projectID, envID, serviceID, name, mount))
+}
+
+func (s *Store) SetVolumeNode(ctx context.Context, id, nodeID uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `UPDATE volumes SET node_id=$2 WHERE id=$1 AND node_id IS NULL`, id, nodeID)
+	return err
+}
+
+// ---- domains ------------------------------------------------------------------------
+
+const domainCols = `id,service_id,environment_id,hostname,kind,target_port,status,status_detail,created_at`
+
+func scanDomain(r pgx.Row) (Domain, error) {
+	var d Domain
+	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.Hostname, &d.Kind, &d.TargetPort, &d.Status, &d.StatusDetail, &d.CreatedAt)
+	return d, mapErr(err)
+}
+
+func (s *Store) ListDomains(ctx context.Context, serviceID, envID uuid.UUID) ([]Domain, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+domainCols+` FROM domains WHERE service_id=$1 AND environment_id=$2 ORDER BY created_at`, serviceID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) { return scanDomain(r) })
+}
+
+func (s *Store) EnvironmentDomains(ctx context.Context, envID uuid.UUID) ([]Domain, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+domainCols+` FROM domains WHERE environment_id=$1 ORDER BY created_at`, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) { return scanDomain(r) })
+}
+
+func (s *Store) CreateDomain(ctx context.Context, serviceID, envID uuid.UUID, host, kind string, port *int) (Domain, error) {
+	return scanDomain(s.db.QueryRow(ctx, `INSERT INTO domains (id,service_id,environment_id,hostname,kind,target_port,status)
+		VALUES ($1,$2,$3,lower($4),$5,$6,'active') RETURNING `+domainCols, ids.New(), serviceID, envID, host, kind, port))
+}
+
+func (s *Store) DeleteDomain(ctx context.Context, id uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM domains WHERE id=$1`, id)
+	return err
+}
+
+func (s *Store) GetDomain(ctx context.Context, id uuid.UUID) (Domain, error) {
+	return scanDomain(s.db.QueryRow(ctx, `SELECT `+domainCols+` FROM domains WHERE id=$1`, id))
+}
+
+// ---- deployments ----------------------------------------------------------------------
+
+const deploymentCols = `id,service_id,environment_id,node_id,status,status_detail,trigger,triggered_by,config,source,image,
+	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at`
+
+func scanDeployment(r pgx.Row) (Deployment, error) {
+	var d Deployment
+	var cfg, src []byte
+	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.NodeID, &d.Status, &d.StatusDetail, &d.Trigger, &d.TriggeredBy,
+		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt)
+	if err != nil {
+		return d, mapErr(err)
+	}
+	if err := json.Unmarshal(cfg, &d.Config); err != nil {
+		return d, err
+	}
+	return d, json.Unmarshal(src, &d.Source)
+}
+
+func (s *Store) CreateDeployment(ctx context.Context, d *Deployment) error {
+	cfg, _ := json.Marshal(d.Config)
+	src, _ := json.Marshal(d.Source)
+	d.ID = ids.New()
+	return s.db.QueryRow(ctx, `INSERT INTO deployments (id,service_id,environment_id,node_id,status,trigger,triggered_by,config,source,image)
+		VALUES ($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9) RETURNING created_at,updated_at,status`,
+		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
+}
+
+func (s *Store) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, error) {
+	return scanDeployment(s.db.QueryRow(ctx, `SELECT `+deploymentCols+` FROM deployments WHERE id=$1`, id))
+}
+
+func (s *Store) ListDeployments(ctx context.Context, serviceID, envID uuid.UUID, limit int) ([]Deployment, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+deploymentCols+` FROM deployments WHERE service_id=$1 AND environment_id=$2
+		ORDER BY created_at DESC LIMIT $3`, serviceID, envID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDeployment(r) })
+}
+
+// LatestDeployments returns the newest deployment per service in an environment.
+func (s *Store) LatestDeployments(ctx context.Context, envID uuid.UUID) ([]Deployment, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (service_id) `+deploymentCols+` FROM deployments
+		WHERE environment_id=$1 ORDER BY service_id, (status='active') DESC, created_at DESC`, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDeployment(r) })
+}
+
+// RunningDeployments returns deployments that must have containers on nodes: deploying
+// and active ones, plus recently replaced ones still draining.
+func (s *Store) RunningDeployments(ctx context.Context) ([]Deployment, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+deploymentCols+` FROM deployments d
+		WHERE d.status IN ('deploying','active','crashed')
+		   OR (d.status='removed' AND d.trigger <> 'deleted' AND d.finished_at > now() - make_interval(secs => coalesce((d.config->'deploy'->>'drainSeconds')::int, 10)))`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDeployment(r) })
+}
+
+// SetDeploymentStatus moves a deployment to a new status and stamps the matching times.
+func (s *Store) SetDeploymentStatus(ctx context.Context, id uuid.UUID, status, detail string) error {
+	_, err := s.db.Exec(ctx, `UPDATE deployments SET status=$2, status_detail=$3, updated_at=now(),
+		build_started_at = CASE WHEN $2='building' THEN now() ELSE build_started_at END,
+		build_finished_at = CASE WHEN status='building' AND $2<>'building' THEN now() ELSE build_finished_at END,
+		started_at = CASE WHEN $2='deploying' THEN now() ELSE started_at END,
+		finished_at = CASE WHEN $2 IN ('failed','crashed','removed','cancelled') THEN now() ELSE finished_at END
+		WHERE id=$1`, id, status, detail)
+	return err
+}
+
+func (s *Store) SetDeploymentBuilt(ctx context.Context, id uuid.UUID, image string, src DeploymentSource) error {
+	raw, _ := json.Marshal(src)
+	_, err := s.db.Exec(ctx, `UPDATE deployments SET image=$2, source=$3, updated_at=now() WHERE id=$1`, id, image, raw)
+	return err
+}
+
+// SetDeploymentEnv stores the resolved environment of a deployment, encrypted.
+func (s *Store) SetDeploymentEnv(ctx context.Context, id uuid.UUID, env map[string]string) error {
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE deployments SET env_enc=$2 WHERE id=$1`, id, s.box.Seal(raw, id[:]))
+	return err
+}
+
+// DeploymentEnv returns the frozen environment of a deployment.
+func (s *Store) DeploymentEnv(ctx context.Context, id uuid.UUID) (map[string]string, error) {
+	var enc []byte
+	if err := s.db.QueryRow(ctx, `SELECT env_enc FROM deployments WHERE id=$1`, id).Scan(&enc); err != nil {
+		return nil, mapErr(err)
+	}
+	env := map[string]string{}
+	if enc == nil {
+		return env, nil
+	}
+	raw, err := s.box.Open(enc, id[:])
+	if err != nil {
+		return nil, err
+	}
+	return env, json.Unmarshal(raw, &env)
+}
+
+// ClaimQueuedDeployment atomically moves the oldest queued deployment to building.
+func (s *Store) ClaimQueuedDeployment(ctx context.Context) (Deployment, error) {
+	return scanDeployment(s.db.QueryRow(ctx, `UPDATE deployments SET status='building', status_detail='', build_started_at=now(), updated_at=now()
+		WHERE id = (SELECT id FROM deployments WHERE status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING `+deploymentCols))
+}
+
+// RequeueInterrupted puts builds that were running when the control plane stopped back in the queue.
+func (s *Store) RequeueInterrupted(ctx context.Context) (int64, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE deployments SET status='queued', status_detail='requeued after control plane restart', updated_at=now()
+		WHERE status='building'`)
+	return tag.RowsAffected(), err
+}
+
+// DeploymentsByStatus lists deployments in the given statuses.
+func (s *Store) DeploymentsByStatus(ctx context.Context, statuses ...string) ([]Deployment, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+deploymentCols+` FROM deployments WHERE status = ANY($1)`, statuses)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDeployment(r) })
+}
+
+// ActiveDeployment returns the active (or crashed) deployment of a service instance.
+func (s *Store) ActiveDeployment(ctx context.Context, serviceID, envID uuid.UUID) (Deployment, error) {
+	return scanDeployment(s.db.QueryRow(ctx, `SELECT `+deploymentCols+` FROM deployments WHERE service_id=$1 AND environment_id=$2
+		AND status IN ('active','crashed') ORDER BY created_at DESC LIMIT 1`, serviceID, envID))
+}
+
+// ServiceInstancesWithSchedules returns instances that have a backup or cron schedule.
+func (s *Store) ScheduledInstances(ctx context.Context) ([]ServiceInstance, error) {
+	rows, err := s.db.Query(ctx, `SELECT si.id,si.service_id,si.environment_id,si.config,si.node_id FROM service_instances si
+		JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL
+		JOIN environments e ON e.id=si.environment_id AND e.deleted_at IS NULL
+		WHERE coalesce(si.config->'backup'->>'schedule','') <> '' OR coalesce(si.config->'deploy'->>'cronSchedule','') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ServiceInstance, error) {
+		var si ServiceInstance
+		var raw []byte
+		if err := r.Scan(&si.ID, &si.ServiceID, &si.EnvironmentID, &raw, &si.NodeID); err != nil {
+			return si, err
+		}
+		return si, json.Unmarshal(raw, &si.Config)
+	})
+}
+
+// ExpiredBackups returns successful backups older than their service's retention.
+func (s *Store) ExpiredBackups(ctx context.Context) ([]Backup, error) {
+	rows, err := s.db.Query(ctx, `SELECT b.id,b.service_id,b.environment_id,b.kind,b.trigger,b.status,b.status_detail,b.location,b.size_bytes,b.sha256,b.created_at,b.finished_at
+		FROM backups b JOIN service_instances si ON si.service_id=b.service_id AND si.environment_id=b.environment_id
+		WHERE b.status IN ('succeeded','failed') AND b.trigger='schedule'
+		AND b.created_at < now() - make_interval(days => coalesce((si.config->'backup'->>'retentionDays')::int, 14))`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Backup, error) { return scanBackup(r) })
+}
+
+func (s *Store) DeleteBackupRow(ctx context.Context, id uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM backups WHERE id=$1`, id)
+	return err
+}
+
+func (s *Store) LastBackup(ctx context.Context, serviceID, envID uuid.UUID, trigger string) (*time.Time, error) {
+	var t *time.Time
+	err := s.db.QueryRow(ctx, `SELECT max(created_at) FROM backups WHERE service_id=$1 AND environment_id=$2 AND trigger=$3`, serviceID, envID, trigger).Scan(&t)
+	return t, err
+}
+
+func (s *Store) SetDeploymentNode(ctx context.Context, id, nodeID uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `UPDATE deployments SET node_id=$2 WHERE id=$1`, id, nodeID)
+	return err
+}
+
+// ActivateDeployment marks a deployment active and every other active deployment of the
+// same service instance removed (draining), in one transaction.
+func (s *Store) ActivateDeployment(ctx context.Context, d Deployment) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', status_detail='replaced by a newer deployment',
+			finished_at=now(), updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND status IN ('active','deploying')`,
+			d.ServiceID, d.EnvironmentID, d.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE deployments SET status='active', status_detail='', updated_at=now() WHERE id=$1`, d.ID)
+		return err
+	})
+}
+
+// SupersedeQueued cancels older queued/building deployments of the same service instance.
+func (s *Store) SupersedeQueued(ctx context.Context, d Deployment) ([]uuid.UUID, error) {
+	rows, err := s.db.Query(ctx, `UPDATE deployments SET status='cancelled', status_detail='superseded by a newer deployment',
+		finished_at=now(), updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND created_at < $4
+		AND status IN ('queued','building') RETURNING id`, d.ServiceID, d.EnvironmentID, d.ID, d.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+func (s *Store) AppendLogs(ctx context.Context, deploymentID uuid.UUID, stream string, lines []LogLine) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	var next int64
+	if err := s.db.QueryRow(ctx, `SELECT coalesce(max(seq),0)+1 FROM deployment_logs WHERE deployment_id=$1`, deploymentID).Scan(&next); err != nil {
+		return err
+	}
+	rows := make([][]any, len(lines))
+	for i, l := range lines {
+		rows[i] = []any{deploymentID, next + int64(i), l.TS, stream, l.Line}
+	}
+	_, err := s.db.CopyFrom(ctx, pgx.Identifier{"deployment_logs"}, []string{"deployment_id", "seq", "ts", "stream", "line"}, pgx.CopyFromRows(rows))
+	return err
+}
+
+func (s *Store) DeploymentLogs(ctx context.Context, deploymentID uuid.UUID, after int64, limit int) ([]LogLine, error) {
+	rows, err := s.db.Query(ctx, `SELECT seq,ts,stream,line FROM deployment_logs WHERE deployment_id=$1 AND seq>$2 ORDER BY seq LIMIT $3`,
+		deploymentID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (LogLine, error) {
+		var l LogLine
+		return l, r.Scan(&l.Seq, &l.TS, &l.Stream, &l.Line)
+	})
+}
+
+// ---- nodes ----------------------------------------------------------------------------
+
+const nodeCols = `id,name,status,address,version,capacity,last_seen_at,created_at`
+
+func scanNode(r pgx.Row) (Node, error) {
+	var n Node
+	err := r.Scan(&n.ID, &n.Name, &n.Status, &n.Address, &n.Version, &n.Capacity, &n.LastSeenAt, &n.CreatedAt)
+	return n, mapErr(err)
+}
+
+func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+nodeCols+` FROM nodes ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Node, error) { return scanNode(r) })
+}
+
+func (s *Store) CreateNode(ctx context.Context, name string, tokenHash []byte) (Node, error) {
+	return scanNode(s.db.QueryRow(ctx, `INSERT INTO nodes (id,name,token_hash) VALUES ($1,$2,$3) RETURNING `+nodeCols, ids.New(), name, tokenHash))
+}
+
+func (s *Store) NodeByToken(ctx context.Context, tokenHash []byte) (Node, error) {
+	return scanNode(s.db.QueryRow(ctx, `SELECT `+nodeCols+` FROM nodes WHERE token_hash=$1 AND status<>'disabled'`, tokenHash))
+}
+
+func (s *Store) NodeByName(ctx context.Context, name string) (Node, error) {
+	return scanNode(s.db.QueryRow(ctx, `SELECT `+nodeCols+` FROM nodes WHERE name=$1`, name))
+}
+
+func (s *Store) SetNodeToken(ctx context.Context, id uuid.UUID, tokenHash []byte) error {
+	_, err := s.db.Exec(ctx, `UPDATE nodes SET token_hash=$2, updated_at=now() WHERE id=$1`, id, tokenHash)
+	return err
+}
+
+func (s *Store) NodeSeen(ctx context.Context, id uuid.UUID, status, version, addr string, capacity []byte) error {
+	_, err := s.db.Exec(ctx, `UPDATE nodes SET status=CASE WHEN status IN ('draining','disabled') THEN status ELSE $2 END,
+		version=coalesce(nullif($3,''),version), address=coalesce(nullif($4,''),address),
+		capacity=coalesce($5,capacity), last_seen_at=now(), updated_at=now() WHERE id=$1`, id, status, version, addr, capacity)
+	return err
+}
+
+// ---- backups --------------------------------------------------------------------------
+
+const backupCols = `id,service_id,environment_id,kind,trigger,status,status_detail,location,size_bytes,sha256,created_at,finished_at`
+
+func scanBackup(r pgx.Row) (Backup, error) {
+	var b Backup
+	err := r.Scan(&b.ID, &b.ServiceID, &b.EnvironmentID, &b.Kind, &b.Trigger, &b.Status, &b.StatusDetail, &b.Location, &b.SizeBytes, &b.SHA256, &b.CreatedAt, &b.FinishedAt)
+	return b, mapErr(err)
+}
+
+func (s *Store) CreateBackup(ctx context.Context, serviceID, envID uuid.UUID, trigger string) (Backup, error) {
+	return scanBackup(s.db.QueryRow(ctx, `INSERT INTO backups (id,service_id,environment_id,kind,trigger) VALUES ($1,$2,$3,'logical',$4) RETURNING `+backupCols,
+		ids.New(), serviceID, envID, trigger))
+}
+
+func (s *Store) FinishBackup(ctx context.Context, id uuid.UUID, status, detail, location, sha string, size int64) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET status=$2, status_detail=$3, location=$4, sha256=$5, size_bytes=$6, finished_at=now() WHERE id=$1`,
+		id, status, detail, location, sha, size)
+	return err
+}
+
+func (s *Store) SetBackupRunning(ctx context.Context, id uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET status='running' WHERE id=$1`, id)
+	return err
+}
+
+func (s *Store) GetBackup(ctx context.Context, id uuid.UUID) (Backup, error) {
+	return scanBackup(s.db.QueryRow(ctx, `SELECT `+backupCols+` FROM backups WHERE id=$1`, id))
+}
+
+func (s *Store) ListBackups(ctx context.Context, serviceID, envID uuid.UUID) ([]Backup, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+backupCols+` FROM backups WHERE service_id=$1 AND environment_id=$2 ORDER BY created_at DESC LIMIT 100`, serviceID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Backup, error) { return scanBackup(r) })
+}
+
+// ---- audit ----------------------------------------------------------------------------
+
+func (s *Store) Audit(ctx context.Context, workspaceID *uuid.UUID, actorID *uuid.UUID, actorKind, action, targetKind string, targetID *uuid.UUID, data any) {
+	raw, _ := json.Marshal(data)
+	if raw == nil || string(raw) == "null" {
+		raw = []byte("{}")
+	}
+	_, _ = s.db.Exec(ctx, `INSERT INTO audit_log (id,workspace_id,actor_id,actor_kind,action,target_kind,target_id,data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		ids.New(), workspaceID, actorID, actorKind, action, targetKind, targetID, raw)
+}

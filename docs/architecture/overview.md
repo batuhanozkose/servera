@@ -1,0 +1,140 @@
+# Architecture overview
+
+- **Status:** living document, updated with every architectural change
+- **Last updated:** 2026-12-07
+
+Servera turns one or more Linux servers into a Railway-like platform: push code or pick
+an image, get running services with domains, TLS, private networking, databases, backups
+and logs. It is self-hosted only.
+
+## Components
+
+```
+                    ┌──────────────────────────── control plane ───────────────────────────┐
+  browser / CLI ──▶ │ servera-server (Go)                                                    │
+  / MCP agent       │  • REST API /api/v1 + embedded dashboard (React)                       │
+                    │  • auth (sessions, API tokens), RBAC, audit log                         │
+                    │  • deployer: build → deploy → health → switch traffic                  │
+                    │  • planner: computes each node's desired state                         │
+                    │  • scheduler: cron services, backups, retention; auto-deploy poller    │
+                    │  • hub: one WebSocket per node agent                                    │
+                    │                       │                                                │
+                    │             PostgreSQL (servera-db): the single source of truth        │
+                    └──────────────────────────────────▲─────────────────────────────────────┘
+                                                       │ agent dials out (WebSocket, token auth)
+             ┌──────────────────────── every node ─────┴──────────────────────────────────────┐
+             │ servera-agent (Go)                                                             │
+             │  • converges Docker to the desired state (containers, networks, volumes)      │
+             │  • health checks, crash/OOM detection, CPU/memory stats                       │
+             │  • builds with BuildKit (Railpack or Dockerfile)                               │
+             │  • configures the edge proxy; answers on-demand TLS "ask" locally              │
+             │  • backups/restores (pg_dump, mysqldump, mongodump, RDB), log streaming        │
+             │                                                                                │
+             │ servera-edge (Caddy)  ports 80/443, automatic HTTPS, routes → containers       │
+             │ servera-buildkit      image builds                                             │
+             │ Docker Engine         workloads: srv-<service>-<deployment>-<replica>          │
+             └────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Data model
+
+```
+workspace ─┬─ members (owner/admin/member/viewer)
+           └─ project ─┬─ environment (production, staging, …)
+                       └─ service ── service_instance (per environment: config JSON, node)
+                                       ├─ variables (encrypted; service or shared; ${{Svc.VAR}} references)
+                                       ├─ deployments (frozen config + encrypted resolved env + image)
+                                       ├─ domains (generated or custom, target port)
+                                       ├─ volumes (pinned to a node)
+                                       └─ backups (location, size, sha256)
+```
+
+Every mutating API call is authorized against the workspace role and written to `audit_log`.
+
+## Reconciliation model
+
+The control plane never tells an agent "start container X". It sends the **complete desired
+state** of the node (networks, volumes, workloads with a config hash, routes). The agent
+converges to it: creates missing objects, replaces containers whose hash changed, removes
+managed objects that are no longer desired. It does this on every change and every 30
+seconds, and the control plane re-sends the state every 15 seconds.
+
+Consequences:
+- Lost messages, agent restarts and control-plane restarts are harmless.
+- Workloads keep running and the proxy keeps serving the **last known good routes** while
+  the control plane is unreachable.
+- Manual changes on a host (a deleted container) are repaired automatically.
+- Imperative work (builds, backups, log streams) uses request/response messages with ids.
+
+## Deployment pipeline
+
+```
+queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ active
+   │          │                                   │
+   └──────────┴──────── failed / cancelled ◀──────┘   (the previous deployment keeps serving)
+```
+
+1. **Claim** the oldest queued deployment (`FOR UPDATE SKIP LOCKED`); cancel older queued ones.
+2. **Place** it: a service with a volume stays on the volume's node; otherwise the current node
+   or the least-loaded online node.
+3. **Resolve variables** (shared + service + Servera-provided, references expanded) and freeze
+   them, encrypted, into the deployment. Changing a variable affects the next deploy only.
+4. **Build** on the node: shallow clone of the exact commit, Railpack or Dockerfile via BuildKit,
+   image loaded into the node's Docker. Prebuilt images are pulled instead.
+5. **Pre-deploy command** (migrations) in a one-off container on the environment network.
+6. **Deploy**: new containers start next to the old ones (zero downtime). Services with a
+   volume stop the old container first, so two database processes never share a data directory.
+7. **Health**: HTTP health path → 2xx, else TCP port open, else running for 3 s.
+8. **Switch**: the deployment becomes active, routes move to it, the previous one drains for
+   `drainSeconds` and is removed.
+
+## Networking
+
+- One Docker bridge network per environment per node: `servera-env-<environment id>`.
+  Services of different projects/environments cannot reach each other.
+- Private DNS names on that network: `<service>`, `<service>.servera.internal` and
+  `<service>.railway.internal` (so apps imported from Railway keep working).
+- The edge proxy and the agent join every environment network on their node to route and
+  health-check. The proxy's admin API listens on a **unix socket**, never on a network, so
+  workloads cannot reconfigure it.
+- Multi-node (planned): a WireGuard mesh between nodes with routed per-node subnets; see
+  [ADR 0009](../adr/0009-networking.md).
+
+## Durability
+
+See [ADR 0007](../adr/0007-data-durability.md). Today:
+- Database templates enable **daily logical backups** by default (14-day retention).
+- Manual backups, one-click restore with a **checksum check** and an automatic **safety backup**
+  taken before every restore.
+- Deleting a database service or a project takes a **final backup first**; if it fails, nothing
+  is deleted. Services and volumes are soft-deleted.
+- Backups are written to a temporary file, fsynced and linked into place; an existing backup
+  is never overwritten.
+Next: continuous WAL archiving + point-in-time recovery, off-site copies (S3/SFTP), replicas
+with failover, automated restore drills.
+
+## Security
+
+- Passwords: argon2id. Sessions and API tokens: random 256-bit, stored as SHA-256 hashes.
+- Cookie sessions are `HttpOnly`, `SameSite=Lax`; state-changing requests also require a
+  same-origin `Origin` header (CSRF defense in depth). Login is rate-limited.
+- Variables and frozen deployment environments are encrypted with AES-256-GCM, bound to their
+  row id (a ciphertext cannot be moved to another row).
+- Containers run with `no-new-privileges` and an init process; Servera only touches Docker
+  objects labelled `dev.servera.managed=true`.
+- Agents authenticate with per-node tokens; the agent is the only component with access to
+  the Docker socket.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `cmd/servera-server`, `cmd/servera-agent` | binaries |
+| `internal/server` | API, store (all SQL), hub, planner, deployer, scheduler, auto-deploy |
+| `internal/agent` | runtime (Docker), builder (BuildKit/Railpack), edge (Caddy), ops (logs, backups) |
+| `internal/protocol`, `internal/wire` | agent ↔ control plane messages and transport |
+| `internal/model` | service configuration types and validation |
+| `internal/db/migrations` | SQL migrations (embedded) |
+| `web/` | dashboard (React, embedded into the server binary) |
+| `deploy/` | Dockerfile, local development stack |
+| `scripts/` | dev helpers, end-to-end smoke test |

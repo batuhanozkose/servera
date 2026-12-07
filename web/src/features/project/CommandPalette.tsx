@@ -1,0 +1,325 @@
+import * as RD from '@radix-ui/react-dialog'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Command } from 'cmdk'
+import { ArrowLeft, Container, CornerDownLeft, Rocket, Search } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
+import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { ErrorState } from '@/components/ui/EmptyState'
+import { Field, Input } from '@/components/ui/Input'
+import { Kbd } from '@/components/ui/Kbd'
+import { api, errorMessage } from '@/lib/api'
+import { keys, useTemplates } from '@/lib/queries'
+import type { CanvasService, CreateServiceInput, Service, Template } from '@/lib/types'
+import { nextFreePosition } from './canvasLayout'
+
+type Mode = 'root' | 'repo' | 'image'
+
+const COPYLEFT_OR_SOURCE_AVAILABLE = /^(GPL|AGPL|SSPL|BSL|BUSL)/i
+
+export function CommandPalette({
+  open,
+  onOpenChange,
+  projectId,
+  environmentId,
+  services,
+  onCreated,
+  onSelectService,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  projectId: string
+  environmentId: string
+  services: CanvasService[]
+  onCreated: (serviceId: string) => void
+  onSelectService: (serviceId: string) => void
+}) {
+  const [mode, setMode] = useState<Mode>('root')
+  const [search, setSearch] = useState('')
+  const templates = useTemplates()
+  const qc = useQueryClient()
+
+  const close = () => {
+    onOpenChange(false)
+    setMode('root')
+    setSearch('')
+  }
+
+  const create = useMutation({
+    meta: { silent: true },
+    mutationFn: async ({ input, deploy }: { input: CreateServiceInput; deploy: boolean }): Promise<Service> => {
+      const pos = nextFreePosition(services)
+      const svc = await api.createService(projectId, { ...input, canvasX: pos.x, canvasY: pos.y })
+      if (deploy) {
+        try {
+          await api.deploy(svc.id, environmentId)
+        } catch (err) {
+          toast.error(`Service created, but the first deploy failed: ${errorMessage(err)}`)
+        }
+      }
+      return svc
+    },
+    onSuccess: (svc) => {
+      void qc.invalidateQueries({ queryKey: ['canvas', projectId] })
+      void qc.invalidateQueries({ queryKey: keys.projects })
+      toast.success(`${svc.name} created`)
+      close()
+      onCreated(svc.id)
+    },
+    onError: (err) => {
+      // Template creations have no form to show the error in.
+      if (mode === 'root') toast.error(errorMessage(err))
+    },
+  })
+
+  const createTemplate = (t: Template) => {
+    if (create.isPending) return
+    create.mutate({ input: { template: t.key }, deploy: false }) // the server deploys templates itself
+  }
+
+  return (
+    <RD.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
+      <RD.Portal>
+        <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
+        <RD.Content
+          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-pop animate-fade-in focus:outline-none"
+          aria-describedby={undefined}
+        >
+          <RD.Title className="sr-only">Create a service</RD.Title>
+          {mode === 'root' ? (
+            <Command label="Command palette" loop className="flex flex-col">
+              <div className="flex items-center gap-2 border-b border-border px-3.5">
+                <Search className="size-4 text-fg-subtle" aria-hidden />
+                <Command.Input
+                  autoFocus
+                  value={search}
+                  onValueChange={setSearch}
+                  placeholder="What do you want to create?"
+                  className="h-12 flex-1 bg-transparent text-[14px] text-fg placeholder:text-fg-subtle focus:outline-none"
+                />
+                <Kbd>Esc</Kbd>
+              </div>
+              <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto p-1.5">
+                <Command.Empty className="px-3 py-8 text-center text-[13px] text-fg-muted">No results.</Command.Empty>
+                <Group heading="Deploy">
+                  <Item value="github repository repo git" onSelect={() => setMode('repo')}>
+                    <Tile>
+                      <GitHubMark className="size-4" />
+                    </Tile>
+                    <span className="flex-1">GitHub repository</span>
+                    <span className="text-xs text-fg-subtle">owner/name or https URL</span>
+                  </Item>
+                  <Item value="docker image container" onSelect={() => setMode('image')}>
+                    <Tile>
+                      <Container className="size-4 text-[#1d91e6]" />
+                    </Tile>
+                    <span className="flex-1">Docker image</span>
+                    <span className="text-xs text-fg-subtle">from any registry</span>
+                  </Item>
+                </Group>
+                <Group heading="Databases">
+                  {templates.isPending && <p className="px-3 py-2 text-[13px] text-fg-muted">Loading templates…</p>}
+                  {templates.data?.map((t) => (
+                    <Item key={t.key} value={`database ${t.name} ${t.key}`} onSelect={() => createTemplate(t)}>
+                      <ServiceIcon service={{ template: t.key, icon: t.icon, kind: 'database' }} size="sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{t.name}</span>
+                        <span className="block truncate text-xs text-fg-subtle">{t.description}</span>
+                      </span>
+                      <Badge tone={COPYLEFT_OR_SOURCE_AVAILABLE.test(t.license) ? 'warning' : 'neutral'}>{t.license}</Badge>
+                      {create.isPending && create.variables?.input.template === t.key && (
+                        <span className="text-xs text-fg-muted">Creating…</span>
+                      )}
+                    </Item>
+                  ))}
+                </Group>
+                {services.length > 0 && (
+                  <Group heading="Go to service">
+                    {services.map(({ service, config }) => (
+                      <Item
+                        key={service.id}
+                        value={`go to ${service.name} ${service.id}`}
+                        onSelect={() => {
+                          close()
+                          onSelectService(service.id)
+                        }}
+                      >
+                        <ServiceIcon service={service} source={config.source} size="sm" />
+                        <span className="flex-1">{service.name}</span>
+                      </Item>
+                    ))}
+                  </Group>
+                )}
+              </Command.List>
+              <div className="flex items-center gap-3 border-t border-border px-3.5 py-2 text-[11px] text-fg-subtle">
+                <span className="flex items-center gap-1">
+                  <Kbd>↑</Kbd>
+                  <Kbd>↓</Kbd> navigate
+                </span>
+                <span className="flex items-center gap-1">
+                  <Kbd>
+                    <CornerDownLeft className="size-3" />
+                  </Kbd>{' '}
+                  select
+                </span>
+              </div>
+            </Command>
+          ) : (
+            <SourceForm
+              mode={mode}
+              pending={create.isPending}
+              error={create.error ? errorMessage(create.error) : null}
+              onBack={() => {
+                create.reset()
+                setMode('root')
+              }}
+              onSubmit={(input) => create.mutate({ input, deploy: true })}
+            />
+          )}
+        </RD.Content>
+      </RD.Portal>
+    </RD.Root>
+  )
+}
+
+function Group({ heading, children }: { heading: string; children: React.ReactNode }) {
+  return (
+    <Command.Group
+      heading={heading}
+      className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-fg-subtle [&_[cmdk-group-heading]]:uppercase"
+    >
+      {children}
+    </Command.Group>
+  )
+}
+
+function Item({ value, onSelect, children }: { value: string; onSelect: () => void; children: React.ReactNode }) {
+  return (
+    <Command.Item
+      value={value}
+      onSelect={onSelect}
+      className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-[13px] text-fg data-[selected=true]:bg-surface-2"
+    >
+      {children}
+    </Command.Item>
+  )
+}
+
+function Tile({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-surface-2">{children}</span>
+  )
+}
+
+function SourceForm({
+  mode,
+  pending,
+  error,
+  onBack,
+  onSubmit,
+}: {
+  mode: 'repo' | 'image'
+  pending: boolean
+  error: string | null
+  onBack: () => void
+  onSubmit: (input: CreateServiceInput) => void
+}) {
+  const [name, setName] = useState('')
+  const [repo, setRepo] = useState('')
+  const [branch, setBranch] = useState('')
+  const [rootDir, setRootDir] = useState('')
+  const [image, setImage] = useState('')
+  const isRepo = mode === 'repo'
+  const valid = isRepo ? repo.trim().length > 0 : image.trim().length > 0
+
+  return (
+    <form
+      className="flex flex-col"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!valid) return
+        onSubmit({
+          name: name.trim() || undefined,
+          source: isRepo
+            ? {
+                type: 'repo',
+                repo: repo.trim(),
+                branch: branch.trim() || undefined,
+                rootDir: rootDir.trim() || undefined,
+                autoDeploy: true,
+              }
+            : { type: 'image', image: image.trim(), autoDeploy: false },
+        })
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Backspace' && (e.target as HTMLInputElement).value === '' && !pending) onBack()
+      }}
+    >
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back"
+          className="inline-flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg"
+        >
+          <ArrowLeft className="size-4" />
+        </button>
+        <span className="flex items-center gap-2 text-[14px] font-medium">
+          {isRepo ? <GitHubMark className="size-4" /> : <Container className="size-4 text-[#1d91e6]" />}
+          {isRepo ? 'Deploy a GitHub repository' : 'Deploy a Docker image'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-4 p-4">
+        {isRepo ? (
+          <>
+            <Field label="Repository" htmlFor="cp-repo" hint="owner/name for public GitHub repositories, or any https Git URL.">
+              <Input
+                id="cp-repo"
+                autoFocus
+                required
+                spellCheck={false}
+                placeholder="vercel/next.js or https://github.com/owner/name"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Branch" htmlFor="cp-branch" hint="Default branch if empty.">
+                <Input id="cp-branch" spellCheck={false} placeholder="main" value={branch} onChange={(e) => setBranch(e.target.value)} />
+              </Field>
+              <Field label="Root directory" htmlFor="cp-root" hint="For monorepos.">
+                <Input id="cp-root" spellCheck={false} placeholder="/" value={rootDir} onChange={(e) => setRootDir(e.target.value)} />
+              </Field>
+            </div>
+          </>
+        ) : (
+          <Field label="Image" htmlFor="cp-image" hint="Any public image reference, e.g. nginx:1.27 or ghcr.io/owner/app:latest.">
+            <Input
+              id="cp-image"
+              autoFocus
+              required
+              spellCheck={false}
+              placeholder="traefik/whoami:latest"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+            />
+          </Field>
+        )}
+        <Field label="Service name" htmlFor="cp-name" hint="Optional. Derived from the repository or image if empty.">
+          <Input id="cp-name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {error && <ErrorState message={error} />}
+      </div>
+      <div className="flex items-center justify-between border-t border-border px-4 py-3">
+        <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
+          <Rocket className="size-3.5" aria-hidden /> Deploys to the current environment right away.
+        </span>
+        <Button type="submit" variant="primary" loading={pending} disabled={!valid}>
+          Create and deploy
+        </Button>
+      </div>
+    </form>
+  )
+}

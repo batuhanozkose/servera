@@ -1,0 +1,48 @@
+// Command servera-agent runs on every node and executes the control plane's desired state.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/tayfunerbilen/servera/internal/agent"
+	"github.com/tayfunerbilen/servera/internal/env"
+)
+
+var version = "dev"
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	token, err := env.Required("SERVERA_NODE_TOKEN")
+	if err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+	cfg := agent.Config{
+		ServerURL:        env.String("SERVERA_SERVER_URL", "ws://servera-server:8080/api/agent/connect"),
+		Token:            token,
+		Version:          version,
+		BuildKitAddr:     env.String("SERVERA_BUILDKIT_ADDR", "tcp://servera-buildkit:1234"),
+		EdgeAdmin:        env.String("SERVERA_EDGE_ADMIN", "http://servera-edge:2019"),
+		ACMEEmail:        env.String("SERVERA_ACME_EMAIL", ""),
+		AskListen:        env.String("SERVERA_ASK_LISTEN", ":9090"),
+		AskURL:           env.String("SERVERA_ASK_URL", "http://servera-agent:9090/ask"),
+		DataDir:          env.String("SERVERA_DATA_DIR", "/var/lib/servera"),
+		SystemContainers: env.List("SERVERA_SYSTEM_CONTAINERS", []string{"servera-edge", "servera-agent"}),
+	}
+	a, err := agent.New(cfg, log)
+	if err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+	if err := a.Run(ctx); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}

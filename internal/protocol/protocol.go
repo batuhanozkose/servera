@@ -1,0 +1,287 @@
+// Package protocol defines the messages exchanged between the control plane and node agents.
+//
+// Transport: the agent dials the control plane and holds one WebSocket connection,
+// authenticated with its node token. Every frame is one JSON Envelope.
+//
+// Model:
+//   - The control plane is the source of truth. It sends the full DesiredState for the node
+//     whenever it changes (and periodically). The agent converges its containers to it, so a
+//     lost message or an agent restart can never leave the node in an unknown state.
+//   - Imperative work (builds, backups, restores, log streams) is sent as a Request with an id.
+//     The agent answers with Progress frames (e.g. log lines) and exactly one Result.
+//   - The agent reports observed state (NodeStatus) and events (container exits, OOM kills).
+package protocol
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Version is bumped on incompatible changes. The control plane accepts agents
+// with the same major version.
+const Version = "1"
+
+// Message types.
+const (
+	TypeHello        = "hello"         // agent → server, first frame
+	TypeWelcome      = "welcome"       // server → agent
+	TypeDesiredState = "desired_state" // server → agent
+	TypeNodeStatus   = "node_status"   // agent → server
+	TypeEvent        = "event"         // agent → server
+	TypeRequest      = "request"       // server → agent
+	TypeProgress     = "progress"      // agent → server
+	TypeResult       = "result"        // agent → server
+	TypeCancel       = "cancel"        // server → agent
+	TypePing         = "ping"
+)
+
+// Envelope wraps every frame.
+type Envelope struct {
+	Type string          `json:"type"`
+	ID   string          `json:"id,omitempty"` // request id for request/progress/result/cancel
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// Hello is the agent's first frame.
+type Hello struct {
+	ProtocolVersion string   `json:"protocolVersion"`
+	AgentVersion    string   `json:"agentVersion"`
+	Hostname        string   `json:"hostname"`
+	Capacity        Capacity `json:"capacity"`
+}
+
+type Capacity struct {
+	CPUs        int    `json:"cpus"`
+	MemoryBytes uint64 `json:"memoryBytes"`
+	DiskBytes   uint64 `json:"diskBytes"`
+	DiskFree    uint64 `json:"diskFree"`
+	Arch        string `json:"arch"`
+	OS          string `json:"os"`
+	Docker      string `json:"docker"`
+}
+
+type Welcome struct {
+	NodeID string `json:"nodeId"`
+	// EdgeBaseDomain is the suffix for generated domains, e.g. "servera.localhost".
+	EdgeBaseDomain string `json:"edgeBaseDomain"`
+}
+
+// DesiredState is the complete set of workloads that must run on the node.
+type DesiredState struct {
+	Revision  int64      `json:"revision"`
+	Networks  []Network  `json:"networks"`
+	Volumes   []Volume   `json:"volumes"`
+	Workloads []Workload `json:"workloads"`
+	Routes    []Route    `json:"routes"`
+}
+
+// Network is one private network per project environment.
+type Network struct {
+	Name string `json:"name"` // e.g. servera-env-<environment id>
+}
+
+type Volume struct {
+	Name string `json:"name"` // docker volume name, e.g. servera-vol-<volume id>
+}
+
+// Workload is one container of a deployment.
+type Workload struct {
+	Name          string            `json:"name"` // container name, unique per node
+	DeploymentID  string            `json:"deploymentId"`
+	ServiceID     string            `json:"serviceId"`
+	EnvironmentID string            `json:"environmentId"`
+	Replica       int               `json:"replica"`
+	Image         string            `json:"image"`
+	Command       []string          `json:"command,omitempty"` // shell form start command, run with sh -c
+	Env           map[string]string `json:"env"`
+	Network       string            `json:"network"`
+	Aliases       []string          `json:"aliases"` // private DNS names
+	Edge          bool              `json:"edge"`    // attach to the edge network (has public routes)
+	Mounts        []Mount           `json:"mounts,omitempty"`
+	Port          int               `json:"port,omitempty"`
+	Healthcheck   *Healthcheck      `json:"healthcheck,omitempty"`
+	Restart       string            `json:"restart"`
+	MaxRestarts   int               `json:"maxRestarts,omitempty"`
+	CPUs          float64           `json:"cpus,omitempty"`
+	MemoryMB      int               `json:"memoryMB,omitempty"`
+	StopTimeout   int               `json:"stopTimeout,omitempty"`
+	// ConfigHash changes whenever anything above changes; the agent recreates the
+	// container when the hash differs from the running container's label.
+	ConfigHash string `json:"configHash"`
+}
+
+type Mount struct {
+	Volume string `json:"volume"`
+	Path   string `json:"path"`
+}
+
+type Healthcheck struct {
+	Path    string `json:"path"`
+	Timeout int    `json:"timeout"` // seconds until the deployment is considered failed
+}
+
+// Route sends traffic for Host to the workloads of a deployment.
+type Route struct {
+	Host      string   `json:"host"`
+	Upstreams []string `json:"upstreams"` // container-name:port on the edge network
+	TLS       string   `json:"tls"`       // "acme", "internal" or "none"
+}
+
+// NodeStatus reports what is actually running.
+type NodeStatus struct {
+	Revision   int64            `json:"revision"` // last DesiredState revision applied
+	Capacity   Capacity         `json:"capacity"`
+	Workloads  []WorkloadStatus `json:"workloads"`
+	VolumeSize map[string]int64 `json:"volumeSize,omitempty"`
+	Error      string           `json:"error,omitempty"`
+}
+
+// Workload states.
+const (
+	StateStarting = "starting" // created, health check pending
+	StateHealthy  = "healthy"  // running and (if configured) passing its health check
+	StateExited   = "exited"   // stopped; see ExitCode
+	StateFailed   = "failed"   // could not be created/started, or health check timed out
+)
+
+type WorkloadStatus struct {
+	Name         string    `json:"name"`
+	DeploymentID string    `json:"deploymentId"`
+	State        string    `json:"state"`
+	Detail       string    `json:"detail,omitempty"`
+	ExitCode     int       `json:"exitCode,omitempty"`
+	Restarts     int       `json:"restarts"`
+	OOMKilled    bool      `json:"oomKilled,omitempty"`
+	StartedAt    time.Time `json:"startedAt"`
+	CPUPercent   float64   `json:"cpuPercent"`
+	MemoryBytes  uint64    `json:"memoryBytes"`
+}
+
+// Event is a notable change observed by the agent.
+type Event struct {
+	Kind         string    `json:"kind"` // die, oom, health_failed, restart
+	Name         string    `json:"name"`
+	DeploymentID string    `json:"deploymentId"`
+	Detail       string    `json:"detail,omitempty"`
+	At           time.Time `json:"at"`
+}
+
+// Request kinds.
+const (
+	RequestBuild    = "build"
+	RequestLogs     = "logs"
+	RequestBackup   = "backup"
+	RequestRestore  = "restore"
+	RequestExec     = "exec" // one-off command in a new container (pre-deploy, cron)
+	RequestImportDB = "import_db"
+	// RequestInspectImage pulls an image if needed and reports its exposed ports.
+	RequestInspectImage = "inspect_image"
+)
+
+// ImportDBRequest copies a whole database from a source URL (e.g. a Railway public
+// database URL) into a running database container, streaming dump → restore.
+type ImportDBRequest struct {
+	Engine    string            `json:"engine"`
+	Container string            `json:"container"`
+	Env       map[string]string `json:"env"`
+	SourceURL string            `json:"sourceUrl"`
+}
+
+type Request struct {
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+// BuildRequest builds an image from a Git repository.
+type BuildRequest struct {
+	DeploymentID   string            `json:"deploymentId"`
+	RepoURL        string            `json:"repoUrl"`
+	Branch         string            `json:"branch"`
+	Commit         string            `json:"commit,omitempty"` // exact commit; empty = branch head
+	RootDir        string            `json:"rootDir,omitempty"`
+	Builder        string            `json:"builder"`
+	DockerfilePath string            `json:"dockerfilePath,omitempty"`
+	BuildCommand   string            `json:"buildCommand,omitempty"`
+	StartCommand   string            `json:"startCommand,omitempty"`
+	Env            map[string]string `json:"env"` // available to the build as variables/secrets
+	Image          string            `json:"image"`
+	GitToken       string            `json:"gitToken,omitempty"`
+}
+
+type BuildResult struct {
+	Image  string `json:"image"`
+	Commit string `json:"commit"`
+	// Message is the commit subject, shown in the deployment list.
+	Message string `json:"message"`
+}
+
+// LogsRequest streams runtime logs of a deployment's containers.
+type LogsRequest struct {
+	DeploymentID string `json:"deploymentId"`
+	Tail         int    `json:"tail"`
+	Follow       bool   `json:"follow"`
+	Since        string `json:"since,omitempty"`
+}
+
+// LogLine is sent as Progress data for builds and log streams.
+type LogLine struct {
+	TS     time.Time `json:"ts"`
+	Stream string    `json:"stream"` // build, stdout, stderr, system
+	Line   string    `json:"line"`
+	Source string    `json:"source,omitempty"` // container name
+}
+
+// ExecRequest runs a one-off container (pre-deploy command, cron run).
+type ExecRequest struct {
+	Name     string            `json:"name"`
+	Image    string            `json:"image"`
+	Command  []string          `json:"command"`
+	Env      map[string]string `json:"env"`
+	Network  string            `json:"network"`
+	Mounts   []Mount           `json:"mounts,omitempty"`
+	Timeout  int               `json:"timeout"`
+	MemoryMB int               `json:"memoryMB,omitempty"`
+}
+
+type ExecResult struct {
+	ExitCode int `json:"exitCode"`
+}
+
+// BackupRequest takes a logical backup of a database service.
+type BackupRequest struct {
+	BackupID  string            `json:"backupId"`
+	Engine    string            `json:"engine"`    // postgres, mysql, redis, mongo
+	Container string            `json:"container"` // running database container
+	Env       map[string]string `json:"env"`
+	Target    string            `json:"target"` // path under the node's backup directory
+}
+
+type BackupResult struct {
+	Location  string `json:"location"`
+	SizeBytes int64  `json:"sizeBytes"`
+	SHA256    string `json:"sha256"`
+}
+
+type RestoreRequest struct {
+	BackupID  string            `json:"backupId"`
+	Engine    string            `json:"engine"`
+	Container string            `json:"container"`
+	Env       map[string]string `json:"env"`
+	Location  string            `json:"location"`
+	SHA256    string            `json:"sha256"`
+}
+
+// Result ends a request.
+type Result struct {
+	OK    bool            `json:"ok"`
+	Error string          `json:"error,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+}
+
+type InspectImageRequest struct {
+	Image string `json:"image"`
+}
+
+type InspectImageResult struct {
+	ExposedPorts []int `json:"exposedPorts"`
+}

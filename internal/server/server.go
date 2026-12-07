@@ -1,0 +1,154 @@
+// Package server implements the Servera control plane: API, agent hub, deployer and scheduler.
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tayfunerbilen/servera/internal/secretbox"
+)
+
+// Config configures the control plane.
+type Config struct {
+	Version string
+	Listen  string // e.g. :8080
+	// BaseDomain is the suffix for generated service domains (e.g. servera.localhost or apps.example.com).
+	BaseDomain string
+	// PanelDomain serves the dashboard through the edge proxy (e.g. servera.localhost).
+	PanelDomain   string
+	PanelUpstream string // how the edge reaches the server, e.g. servera-server:8080
+	DisableTLS    bool
+	// DevOrigin allows the Vite dev server origin for cookie-authenticated requests.
+	DevOrigin string
+	// GitHubToken is used to clone private repositories (until the GitHub App lands).
+	GitHubToken string
+	// BootstrapNode registers a node with this name and token at startup (single-node installs).
+	BootstrapNodeName  string
+	BootstrapNodeToken string
+}
+
+type Server struct {
+	cfg          Config
+	log          *slog.Logger
+	store        *Store
+	hub          *Hub
+	deployer     *deployer
+	web          http.Handler
+	loginLimiter *limiter
+}
+
+func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
+	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute)}
+	s.hub = newHub(s)
+	s.deployer = newDeployer(s)
+	return s
+}
+
+// Run serves the API and runs background loops until ctx is cancelled.
+func (s *Server) Run(ctx context.Context) error {
+	if err := s.bootstrapNode(ctx); err != nil {
+		return err
+	}
+	go s.deployer.run(ctx)
+	go s.runScheduler(ctx)
+	go s.runAutoDeploy(ctx)
+	go func() {
+		// Periodic full push: repairs drift and expires drain windows.
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.hub.PushAll(ctx)
+			}
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:              s.cfg.Listen,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+	s.log.Info("control plane listening", "addr", s.cfg.Listen, "base_domain", s.cfg.BaseDomain)
+	select {
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdown)
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// bootstrapNode makes sure the configured local node exists with the configured token.
+func (s *Server) bootstrapNode(ctx context.Context) error {
+	if s.cfg.BootstrapNodeName == "" || s.cfg.BootstrapNodeToken == "" {
+		return nil
+	}
+	hash := hashToken(s.cfg.BootstrapNodeToken)
+	n, err := s.store.NodeByName(ctx, s.cfg.BootstrapNodeName)
+	if errors.Is(err, ErrNotFound) {
+		_, err = s.store.CreateNode(ctx, s.cfg.BootstrapNodeName, hash)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	return s.store.SetNodeToken(ctx, n.ID, hash)
+}
+
+// limiter is a small fixed-window rate limiter keyed by client address.
+type limiter struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	hits   map[string][]time.Time
+}
+
+func newLimiter(max int, window time.Duration) *limiter {
+	return &limiter{max: max, window: window, hits: map[string][]time.Time{}}
+}
+
+func (l *limiter) allow(key string) bool {
+	if i := lastColon(key); i > 0 {
+		key = key[:i]
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	recent := l.hits[key][:0]
+	for _, t := range l.hits[key] {
+		if now.Sub(t) < l.window {
+			recent = append(recent, t)
+		}
+	}
+	if len(recent) >= l.max {
+		l.hits[key] = recent
+		return false
+	}
+	l.hits[key] = append(recent, now)
+	return true
+}
+
+func lastColon(s string) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == ':' {
+			return i
+		}
+	}
+	return -1
+}

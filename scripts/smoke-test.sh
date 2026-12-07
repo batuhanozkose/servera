@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# End-to-end smoke test against a running Servera (default: the local dev stack).
+#
+# It signs in (or completes first-run setup), creates a project and then:
+#   1. deploys a Docker image with a generated domain and checks it answers over HTTP
+#   2. creates a PostgreSQL database, writes a row, takes a backup, deletes the row,
+#      restores the backup and checks the row is back
+#   3. builds an app from a Git repository with Railpack, wires DATABASE_URL by reference
+#      and checks it answers over HTTP
+#
+# Usage: SERVERA_URL=http://servera.localhost SERVERA_EMAIL=... SERVERA_PASSWORD=... scripts/smoke-test.sh
+set -euo pipefail
+
+URL=${SERVERA_URL:-http://servera.localhost}
+EMAIL=${SERVERA_EMAIL:-admin@example.com}
+PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
+REPO=${SMOKE_REPO:-railwayapp/railpack}
+ROOT_DIR=${SMOKE_ROOT_DIR:-examples/python-flask}
+# Pin the example to the Railpack release Servera embeds, so builder and example agree.
+BRANCH=${SMOKE_BRANCH:-v0.45.0}
+JAR=$(mktemp)
+trap 'rm -f "$JAR"' EXIT
+
+api() { # method path [json]
+  local method=$1 path=$2 body=${3:-}
+  curl -sS --fail-with-body -b "$JAR" -c "$JAR" -X "$method" "$URL/api/v1$path" \
+    -H "Content-Type: application/json" -H "Origin: $URL" ${body:+-d "$body"}
+}
+json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
+ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
+
+wait_deploy() { # service env → waits until the newest deployment is final
+  local sid=$1 env=$2 status
+  for _ in $(seq 1 180); do
+    status=$(api GET "/services/$sid/deployments?environment=$env&limit=1" | json 'd[0]["status"]+"|"+d[0]["statusDetail"]')
+    case ${status%%|*} in
+      active) ok "deployment active"; return 0 ;;
+      failed|crashed|cancelled) echo "deployment ${status}"; return 1 ;;
+    esac
+    sleep 2
+  done
+  echo "timed out waiting for deployment ($status)"; return 1
+}
+
+step "Sign in"
+if [ "$(api GET /setup | json 'd["needsSetup"]')" = "True" ]; then
+  api POST /setup "{\"email\":\"$EMAIL\",\"name\":\"Admin\",\"password\":\"$PASSWORD\"}" >/dev/null
+else
+  api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
+fi
+ok "signed in as $EMAIL"
+
+step "Create project"
+P=$(api POST /projects "{\"name\":\"smoke $(date +%H%M%S)\"}")
+PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environment"]["id"]')
+ok "project $PID"
+
+step "1. Deploy a Docker image with a generated domain"
+SID=$(api POST "/projects/$PID/services" '{"name":"whoami","source":{"type":"image","image":"traefik/whoami:latest"}}' | json 'd["id"]')
+api PUT "/services/$SID/config?environment=$ENV" '{"source":{"type":"image","image":"traefik/whoami:latest"},"build":{},"deploy":{},"networking":{"port":80},"backup":{}}' >/dev/null
+HOST=$(api POST "/services/$SID/domains?environment=$ENV" '{}' | json 'd["hostname"]')
+api POST "/services/$SID/deployments?environment=$ENV" >/dev/null
+wait_deploy "$SID" "$ENV"
+for _ in $(seq 1 15); do curl -sf "http://$HOST/" | grep -q "Hostname" && break; sleep 1; done
+curl -sf "http://$HOST/" | grep -q "Hostname" || { echo "image service did not answer"; exit 1; }
+ok "http://$HOST answers"
+
+step "2. PostgreSQL with backup and restore"
+DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
+wait_deploy "$DB" "$ENV"
+CT=$(docker ps --filter "label=dev.servera.service=$DB" --format '{{.Names}}' | head -1)
+psql() { docker exec "$CT" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$1\""; }
+for _ in $(seq 1 30); do psql "select 1" >/dev/null 2>&1 && break; sleep 1; done
+psql "create table smoke(v text); insert into smoke values ('kept')" >/dev/null
+B=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
+[ "$(echo "$B" | json 'd["status"]')" = "succeeded" ] && ok "backup $(echo "$B" | json 'd["location"]') ($(echo "$B" | json 'd["sizeBytes"]') bytes)"
+psql "delete from smoke" >/dev/null
+[ "$(psql 'select count(*) from smoke')" = "0" ] && ok "row deleted"
+api POST "/backups/$(echo "$B" | json 'd["id"]')/restore" >/dev/null
+[ "$(psql 'select v from smoke')" = "kept" ] && ok "row restored from backup"
+
+step "3. Build $REPO/$ROOT_DIR with Railpack"
+APP=$(api POST "/projects/$PID/services" "{\"name\":\"web\",\"source\":{\"type\":\"repo\",\"repo\":\"$REPO\",\"branch\":\"$BRANCH\",\"rootDir\":\"$ROOT_DIR\"}}" | json 'd["id"]')
+api PATCH "/services/$APP/variables?environment=$ENV" '{"set":{"DATABASE_URL":"${{Postgres.DATABASE_URL}}"}}' >/dev/null
+RESOLVED=$(api GET "/services/$APP/variables?environment=$ENV" | json 'd["resolved"]["DATABASE_URL"]')
+[[ "$RESOLVED" == postgresql://postgres:*@postgres.servera.internal:5432/app ]] && ok "DATABASE_URL reference resolves"
+AHOST=$(api POST "/services/$APP/domains?environment=$ENV" '{}' | json 'd["hostname"]')
+api POST "/services/$APP/deployments?environment=$ENV" >/dev/null
+wait_deploy "$APP" "$ENV"
+for _ in $(seq 1 15); do curl -sf "http://$AHOST/" >/dev/null && break; sleep 1; done
+curl -sf "http://$AHOST/" >/dev/null || { echo "app did not answer"; exit 1; }
+ok "http://$AHOST answers: $(curl -s "http://$AHOST/" | head -c 60)"
+
+printf '\n\033[1;32mSmoke test passed.\033[0m Project %s was left running for inspection.\n' "$PID"

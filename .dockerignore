@@ -1,0 +1,5 @@
+.git
+bin
+web/node_modules
+deploy/dev/.env
+**/.DS_Store
