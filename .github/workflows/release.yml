@@ -47,10 +47,14 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/servera-${{ matrix.target }}
+          # The tag exactly as pushed (v1.2.3): the semver type would drop the "v", and the
+          # version label must match what the binaries report (upgrade.sh compares them).
           tags: |
-            type=semver,pattern=v{{version}}
-            type=semver,pattern=v{{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=${{ github.ref_name }}
+            type=match,pattern=^(v\d+\.\d+)\.\d+$,group=1
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+          labels: |
+            org.opencontainers.image.version=${{ github.ref_name }}
       - id: build
         uses: docker/build-push-action@v6
         with:

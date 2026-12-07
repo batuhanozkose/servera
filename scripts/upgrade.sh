@@ -121,7 +121,8 @@ wait_healthy() { # expected-version-or-empty since
   while [ $SECONDS -lt $deadline ]; do
     if [ "$AGENT_ONLY" -eq 0 ]; then
       body=$(curl -fsS "$HEALTH_URL" 2>/dev/null || true)
-      if [ -n "$body" ] && { [ -z "$1" ] || grep -q "\"version\":\"$1\"" <<<"$body"; } && agent_connected_since "$2"; then
+      # Compare versions without a leading "v" (v1.2.3 and 1.2.3 are the same release).
+      if [ -n "$body" ] && { [ -z "$1" ] || grep -qE "\"version\":\"v?$(sed 's/[.]/\\./g' <<<"${1#v}")\"" <<<"$body"; } && agent_connected_since "$2"; then
         return 0
       fi
     elif agent_connected_since "$2"; then
