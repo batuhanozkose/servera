@@ -27,7 +27,7 @@ services:
 
   servera-server:
     build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: server }
-    image: servera/server:dev
+    image: ${SERVERA_SERVER_IMAGE:-servera/server:dev}
     container_name: servera-server
     restart: unless-stopped
     depends_on:
@@ -53,7 +53,7 @@ services:
 
   servera-agent:
     build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: agent }
-    image: servera/agent:dev
+    image: ${SERVERA_AGENT_IMAGE:-servera/agent:dev}
     container_name: servera-agent
     restart: unless-stopped
     depends_on: [servera-server, servera-buildkit, servera-edge]
@@ -63,7 +63,7 @@ services:
       SERVERA_BUILDKIT_ADDR: tcp://servera-buildkit:1234
       SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
       SERVERA_ASK_URL: http://servera-agent:9090/ask
-      SERVERA_AGENT_IMAGE: servera/agent:dev
+      SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:-servera/agent:dev}
       SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

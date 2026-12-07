@@ -31,7 +31,7 @@ services:
 
   servera-server:
     <<: [*restart, *logging]
-    image: ${SERVERA_SERVER_IMAGE:-servera/server:local}
+    image: ${SERVERA_SERVER_IMAGE:?set by the installer}
     container_name: servera-server
     depends_on:
       servera-db: { condition: service_healthy }
@@ -53,7 +53,7 @@ services:
 
   servera-agent:
     <<: [*restart, *logging]
-    image: ${SERVERA_AGENT_IMAGE:-servera/agent:local}
+    image: ${SERVERA_AGENT_IMAGE:?set by the installer}
     container_name: servera-agent
     depends_on: [servera-server, servera-buildkit, servera-edge]
     environment:
@@ -63,7 +63,7 @@ services:
       SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
       SERVERA_ASK_URL: http://servera-agent:9090/ask
       SERVERA_ACME_EMAIL: ${SERVERA_ACME_EMAIL:-}
-      SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:-servera/agent:local}
+      SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:?set by the installer}
       SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

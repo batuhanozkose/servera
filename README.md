@@ -30,6 +30,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Local development](docs/guides/local-development.md)
 - [Import a project from Railway](docs/guides/import-from-railway.md)
 - [Installation](docs/guides/installation.md)
+- [Upgrading Servera](docs/guides/upgrading.md)
 - [Connecting GitHub](docs/guides/github.md)
 - [TCP proxies](docs/guides/tcp-proxy.md)
 - [HTTP logs and request metrics](docs/guides/http-logs.md)

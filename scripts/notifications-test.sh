@@ -92,18 +92,18 @@ for id in "${ids[@]}"; do
 done
 mails() { curl -sf http://127.0.0.1:18025/api/v1/messages | json 'd["total"]'; }
 [ "$(mails)" -ge 1 ] && ok "test email received" || fail "no test email"
-docker logs servera-test-telegram 2>/dev/null | grep -q '/botTESTTOKEN\|/bot123456:TESTTOKEN/sendMessage' && ok "telegram API called with the bot token" || fail "telegram not called"
-docker logs servera-test-hook 2>/dev/null | grep -q '"path": "/slack"' && ok "slack message received" || fail "no slack message"
-docker logs servera-test-hook 2>/dev/null | grep -q 'X-Servera-Signature' && ok "webhook is signed" || fail "webhook not signed"
+docker logs servera-test-telegram 2>/dev/null | grep -c '/botTESTTOKEN\|/bot123456:TESTTOKEN/sendMessage' >/dev/null && ok "telegram API called with the bot token" || fail "telegram not called"
+docker logs servera-test-hook 2>/dev/null | grep -c '"path": "/slack"' >/dev/null && ok "slack message received" || fail "no slack message"
+docker logs servera-test-hook 2>/dev/null | grep -c 'X-Servera-Signature' >/dev/null && ok "webhook is signed" || fail "webhook not signed"
 
 step "Disk alert (threshold 99%)"
 disk_alert_everywhere() {
-  curl -sf "http://127.0.0.1:18025/api/v1/search?query=disk" | json 'd["messages_count"]' | grep -qv '^0$' &&
-    docker logs servera-test-telegram 2>/dev/null | grep -q 'running out of disk' &&
-    docker logs servera-test-hook 2>/dev/null | grep -q 'node.disk_low'
+  curl -sf "http://127.0.0.1:18025/api/v1/search?query=disk" | json 'd["messages_count"]' | grep -cv '^0$' >/dev/null &&
+    docker logs servera-test-telegram 2>/dev/null | grep -c 'running out of disk' >/dev/null &&
+    docker logs servera-test-hook 2>/dev/null | grep -c 'node.disk_low' >/dev/null
 }
 wait_for "node.disk_low reached email, telegram and webhooks" 180 disk_alert_everywhere
-expect_alert() { api GET /settings/notifications | json 'len([a for a in d["activeAlerts"] if "'"$1"'" in a["key"]])' | grep -qv '^0$'; }
+expect_alert() { api GET /settings/notifications | json 'len([a for a in d["activeAlerts"] if "'"$1"'" in a["key"]])' | grep -cv '^0$' >/dev/null; }
 wait_for "disk alert listed as active" 30 expect_alert ":disk"
 
 step "Node offline and back"

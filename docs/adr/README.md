@@ -20,6 +20,7 @@ record supersedes an earlier one.
 | [0012](0012-cli-and-mcp.md) | CLI and MCP server mirror Railway's | Accepted |
 | [0013](0013-config-as-code.md) | Config as code: servera.json and railway.json | Accepted (amended by 0014) |
 | [0014](0014-servera-ts.md) | servera.ts: typed configuration compiled to servera.json | Accepted |
+| [0015](0015-releases-and-upgrades.md) | Release images and safe upgrades | Accepted |
 
 ## Template
 

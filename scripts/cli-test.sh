@@ -145,7 +145,7 @@ expect "service files download (file)" "hello from servera up" "$(cat "$WORK/dl-
 expect "service files download (directory)" "hello from servera up" "$(cat "$WORK/dl-www/index.html")"
 "$CLI" variable set TEMP=1 --skip-deploys >/dev/null
 "$CLI" variable delete TEMP --skip-deploys >/dev/null
-if "$CLI" variable list --kv | grep -q '^TEMP='; then fail "variable delete"; fi
+if "$CLI" variable list --kv | grep -c '^TEMP=' >/dev/null; then fail "variable delete"; fi
 echo "ok: variable set/delete"
 
 step "Logs, deployments, scale, restart, redeploy"
@@ -189,7 +189,7 @@ expect "restore drill succeeds" '"status": "succeeded"' "$DRILL"
 expect "restore drill restored the table" "restored 1 tables" "$DRILL"
 expect "restore drill rows" '"rows": 250' "$DRILL"
 expect "restore drills list" "manual" "$("$CLI" backup drills -s PostgreSQL)"
-if docker ps -a --format '{{.Names}}' | grep -q '^srv-drill-'; then fail "drill container left behind"; fi
+if docker ps -a --format '{{.Names}}' | grep -c '^srv-drill-' >/dev/null; then fail "drill container left behind"; fi
 echo "ok: drill containers are removed"
 expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
 expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
@@ -204,14 +204,14 @@ OLD_PW=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^POSTGRES_PASSWORD=
 SID_PG=$("$CLI" status --json | json "[s for s in d['services'] if s['service']['name']=='PostgreSQL'][0]['service']['id']")
 ENV_ID=$("$CLI" status --json | json "d['environment']['id']")
 "$CLI" api POST "/services/$SID_PG/database/reset-password?environment=$ENV_ID" >/dev/null
-rotation_done() { "$CLI" api GET "/services/$SID_PG/database/password-rotation?environment=$ENV_ID" | grep -q '"status": "succeeded"'; }
+rotation_done() { "$CLI" api GET "/services/$SID_PG/database/password-rotation?environment=$ENV_ID" | grep -c '"status": "succeeded"' >/dev/null; }
 eventually "password rotation succeeds" rotation_done
 NEW_PW=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^POSTGRES_PASSWORD=//p')
 [ -n "$NEW_PW" ] && [ "$NEW_PW" != "$OLD_PW" ] || fail "password unchanged"
 expect "literal copies are updated" "x:$NEW_PW" "$("$CLI" variable list -s web --kv | grep '^LITERAL_PW=')"
 expect "references resolve to the new password" "$NEW_PW" "$("$CLI" variable list -s web --kv | grep '^DB_URL=')"
 eventually "database accepts the new password" sh -c 'echo "select 1;" | "$0" connect PostgreSQL | grep -q 1' "$CLI"
-WEB_PW() { "$CLI" ssh -s web -- printenv DB_URL 2>/dev/null | grep -q "$NEW_PW"; }
+WEB_PW() { "$CLI" ssh -s web -- printenv DB_URL 2>/dev/null | grep -c "$NEW_PW" >/dev/null; }
 eventually "dependent service redeployed with the new password" WEB_PW
 TCP=$("$CLI" tcp-proxy create -s PostgreSQL --json)
 TCP_PORT=$(echo "$TCP" | json 'd["publicPort"]')
@@ -232,7 +232,7 @@ for _ in $(seq 1 30); do
 done
 expect "psql through the public TCP proxy" "42" "$OUT"
 "$CLI" tcp-proxy delete "$TCP_PORT" -s PostgreSQL -y
-if "$CLI" variable list -s PostgreSQL --kv | grep -q '^DATABASE_PUBLIC_URL='; then fail "public URL left behind"; fi
+if "$CLI" variable list -s PostgreSQL --kv | grep -c '^DATABASE_PUBLIC_URL=' >/dev/null; then fail "public URL left behind"; fi
 echo "ok: tcp-proxy delete removes the public URL"
 
 step "Config as code"
@@ -321,7 +321,7 @@ http.server.HTTPServer(("", 8080), H).serve_forever()' >/dev/null
 HOOK=$("$CLI" webhook add http://servera-hook-receiver:8080/hook --json)
 SECRET=$(echo "$HOOK" | json 'd["secret"]')
 eventually "webhook test delivery" sh -c '"$0" webhook test | grep -q Delivered' "$CLI"
-received() { docker logs servera-hook-receiver 2>/dev/null | grep -q "$1"; }
+received() { docker logs servera-hook-receiver 2>/dev/null | grep -c "$1" >/dev/null; }
 "$CLI" redeploy -y -s web >/dev/null
 eventually "webhook receives deployment.succeeded" received 'deployment.succeeded'
 docker logs servera-hook-receiver 2>/dev/null | grep 'deployment.succeeded' | head -1 | python3 -c '
@@ -419,6 +419,6 @@ expect "down stopped the service" "removed" "$("$CLI" deployment list --json -s 
 "$CLI" delete -y >/dev/null
 LINKED=
 expect "project is gone" "" "$( "$CLI" list | grep "$PROJECT" || true)"
-if "$CLI" list | grep -q "$PROJECT"; then fail "project still listed"; fi
+if "$CLI" list | grep -c "$PROJECT" >/dev/null; then fail "project still listed"; fi
 
 printf '\n\033[1;32mCLI and MCP end-to-end test passed\033[0m\n'

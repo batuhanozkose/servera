@@ -27,6 +27,18 @@ jobs:
       - name: Build
         run: CGO_ENABLED=0 go build ./cmd/...
 
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck
+        run: shellcheck -S warning scripts/*.sh
+      - name: Validate production compose files
+        run: |
+          printf 'SERVERA_DB_PASSWORD=x\nSERVERA_SECRET_KEY=x\nSERVERA_NODE_TOKEN=x\nSERVERA_BASE_DOMAIN=a.example.com\nSERVERA_PANEL_DOMAIN=p.example.com\nSERVERA_SERVER_URL=wss://p.example.com/api/agent/connect\nSERVERA_SERVER_IMAGE=s:1\nSERVERA_AGENT_IMAGE=a:1\n' > /tmp/env
+          docker compose -f deploy/production/compose.yaml --env-file /tmp/env config -q
+          docker compose -f deploy/production/node-compose.yaml --env-file /tmp/env config -q
+
   web:
     runs-on: ubuntu-latest
     defaults:

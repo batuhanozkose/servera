@@ -10,8 +10,10 @@
 #      (log rotation, live-restore so containers survive Docker restarts, address pools)
 #   3. hardens the host: firewall (SSH, 80, 443), unattended security upgrades
 #   4. creates /opt/servera with generated secrets (/opt/servera/.env, mode 600)
-#   5. builds the Servera images from source (until release images are published)
-#   6. starts the stack and waits until the control plane is healthy
+#   5. pulls the signed release images from GHCR (or builds them from source with --build)
+#   6. starts the stack and waits until the control plane is healthy; on an existing
+#      installation it upgrades through /opt/servera/upgrade.sh, which backs up the
+#      control-plane database first and rolls back automatically if the new version is unhealthy
 #
 # Adding a node to an existing installation (Nodes → Add node in the dashboard gives the command):
 #
@@ -24,8 +26,13 @@
 #   --panel-domain HOST   dashboard hostname (DNS A/AAAA record must point to this server)
 #   --apps-domain DOMAIN  base domain for generated service domains (wildcard DNS *.DOMAIN)
 #   --email EMAIL         contact for Let's Encrypt
-#   --ref REF             git branch/tag to build (default: main)
-#   --repo URL            git repository (default: https://github.com/tayfunerbilen/servera.git)
+#   --version V           release to install or upgrade to (default: latest)
+#   --registry PREFIX     image prefix (default: ghcr.io/tayfunerbilen/servera)
+#   --registry-user U     registry login for private images (with --registry-token)
+#   --registry-token T    a GitHub token with read:packages (private images only)
+#   --build               build the images from source instead of pulling releases
+#   --ref REF             with --build: git branch/tag (default: main)
+#   --repo URL            with --build: git repository (default: https://github.com/tayfunerbilen/servera.git)
 #   --no-firewall         do not touch the firewall
 #   --yes                 do not ask for confirmation
 set -euo pipefail
@@ -41,6 +48,11 @@ FIREWALL=1
 ASSUME_YES=0
 JOIN_URL=""
 NODE_TOKEN=""
+VERSION_TAG=latest
+REGISTRY=ghcr.io/tayfunerbilen/servera
+REGISTRY_USER=""
+REGISTRY_TOKEN=""
+BUILD=0
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -52,12 +64,17 @@ while [ $# -gt 0 ]; do
     --apps-domain)  APPS_DOMAIN=$2; shift 2 ;;
     --email)        EMAIL=$2; shift 2 ;;
     --ref)          REF=$2; shift 2 ;;
+    --version)      VERSION_TAG=$2; shift 2 ;;
+    --registry)     REGISTRY=$2; shift 2 ;;
+    --registry-user)  REGISTRY_USER=$2; shift 2 ;;
+    --registry-token) REGISTRY_TOKEN=$2; shift 2 ;;
+    --build)        BUILD=1; shift ;;
     --repo)         REPO=$2; shift 2 ;;
     --no-firewall)  FIREWALL=0; shift ;;
     --join)         JOIN_URL=${2%/}; shift 2 ;;
     --node-token)   NODE_TOKEN=$2; shift 2 ;;
     --yes|-y)       ASSUME_YES=1; shift ;;
-    -h|--help)      sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help)      sed -n '2,40p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -144,7 +161,7 @@ if [ -n "$JOIN_URL" ]; then
 
   Servera node: joining $JOIN_URL
     mesh endpoint $PUBLIC_IP:51820 (UDP, must be reachable from the other nodes)
-    source        $REPO @ $REF
+    images        $( [ "$BUILD" -eq 1 ] && echo "built from $REPO @ $REF" || echo "$REGISTRY-*:$VERSION_TAG" )
 
 EOF
 else
@@ -154,7 +171,7 @@ else
     dashboard     https://$PANEL_DOMAIN
     app domains   https://<service>-<project>.$APPS_DOMAIN
     ACME email    $EMAIL
-    source        $REPO @ $REF
+    images        $( [ "$BUILD" -eq 1 ] && echo "built from $REPO @ $REF" || echo "$REGISTRY-*:$VERSION_TAG" )
     directory     $SERVERA_DIR (config), $DATA_DIR (backups, builds)
 
 EOF
@@ -236,7 +253,7 @@ if [ -n "$JOIN_URL" ]; then
     echo "SERVERA_SERVER_URL=$WS_URL/api/agent/connect"
     echo "SERVERA_NODE_TOKEN=$NODE_TOKEN"
     echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
-    echo "SERVERA_AGENT_IMAGE=servera/agent:local"
+    echo "SERVERA_AGENT_IMAGE="
   } > "$SERVERA_DIR/.env"
   umask 022
 elif [ "$UPGRADE" -eq 0 ]; then
@@ -253,8 +270,8 @@ elif [ "$UPGRADE" -eq 0 ]; then
     echo "SERVERA_ACME_EMAIL=$EMAIL"
     echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
     echo "SERVERA_GITHUB_TOKEN="
-    echo "SERVERA_SERVER_IMAGE=servera/server:local"
-    echo "SERVERA_AGENT_IMAGE=servera/agent:local"
+    echo "SERVERA_SERVER_IMAGE="
+    echo "SERVERA_AGENT_IMAGE="
   } > "$SERVERA_DIR/.env"
   umask 022
 else
@@ -265,30 +282,67 @@ chmod 600 "$SERVERA_DIR/.env"
 
 # ---- 5. images ---------------------------------------------------------------------------
 
-log "Building Servera from $REPO ($REF)"
-command -v git >/dev/null 2>&1 || apt-get install -y -qq git >/dev/null
-SRC="$SERVERA_DIR/src"
-if [ -d "$SRC/.git" ]; then
-  git -C "$SRC" fetch -q --depth 1 origin "$REF"
-  git -C "$SRC" checkout -q --force FETCH_HEAD
+if [ "$BUILD" -eq 1 ]; then
+  log "Building Servera from $REPO ($REF)"
+  command -v git >/dev/null 2>&1 || apt-get install -y -qq git >/dev/null
+  SRC="$SERVERA_DIR/src"
+  if [ -d "$SRC/.git" ]; then
+    git -C "$SRC" fetch -q --depth 1 origin "$REF"
+    git -C "$SRC" checkout -q --force FETCH_HEAD
+  else
+    git clone -q --depth 1 --branch "$REF" "$REPO" "$SRC"
+  fi
+  VERSION=$(git -C "$SRC" rev-parse --short HEAD)
+  NEW_SERVER=servera/server:$VERSION
+  NEW_AGENT=servera/agent:$VERSION
+  if [ -z "$JOIN_URL" ]; then
+    docker build -q -f "$SRC/deploy/docker/Dockerfile" --target server --build-arg VERSION="$VERSION" -t "$NEW_SERVER" "$SRC" >/dev/null
+  fi
+  docker build -q -f "$SRC/deploy/docker/Dockerfile" --target agent --build-arg VERSION="$VERSION" -t "$NEW_AGENT" "$SRC" >/dev/null
 else
-  git clone -q --depth 1 --branch "$REF" "$REPO" "$SRC"
+  VERSION=$VERSION_TAG
+  NEW_SERVER=$REGISTRY-server:$VERSION_TAG
+  NEW_AGENT=$REGISTRY-agent:$VERSION_TAG
+  if [ -n "$REGISTRY_TOKEN" ]; then
+    log "Logging in to ${REGISTRY%%/*}"
+    printf '%s' "$REGISTRY_TOKEN" | docker login "${REGISTRY%%/*}" -u "${REGISTRY_USER:-token}" --password-stdin >/dev/null ||
+      die "registry login failed; check the token (it needs read:packages)"
+  fi
+  log "Pulling Servera $VERSION_TAG"
+  docker pull -q "$NEW_AGENT" >/dev/null || die "cannot pull $NEW_AGENT (private images need --registry-user and --registry-token)"
+  [ -n "$JOIN_URL" ] || docker pull -q "$NEW_SERVER" >/dev/null || die "cannot pull $NEW_SERVER"
+  if command -v cosign >/dev/null 2>&1; then
+    cosign verify "$NEW_AGENT" --certificate-identity-regexp 'https://github.com/tayfunerbilen/servera/' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1 &&
+      log "Signature of $NEW_AGENT verified" || warn "could not verify the image signature with cosign"
+  fi
 fi
-VERSION=$(git -C "$SRC" rev-parse --short HEAD)
-if [ -z "$JOIN_URL" ]; then
-  docker build -q -f "$SRC/deploy/docker/Dockerfile" --target server --build-arg VERSION="$VERSION" -t servera/server:local "$SRC" >/dev/null
-fi
-docker build -q -f "$SRC/deploy/docker/Dockerfile" --target agent --build-arg VERSION="$VERSION" -t servera/agent:local "$SRC" >/dev/null
+# The stack definition and the upgrade script come from the agent image.
+SHARE="$SERVERA_DIR/share"
+rm -rf "$SHARE" && mkdir -p "$SHARE"
+cid=$(docker create "$NEW_AGENT")
+docker cp -q "$cid:/usr/local/share/servera/." "$SHARE/"
+docker rm -f "$cid" >/dev/null
+install -m 0755 "$SHARE/upgrade.sh" "$SERVERA_DIR/upgrade.sh"
 if [ -n "$JOIN_URL" ]; then
-  install -m 0644 "$SRC/deploy/production/node-compose.yaml" "$SERVERA_DIR/compose.yaml"
+  install -m 0644 "$SHARE/node-compose.yaml" "$SERVERA_DIR/compose.yaml"
 else
-  install -m 0644 "$SRC/deploy/production/compose.yaml" "$SERVERA_DIR/compose.yaml"
+  install -m 0644 "$SHARE/compose.yaml" "$SERVERA_DIR/compose.yaml"
 fi
-[ -f "$SERVERA_DIR/caddy.json" ] || install -m 0644 "$SRC/deploy/production/caddy.json" "$SERVERA_DIR/caddy.json"
+[ -f "$SERVERA_DIR/caddy.json" ] || install -m 0644 "$SHARE/caddy.json" "$SERVERA_DIR/caddy.json"
 
 # ---- 6. start ----------------------------------------------------------------------------
 
+set_image() { sed -i "s|^$1=.*|$1=$2|" "$SERVERA_DIR/.env"; grep -q "^$1=" "$SERVERA_DIR/.env" || echo "$1=$2" >> "$SERVERA_DIR/.env"; }
+if [ "$UPGRADE" -eq 1 ] && [ -z "$JOIN_URL" ] && docker inspect servera-server >/dev/null 2>&1; then
+  log "Upgrading to $VERSION (database backup first, automatic rollback if unhealthy)"
+  "$SERVERA_DIR/upgrade.sh" --dir "$SERVERA_DIR" --server-image "$NEW_SERVER" --agent-image "$NEW_AGENT" --no-pull
+  printf '\n  Servera %s is running.\n\n' "$VERSION"
+  exit 0
+fi
 log "Starting Servera"
+[ -n "$JOIN_URL" ] || set_image SERVERA_SERVER_IMAGE "$NEW_SERVER"
+set_image SERVERA_AGENT_IMAGE "$NEW_AGENT"
 docker compose --project-directory "$SERVERA_DIR" -f "$SERVERA_DIR/compose.yaml" --env-file "$SERVERA_DIR/.env" up -d --remove-orphans >/dev/null
 if [ -n "$JOIN_URL" ]; then
   for _ in $(seq 1 60); do

@@ -90,7 +90,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Automated restore drills (weekly, off-site copy first, alert on failure) ([backups](guides/backups.md#restore-drills))
 - ✅ Stored metrics history (7 days) for nodes and services
 - ✅ Notification channels (Slack, Discord, Telegram, email, webhook) and platform alerts
-- ⏳ Next: release images and safe self-upgrade, shared certificates across nodes, network/DNS logs
+- ✅ Signed multi-arch release images, CLI release binaries, upgrades with database backup and automatic
+  rollback ([upgrading](guides/upgrading.md), [ADR 0015](adr/0015-releases-and-upgrades.md))
+- ⏳ Next: shared certificates across nodes, network/DNS logs
 
 ---
 

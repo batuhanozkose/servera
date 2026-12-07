@@ -61,8 +61,9 @@ becomes the owner.
 
 ## Upgrading
 
-Run the installer again (optionally with `--ref <tag>`). Running containers keep serving while
-the control plane and agent restart; schema migrations run automatically.
+`sudo /opt/servera/upgrade.sh --version <tag>` (or the installer again with `--version <tag>`):
+the control-plane database is backed up first and the upgrade rolls back automatically if the new
+version is not healthy. See [Upgrading Servera](upgrading.md).
 
 ## Uninstalling
 
