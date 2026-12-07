@@ -104,6 +104,7 @@ EXPOSE 8080
 CMD ["httpd", "-f", "-v", "-p", "8080", "-h", "/www"]
 DOCKERFILE
 echo "hello from servera up $PROJECT" >index.html
+echo '{"deploy":{"preDeployCommand":["echo predeploy-from-railway-json"]}}' >railway.json
 mkdir -p node_modules && echo "must not be uploaded" >node_modules/junk.txt
 "$CLI" init -n "$PROJECT" >/dev/null
 LINKED=1
@@ -122,6 +123,8 @@ for _ in $(seq 1 30); do
 done
 expect "uploaded app answers on $DOMAIN" "hello from servera up $PROJECT" "$BODY"
 expect "domain list" "$DOMAIN" "$("$CLI" domain list)"
+expect "railway.json settings are applied" "railway.json sets preDeployCommand" "$("$CLI" logs -b -n 200)"
+expect "railway.json pre-deploy command ran" "predeploy-from-railway-json" "$("$CLI" logs -b -n 200)"
 
 step "Variables, run and ssh"
 expect "variable list --kv" "GREETING=hello" "$("$CLI" variable list --kv)"
@@ -223,6 +226,28 @@ expect "psql through the public TCP proxy" "42" "$OUT"
 "$CLI" tcp-proxy delete "$TCP_PORT" -s PostgreSQL -y
 if "$CLI" variable list -s PostgreSQL --kv | grep -q '^DATABASE_PUBLIC_URL='; then fail "public URL left behind"; fi
 echo "ok: tcp-proxy delete removes the public URL"
+
+step "Config as code"
+"$CLI" config pull -f "$WORK/servera.json" >/dev/null
+expect "config plan after pull is empty" "No changes" "$("$CLI" config plan -f "$WORK/servera.json")"
+python3 - "$WORK/servera.json" <<'EOF'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+d["services"]["web"].setdefault("variables", {})["FROM_IAC"] = "yes"
+d["services"]["worker"] = {"config": {"source": {"type": "image", "image": "busybox:1.37"}, "deploy": {"startCommand": "sleep 3600"}}}
+json.dump(d, open(p, "w"), indent=2)
+EOF
+PLAN=$("$CLI" config plan -f "$WORK/servera.json")
+expect "config plan shows a new service" "create-service" "$PLAN"
+expect "config plan shows variables" "FROM_IAC" "$PLAN"
+"$CLI" config apply -f "$WORK/servera.json" -y --no-deploy >/dev/null
+expect "config apply created the service" "worker" "$("$CLI" service list)"
+expect "config apply set the variable" "FROM_IAC=yes" "$("$CLI" variable list -s web --kv)"
+expect "config apply set the start command" "sleep 3600" "$("$CLI" api GET "/services/$("$CLI" status --json | json "[s for s in d['services'] if s['service']['name']=='worker'][0]['service']['id']")/config?environment=$("$CLI" status --json | json "d['environment']['id']")")"
+expect "config is idempotent" "No changes" "$("$CLI" config plan -f "$WORK/servera.json")"
+python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['services'].pop('worker'); d['services']['web']['variables'].pop('FROM_IAC'); json.dump(d,open(p,'w'))" "$WORK/servera.json"
+expect "without --prune nothing is removed" "not in the file (kept" "$("$CLI" config plan -f "$WORK/servera.json")"
+expect "--prune removes variables but never services" "remove-variables" "$("$CLI" config plan -f "$WORK/servera.json" --prune)"
 
 step "Webhooks and monitors"
 # A receiver on the system network prints every delivery as one JSON line.

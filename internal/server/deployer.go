@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -102,6 +103,42 @@ func (d *deployer) logf(dep uuid.UUID, stream, format string, args ...any) {
 	_ = d.srv.store.AppendLogs(context.Background(), dep, stream, []LogLine{{TS: time.Now(), Stream: stream, Line: line}})
 }
 
+// envSubnet is the routable subnet of an environment's network on a node ("" on single-node
+// installs without a mesh).
+func (s *Server) envSubnet(ctx context.Context, nodeID, envID uuid.UUID) string {
+	n, err := s.store.GetNode(ctx, nodeID)
+	if err != nil || n.MeshIndex == nil {
+		return ""
+	}
+	sn, _ := s.store.EnsureNodeNetwork(ctx, nodeID, *n.MeshIndex, envID)
+	return sn
+}
+
+// applyCodeConfig merges the deploy settings of the source's railway.json/railway.toml into
+// the deployment (they win over the service settings, as on Railway) and stores them, so
+// the planner runs the containers with them.
+func (d *deployer) applyCodeConfig(ctx context.Context, dep *Deployment, cfg *model.ServiceConfig, cc *model.CodeConfig) bool {
+	if cc == nil {
+		return true
+	}
+	merged := dep.Config
+	changed := cc.ApplyDeploy(&merged.Deploy)
+	if len(changed) == 0 {
+		return true
+	}
+	if err := merged.Validate(); err != nil {
+		d.fail(*dep, fmt.Errorf("%s: %w", cc.File, err))
+		return false
+	}
+	if err := d.srv.store.SetDeploymentConfig(ctx, dep.ID, merged); err != nil {
+		d.fail(*dep, err)
+		return false
+	}
+	dep.Config, *cfg = merged, merged.Defaults()
+	d.logf(dep.ID, "build", "%s sets %s", cc.File, strings.Join(changed, ", "))
+	return true
+}
+
 func (d *deployer) fail(dep Deployment, err error) {
 	d.srv.reportStatus(dep, "failure", err.Error())
 	d.srv.emitDeployment(dep, EventDeploymentFailed, err.Error())
@@ -190,6 +227,9 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		}
 		dep.Image = res.Image
 		dep.Source.Message = firstNonEmpty(dep.Source.Message, "Uploaded with servera up")
+		if !d.applyCodeConfig(ctx, &dep, &cfg, res.CodeConfig) {
+			return
+		}
 	case model.SourceRepo:
 		repoURL, _ := model.NormalizeRepoURL(cfg.Source.Repo)
 		image := fmt.Sprintf("servera/%s:%s", dep.ServiceID, dep.ID)
@@ -217,6 +257,9 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		}
 		dep.Image = res.Image
 		dep.Source = DeploymentSource{Repo: cfg.Source.Repo, Branch: cfg.Source.Branch, Commit: res.Commit, Message: res.Message}
+		if !d.applyCodeConfig(ctx, &dep, &cfg, res.CodeConfig) {
+			return
+		}
 	case model.SourceImage:
 		dep.Image = cfg.Source.Image
 		dep.Source = DeploymentSource{Image: cfg.Source.Image}
@@ -259,7 +302,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		var res protocol.ExecResult
 		err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestExec, protocol.ExecRequest{
 			Name: "srv-predeploy-" + compactID(dep.ID), Image: dep.Image, Command: []string{cfg.Deploy.PreDeployCommand},
-			Env: env, Network: networkName(dep.EnvironmentID), Timeout: 1800, MemoryMB: cfg.Deploy.Resources.MemoryMB,
+			Env: env, Network: networkName(dep.EnvironmentID), Subnet: d.srv.envSubnet(ctx, nodeID, dep.EnvironmentID), Timeout: 1800, MemoryMB: cfg.Deploy.Resources.MemoryMB,
 		}, func(lines []protocol.LogLine) {
 			out := make([]LogLine, len(lines))
 			for i, l := range lines {
@@ -606,7 +649,7 @@ func (s *Server) runCron(ctx context.Context, si ServiceInstance) {
 	var res protocol.ExecResult
 	err = s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestExec, protocol.ExecRequest{
 		Name: "srv-cron-" + compactID(dep.ID), Image: dep.Image, Command: []string{firstNonEmpty(cmd, "true")},
-		Env: env, Network: networkName(dep.EnvironmentID), Timeout: 3600, MemoryMB: cfg.Deploy.Resources.MemoryMB,
+		Env: env, Network: networkName(dep.EnvironmentID), Subnet: s.envSubnet(ctx, *dep.NodeID, dep.EnvironmentID), Timeout: 3600, MemoryMB: cfg.Deploy.Resources.MemoryMB,
 	}, func(lines []protocol.LogLine) {
 		out := make([]LogLine, len(lines))
 		for i, l := range lines {

@@ -85,6 +85,22 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		}
 	}
 
+	// railway.json / railway.toml in the source override the service's build settings.
+	codeCfg, err := model.ReadCodeConfig(appDir)
+	if err != nil {
+		return nil, err
+	}
+	if codeCfg != nil {
+		req.Builder, req.DockerfilePath, req.BuildCommand = codeCfg.BuildOverrides(req.Builder, req.DockerfilePath, req.BuildCommand)
+		if codeCfg.Deploy.StartCommand != "" {
+			req.StartCommand = codeCfg.Deploy.StartCommand
+		}
+		logf("system", "Using settings from "+codeCfg.File)
+		if len(codeCfg.Deploy.Ignored) > 0 {
+			logf("system", "Ignoring unsupported "+codeCfg.File+" deploy keys: "+strings.Join(codeCfg.Deploy.Ignored, ", "))
+		}
+	}
+
 	builder := req.Builder
 	dockerfile := firstNonEmpty(req.DockerfilePath, "Dockerfile")
 	if builder == "" {
@@ -230,7 +246,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		return nil, fmt.Errorf("load image into docker: %w", err)
 	}
 	logf("system", "Image built: "+req.Image)
-	return &protocol.BuildResult{Image: req.Image, Commit: commit, Message: message}, nil
+	return &protocol.BuildResult{Image: req.Image, Commit: commit, Message: message, CodeConfig: codeCfg}, nil
 }
 
 // gitCheckout fetches exactly one commit with depth 1. Credentials are passed in an

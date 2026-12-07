@@ -106,6 +106,13 @@ func (r *Runtime) Exec(ctx context.Context, req protocol.ExecRequest, send func(
 	if err := r.ensureImage(ctx, req.Image); err != nil {
 		return -1, err
 	}
+	if req.Network != "" {
+		// A pre-deploy command of an environment's first deployment on this node runs
+		// before the desired state has created the network.
+		if err := r.ensureNetwork(ctx, req.Network, req.Subnet); err != nil {
+			return -1, fmt.Errorf("network %s: %w", req.Network, err)
+		}
+	}
 	env := make([]string, 0, len(req.Env))
 	for k, v := range req.Env {
 		env = append(env, k+"="+v)

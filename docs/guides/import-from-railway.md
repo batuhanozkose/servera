@@ -72,5 +72,6 @@ Volume files of non-database services still have to be copied by hand (for examp
 ## Note on Railway config files
 
 Railway stops reading `railway.json` / `railway.toml` on 2027-01-01. Values from those files override the
-dashboard at deploy time on Railway but are not part of the API data. If your repository still has one,
-compare it with the imported settings.
+dashboard at deploy time on Railway but are not part of the API data. Servera reads the same files at
+build time with the same precedence ([config as code](config-as-code.md)), so an imported service keeps
+behaving as it did; the build log lists any keys Servera ignores.

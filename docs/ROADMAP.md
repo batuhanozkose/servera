@@ -85,7 +85,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   monitors ([alerts guide](guides/alerts.md))
 - ✅ Database password rotation with dependent redeploys ([guide](guides/database-passwords.md))
 - ✅ File browse/download for services and volumes from the CLI
-- ⏳ Next: config as code, scoped tokens, automated restore drills, shared certificates
+- ✅ Config as code (`servera.json`, `railway.json`) ([guide](guides/config-as-code.md))
+- ⏳ Next: scoped tokens, automated restore drills, shared certificates
 
 ---
 
@@ -204,7 +205,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
   database shells, backups, PITR; command names and flags follow the Railway CLI
 - ✅ MCP server for AI agents, backed by the public API (local stdio, Railway tool names)
 - ⏳ Scoped tokens for the CLI/MCP (today a CLI token has its user's permissions)
-- ⏳ Config as code (`servera.json`), compatible with `railway.json` fields where possible
+- ✅ Config as code: `servera config pull/plan/apply` with `servera.json`, and `railway.json`/`railway.toml`
+  honoured at build time ([guide](guides/config-as-code.md), [ADR 0013](adr/0013-config-as-code.md))
 - ✅ `service files` / `volume files` browse and download
 - ⏳ Webhooks ✅ (see M7), API SDK
 - Remaining Railway CLI/MCP gaps are tracked in the [parity matrix](research/railway-cli-mcp-parity.md)

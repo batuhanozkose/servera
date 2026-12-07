@@ -850,6 +850,17 @@ func (s *Store) SetDeploymentBuilt(ctx context.Context, id uuid.UUID, image stri
 	return err
 }
 
+// SetDeploymentConfig replaces a deployment's configuration (settings from the source's
+// railway.json are merged in after the build).
+func (s *Store) SetDeploymentConfig(ctx context.Context, id uuid.UUID, cfg model.ServiceConfig) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE deployments SET config=$2, updated_at=now() WHERE id=$1`, id, raw)
+	return err
+}
+
 // SetDeploymentEnv stores the resolved environment of a deployment, encrypted.
 func (s *Store) SetDeploymentEnv(ctx context.Context, id uuid.UUID, env map[string]string) error {
 	raw, err := json.Marshal(env)

@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/offsite"
 )
 
@@ -334,6 +335,9 @@ type BuildResult struct {
 	Commit string `json:"commit"`
 	// Message is the commit subject, shown in the deployment list.
 	Message string `json:"message"`
+	// CodeConfig is the source's railway.json/railway.toml, if any; its deploy settings
+	// override the service's for this deployment.
+	CodeConfig *model.CodeConfig `json:"codeConfig,omitempty"`
 }
 
 // LogsRequest streams runtime logs of a deployment's containers.
@@ -354,14 +358,17 @@ type LogLine struct {
 
 // ExecRequest runs a one-off container (pre-deploy command, cron run).
 type ExecRequest struct {
-	Name     string            `json:"name"`
-	Image    string            `json:"image"`
-	Command  []string          `json:"command"`
-	Env      map[string]string `json:"env"`
-	Network  string            `json:"network"`
-	Mounts   []Mount           `json:"mounts,omitempty"`
-	Timeout  int               `json:"timeout"`
-	MemoryMB int               `json:"memoryMB,omitempty"`
+	Name    string            `json:"name"`
+	Image   string            `json:"image"`
+	Command []string          `json:"command"`
+	Env     map[string]string `json:"env"`
+	Network string            `json:"network"`
+	// Subnet is the network's routable subnet on multi-node installs; the agent creates the
+	// network if this is the environment's first container on the node.
+	Subnet   string  `json:"subnet,omitempty"`
+	Mounts   []Mount `json:"mounts,omitempty"`
+	Timeout  int     `json:"timeout"`
+	MemoryMB int     `json:"memoryMB,omitempty"`
 }
 
 type ExecResult struct {
