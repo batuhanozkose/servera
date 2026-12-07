@@ -70,7 +70,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   config validation, a full run on a real server happens at M12
 - ✅ GitHub App via one-click manifest flow: private repositories, verified webhooks with watch paths,
   commit statuses, repository listing ([GitHub guide](guides/github.md))
-- ⏳ Next: repository picker in the create dialog, automated restore drills, multi-node mesh, CLI/MCP
+- ✅ Repository picker in the create dialog (repositories the GitHub App can read)
+- ⏳ Next: multi-node (join, WireGuard mesh, placement, moving services and volumes), restore drills, CLI/MCP
 
 ---
 

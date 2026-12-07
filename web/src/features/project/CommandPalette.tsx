@@ -1,8 +1,8 @@
 import * as RD from '@radix-ui/react-dialog'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Command } from 'cmdk'
-import { ArrowLeft, Container, CornerDownLeft, Rocket, Search } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, Container, CornerDownLeft, Lock, Rocket, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
 import { Badge } from '@/components/ui/Badge'
@@ -11,8 +11,9 @@ import { ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
 import { api, errorMessage } from '@/lib/api'
+import { relativeTime } from '@/lib/format'
 import { keys, useTemplates } from '@/lib/queries'
-import type { CanvasService, CreateServiceInput, Service, Template } from '@/lib/types'
+import type { CanvasService, CreateServiceInput, GitHubRepo, Service, Template } from '@/lib/types'
 import { nextFreePosition } from './canvasLayout'
 
 type Mode = 'root' | 'repo' | 'image'
@@ -274,17 +275,25 @@ function SourceForm({
       <div className="flex flex-col gap-4 p-4">
         {isRepo ? (
           <>
-            <Field label="Repository" htmlFor="cp-repo" hint="owner/name for public GitHub repositories, or any https Git URL.">
+            <Field label="Repository" htmlFor="cp-repo" hint="Pick one of your repositories, or type owner/name or any https Git URL.">
               <Input
                 id="cp-repo"
                 autoFocus
                 required
+                autoComplete="off"
                 spellCheck={false}
-                placeholder="vercel/next.js or https://github.com/owner/name"
+                placeholder="Search your repositories or paste owner/name"
                 value={repo}
                 onChange={(e) => setRepo(e.target.value)}
               />
             </Field>
+            <RepoSuggestions
+              query={repo}
+              onPick={(r) => {
+                setRepo(r.fullName)
+                setBranch((b) => (b ? b : r.defaultBranch))
+              }}
+            />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Branch" htmlFor="cp-branch" hint="Default branch if empty.">
                 <Input id="cp-branch" spellCheck={false} placeholder="main" value={branch} onChange={(e) => setBranch(e.target.value)} />
@@ -321,5 +330,39 @@ function SourceForm({
         </Button>
       </div>
     </form>
+  )
+}
+
+/** Repositories the GitHub App can read, filtered by what is typed. Hidden without an app. */
+function RepoSuggestions({ query, onPick }: { query: string; onPick: (r: GitHubRepo) => void }) {
+  const repos = useQuery({ queryKey: ['github', 'repos'], queryFn: api.githubRepos, staleTime: 60_000, retry: false, meta: { silent: true } })
+  const q = query.trim().toLowerCase()
+  const matches = useMemo(() => {
+    const list = repos.data ?? []
+    if (list.some((r) => r.fullName.toLowerCase() === q)) return []
+    return list
+      .filter((r) => !q || r.fullName.toLowerCase().includes(q))
+      .sort((a, b) => b.pushedAt.localeCompare(a.pushedAt))
+      .slice(0, 6)
+  }, [repos.data, q])
+  if (repos.isPending) return <p className="-mt-2 text-xs text-fg-subtle">Loading your repositories…</p>
+  if (repos.isError || matches.length === 0) return null
+  return (
+    <ul className="-mt-2 overflow-hidden rounded-lg border border-border" aria-label="Your repositories">
+      {matches.map((r) => (
+        <li key={r.fullName}>
+          <button
+            type="button"
+            onClick={() => onPick(r)}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
+          >
+            <GitHubMark className="size-3.5 shrink-0 text-fg-muted" />
+            <span className="flex-1 truncate">{r.fullName}</span>
+            {r.private && <Lock className="size-3 text-fg-subtle" aria-label="Private" />}
+            <span className="text-xs text-fg-subtle">{relativeTime(r.pushedAt)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
