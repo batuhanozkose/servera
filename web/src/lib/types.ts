@@ -616,12 +616,15 @@ export interface ImportRequest {
   token: string
   projectId: string
   environmentId?: string
+  /** Deploy every imported service right away (default true). */
+  deploy?: boolean
 }
 
 export interface ImportResult {
   project: Project
   environment: Environment
   plan: ImportPlan
+  deployed: string[] | null
 }
 
 /** A backup of the control plane's own database (projects, settings, encrypted variables). */

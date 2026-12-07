@@ -435,6 +435,26 @@ type ImportResult struct {
 	Project     Project     `json:"project"`
 	Environment Environment `json:"environment"`
 	Plan        *ImportPlan `json:"plan"`
+	Deployed    []string    `json:"deployed"` // services queued for deployment
+}
+
+// deployImported queues a deployment of every imported service: databases and buckets first,
+// so apps find them on their first start (apps restart until their database answers anyway).
+func (s *Server) deployImported(ctx context.Context, projectID, envID, uid uuid.UUID) []string {
+	svcs, err := s.store.ListServices(ctx, projectID)
+	if err != nil {
+		return nil
+	}
+	sort.SliceStable(svcs, func(i, j int) bool { return svcs[i].Kind != "app" && svcs[j].Kind == "app" })
+	var out []string
+	for _, sv := range svcs {
+		if _, err := s.enqueueDeployment(ctx, sv.ID, envID, "import", &uid); err != nil {
+			s.log.Warn("import: deploy", "service", sv.Name, "err", err)
+			continue
+		}
+		out = append(out, sv.Name)
+	}
+	return out
 }
 
 func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *ImportPlan, shared map[string]string) (*ImportResult, error) {
@@ -497,6 +517,8 @@ type importRequest struct {
 	Token         string `json:"token"`
 	ProjectID     string `json:"projectId"`
 	EnvironmentID string `json:"environmentId"`
+	// Deploy deploys every imported service right away, databases first (default true).
+	Deploy *bool `json:"deploy,omitempty"`
 }
 
 func (s *Server) importRailwayProjects(w http.ResponseWriter, r *http.Request) {
@@ -554,5 +576,8 @@ func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &res.Project.ID, "project.import.railway", "project", &res.Project.ID, map[string]string{"railwayProject": in.ProjectID})
+	if in.Deploy == nil || *in.Deploy {
+		res.Deployed = s.deployImported(r.Context(), res.Project.ID, res.Environment.ID, uid)
+	}
 	writeJSON(w, http.StatusCreated, res)
 }

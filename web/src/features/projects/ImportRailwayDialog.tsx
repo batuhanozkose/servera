@@ -31,6 +31,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
   const [token, setToken] = useState('')
   const [projects, setProjects] = useState<RailwayProject[]>([])
   const [projectId, setProjectId] = useState('')
+  const [deploy, setDeploy] = useState(true)
   const [environmentId, setEnvironmentId] = useState('')
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const qc = useQueryClient()
@@ -86,6 +87,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
 
   const project = projects.find((p) => p.id === projectId)
   const request = { token, projectId, environmentId: environmentId || undefined }
+  const importRequest = { ...request, deploy }
   const error = listProjects.error ?? loadPlan.error ?? runImport.error
 
   return (
@@ -247,13 +249,17 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
         {step === 'review' && plan && (
           <div className="flex flex-col gap-4">
             <ImportPlanView plan={plan} />
+            <label className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" checked={deploy} onChange={(e) => setDeploy(e.target.checked)} />
+              Deploy every service after the import (databases first)
+            </label>
             {error && <ErrorState message={errorMessage(error)} />}
             <DialogFooter>
               <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep('project')}>
                 Back
               </Button>
-              <Button variant="primary" loading={runImport.isPending} onClick={() => runImport.mutate(request)}>
-                Import {pluralize(plan.services.length, 'service')}
+              <Button variant="primary" loading={runImport.isPending} onClick={() => runImport.mutate(importRequest)}>
+                {deploy ? 'Import and deploy' : 'Import'} {pluralize(plan.services.length, 'service')}
               </Button>
             </DialogFooter>
           </div>

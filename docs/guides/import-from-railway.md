@@ -8,21 +8,35 @@ databases. It **only reads** from Railway and never changes anything there.
 
 - A Railway account token: <https://railway.com/account/tokens>. It is used for the import requests
   only and is never stored by Servera.
-- If your repositories are private: read access for Servera (`SERVERA_GITHUB_TOKEN` for now; a GitHub
-  App integration is planned).
+- If your repositories are private: the [GitHub App](github.md) installed on their owner (or
+  `SERVERA_GITHUB_TOKEN`).
 
 ## Steps
 
+In the dashboard: **Projects → Import from Railway**, paste the token, pick the project, review, then
+**Import and deploy**. Under the hood:
+
 1. **Preview.** `POST /api/v1/import/railway/projects {token}` lists your Railway projects and
    environments. `POST /api/v1/import/railway/plan {token, projectId, environmentId?}` shows exactly what
-   will be created, with variable *names* only, warnings, and a checklist. The dashboard wraps both.
-2. **Import.** `POST /api/v1/import/railway {token, projectId, environmentId?}` creates a new Servera
-   project from one Railway environment (default: `production`). Nothing is deployed yet.
+   will be created, with variable *names* only, warnings, and a checklist.
+2. **Import and deploy.** `POST /api/v1/import/railway {token, projectId, environmentId?, deploy?}`
+   creates a new Servera project from one Railway environment (default: `production`) and deploys every
+   service, databases first (`"deploy": false` to only create them). Apps whose database is still empty
+   start against it: run their migrations as usual, or copy the data first (below) and redeploy.
 3. **Copy data** for databases and volumes (see below).
-4. **Deploy** each service and check it on its generated `*.<your base domain>` address.
+4. **Check** each service on its generated `*.<your base domain>` address.
 5. **Switch DNS** of your custom domains to the Servera server. Certificates are requested on the first
    HTTPS request after the switch.
 6. Keep the Railway project running until you have verified everything, then remove it on Railway.
+
+### Before the DNS switch: what talks to what
+
+Imported variables keep their values, so an app configured with its public addresses
+(`PUBLIC_API_URL=https://api.example.com`) still calls the **Railway** copy of that service until DNS
+moves. That is what makes the switch seamless, but while testing it means a front end on Servera can
+read from and write to the production back end on Railway. Point such variables at the Servera
+services' generated domains (or their private `*.servera.internal` names) while you test, if that
+matters.
 
 ## Copying database data
 
