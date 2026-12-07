@@ -4,11 +4,11 @@ import "testing"
 
 func TestRefRe(t *testing.T) {
 	cases := map[string][2]string{
-		"${{Postgres.DATABASE_URL}}":      {"Postgres", "DATABASE_URL"},
-		"${{ shared.API_KEY }}":           {"shared", "API_KEY"},
-		"${{RAILWAY_PRIVATE_DOMAIN}}":     {"", "RAILWAY_PRIVATE_DOMAIN"},
+		"${{Postgres.DATABASE_URL}}":     {"Postgres", "DATABASE_URL"},
+		"${{ shared.API_KEY }}":          {"shared", "API_KEY"},
+		"${{RAILWAY_PRIVATE_DOMAIN}}":    {"", "RAILWAY_PRIVATE_DOMAIN"},
 		"${{api.example-game.com.PORT}}": {"api.example-game.com", "PORT"},
-		"${{Shop - MCP.MCP_URL}}":    {"Shop - MCP", "MCP_URL"},
+		"${{Shop - MCP.MCP_URL}}":        {"Shop - MCP", "MCP_URL"},
 	}
 	for in, want := range cases {
 		m := refRe.FindStringSubmatch(in)

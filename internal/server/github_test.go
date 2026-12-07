@@ -61,7 +61,7 @@ func TestWatchPaths(t *testing.T) {
 
 func TestRepoOwner(t *testing.T) {
 	for in, want := range map[string]string{
-		"acme/website":                   "acme/website",
+		"acme/website": "acme/website",
 		"https://github.com/railwayapp/railpack.git": "railwayapp/railpack",
 		"github.com/owner/repo":                      "owner/repo",
 	} {
