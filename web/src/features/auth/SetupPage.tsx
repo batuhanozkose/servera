@@ -39,7 +39,7 @@ export function SetupPage() {
   const mismatch = confirm.length > 0 && confirm !== password
 
   return (
-    <AuthLayout title="Set up Servera" subtitle="Create the owner account for this installation.">
+    <AuthLayout title="Welcome to Servera" subtitle="Create the account that owns this server.">
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -98,8 +98,8 @@ export function SetupPage() {
           />
         </Field>
         {setup.error && <ErrorState message={errorMessage(setup.error)} />}
-        <Button type="submit" variant="primary" className="mt-1 w-full" loading={setup.isPending}>
-          Create account
+        <Button type="submit" variant="primary" className="mt-2 h-10 w-full text-[14px]" loading={setup.isPending}>
+          Create Account
         </Button>
       </form>
     </AuthLayout>

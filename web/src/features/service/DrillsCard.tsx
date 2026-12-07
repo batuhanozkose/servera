@@ -52,7 +52,7 @@ export function DrillsCard({ ctx, intervalDays }: { ctx: ServicePanelContext; in
           )}
         </div>
         <Button size="sm" onClick={() => run.mutate()} loading={run.isPending} disabled={last?.status === 'running'}>
-          Run drill
+          Run Restore Drill
         </Button>
       </div>
     </section>

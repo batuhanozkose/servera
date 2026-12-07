@@ -38,18 +38,18 @@ export function NodesPage() {
   const [adding, setAdding] = useState(false)
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-6xl px-8 py-10">
-        <div className="mb-8 flex items-end justify-between gap-4">
+      <div className="mx-auto max-w-[1080px] px-10 pt-12 pb-16">
+        <div className="mb-9 flex items-end justify-between gap-6">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Nodes</h1>
-            <p className="mt-1 text-[13px] text-fg-muted">
-              Servers running the Servera agent, connected by an encrypted WireGuard mesh. New services go to the
-              schedulable node with the most free memory.
+            <h1 className="text-[28px] leading-tight font-bold">Servers</h1>
+            <p className="mt-1 max-w-2xl text-[15px] text-fg-muted">
+              The machines your apps run on, joined by an encrypted private network. New services go to the server
+              with the most free memory.
             </p>
           </div>
           {isOwner && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-              Add node
+              Add Server
             </Button>
           )}
         </div>
@@ -63,9 +63,9 @@ export function NodesPage() {
         ) : nodes.data.length === 0 ? (
           <EmptyState
             icon={<Server className="size-5" />}
-            title="No nodes registered"
-            description="Add a node and run the join command on a fresh server."
-            action={isOwner ? <Button variant="primary" onClick={() => setAdding(true)}>Add node</Button> : undefined}
+            title="No servers yet"
+            description="Add a server and run the command it shows on a fresh Ubuntu machine."
+            action={isOwner ? <Button variant="primary" onClick={() => setAdding(true)}>Add Server</Button> : undefined}
           />
         ) : (
           <ul className="flex flex-col gap-3">
@@ -100,7 +100,7 @@ function NodeCard({ node, canManage }: { node: ClusterNode; canManage: boolean }
               {online ? 'Online' : 'Offline'}
             </Badge>
             )}
-            {!node.schedulable && <Badge tone="warning">Cordoned</Badge>}
+            {!node.schedulable && <Badge tone="warning">Not taking new services</Badge>}
             {!['online', 'offline', 'pending'].includes(node.status) && <Badge tone="warning">{node.status}</Badge>}
             {node.status === 'pending' && <Badge tone="info">Waiting to join</Badge>}
           </div>
@@ -242,22 +242,22 @@ function NodeActions({ node }: { node: ClusterNode }) {
         >
           {node.schedulable ? (
             <MenuItem icon={<Ban />} onSelect={() => cordon.mutate(false)}>
-              Cordon
+              Stop Taking New Services
             </MenuItem>
           ) : (
             <MenuItem icon={<CircleCheck />} onSelect={() => cordon.mutate(true)}>
-              Uncordon
+              Take New Services
             </MenuItem>
           )}
           <MenuItem icon={<Truck />} onSelect={() => open('drain')}>
-            Drain…
+            Move Services Away…
           </MenuItem>
           <MenuItem icon={<KeyRound />} onSelect={() => open('token')}>
-            New join token…
+            New Join Token…
           </MenuItem>
           <MenuSeparator />
           <MenuItem icon={<Trash2 />} danger onSelect={() => open('remove')}>
-            Remove…
+            Remove Server…
           </MenuItem>
         </MenuContent>
       </MenuRoot>
@@ -265,7 +265,7 @@ function NodeActions({ node }: { node: ClusterNode }) {
       {/* Drain: confirm, then show what happened. */}
       {drained ? (
         <DialogRoot open={dialog === 'drain'} onOpenChange={(o) => !o && close()}>
-          <DialogContent title={`${node.name} drained`} description="The node is cordoned; no new services are placed on it." size="lg">
+          <DialogContent title={`${node.name} drained`} description="No new services will be placed on this server." size="lg">
             <DrainSummary result={drained} />
             <DialogFooter>
               <Button variant="primary" onClick={close}>

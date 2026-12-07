@@ -43,7 +43,7 @@ export function ControlPlaneBackupsCard() {
           <p className="mt-1 text-xs text-fg-subtle">Backed up automatically every day; the last 14 are kept.</p>
         </div>
         <Button size="sm" loading={create.isPending} onClick={() => create.mutate()}>
-          Back up now
+          Back Up Now
         </Button>
       </div>
       {list.isPending ? (

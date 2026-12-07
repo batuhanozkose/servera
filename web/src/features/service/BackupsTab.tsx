@@ -98,7 +98,7 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
             </Button>
           )}
           <Button variant="primary" icon={<Archive className="size-3.5" />} loading={busy('logical')} onClick={() => create.mutate('logical')}>
-            Back up now
+            Back Up Now
           </Button>
         </div>
       </div>
@@ -271,7 +271,7 @@ function ImportDataSection({ ctx, onDone }: { ctx: ServicePanelContext; onDone: 
           />
         </Field>
         <Button type="submit" disabled={!url.trim()} loading={importData.isPending}>
-          Import data
+          Import Data
         </Button>
       </form>
       {importData.isPending && (

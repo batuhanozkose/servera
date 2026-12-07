@@ -83,10 +83,10 @@ export function VariablesEditor({
           {revealAll ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </IconButton>
         <Button size="md" icon={<FileText className="size-3.5" />} onClick={() => setRaw(true)}>
-          Raw editor
+          Edit as Text
         </Button>
         <Button size="md" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-          New variable
+          New Variable
         </Button>
       </div>
 
@@ -112,7 +112,7 @@ export function VariablesEditor({
             <div className="flex gap-2">
               <Button onClick={() => setRaw(true)}>Paste a .env file</Button>
               <Button variant="primary" onClick={() => setAdding(true)}>
-                New variable
+                New Variable
               </Button>
             </div>
           }

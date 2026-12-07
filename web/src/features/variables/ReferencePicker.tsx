@@ -30,14 +30,14 @@ export function ReferencePicker({ sources, onPick }: { sources: ReferenceSource[
     >
       <DM.Trigger asChild>
         <Button size="sm" variant="ghost" icon={<Braces className="size-3.5" />}>
-          Add reference
+          Add Reference
         </Button>
       </DM.Trigger>
       <DM.Portal>
         <DM.Content
           align="start"
           sideOffset={6}
-          className="z-50 max-h-80 w-72 overflow-y-auto rounded-[12px] bg-surface-2/60 p-1 shadow-pop animate-fade-in"
+          className="z-50 max-h-80 w-72 overflow-y-auto rounded-[12px] bg-material p-1.5 shadow-pop backdrop-blur-xl animate-fade-in"
         >
           {!active ? (
             <>

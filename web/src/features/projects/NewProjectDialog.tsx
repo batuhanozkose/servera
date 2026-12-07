@@ -24,7 +24,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   })
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="New project" description="A production environment is created automatically.">
+      <DialogContent title="New Project" description="A production environment is created automatically.">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -51,7 +51,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
-              Create project
+              Create Project
             </Button>
           </DialogFooter>
         </form>

@@ -101,6 +101,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   encrypted off-site copies with restore ([guide](guides/buckets.md), [ADR 0017](adr/0017-object-storage.md))
 - ✅ Language guides with tested examples: Node, Python, Go, PHP, Ruby, Java, Rust, static,
   Dockerfile ([languages](guides/languages.md), `scripts/languages-test.sh`)
+- ✅ Experience redesign: black-and-white visual language, sidebar window, Overview, inspector with an
+  Overview section, System Settings–style settings ([experience design](design/experience.md))
 - ⏳ Next: shared certificates across nodes, network/DNS logs
 
 ---

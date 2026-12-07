@@ -87,7 +87,7 @@ function NewEnvironmentDialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="New environment"
+        title="New Environment"
         description="Environments are isolated copies of your services with their own variables, domains and deployments."
       >
         {/* Mounted only while open, so its state starts fresh every time. */}
@@ -155,7 +155,7 @@ function NewEnvironmentForm({
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
-          Create environment
+          Create Environment
         </Button>
       </DialogFooter>
     </form>

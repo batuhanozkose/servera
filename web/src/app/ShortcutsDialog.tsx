@@ -3,16 +3,16 @@ import { Kbd } from '@/components/ui/Kbd'
 import { modKey } from '@/lib/platform'
 
 const shortcuts: Array<{ keys: string[]; label: string }> = [
-  { keys: [modKey, 'K'], label: 'Open the command palette (create services, jump to a service)' },
-  { keys: ['Esc'], label: 'Close the service panel or dialog' },
-  { keys: ['1–6'], label: 'Switch tabs in the service panel' },
+  { keys: [modKey, 'K'], label: 'Add an app, database or bucket, or go to a service' },
+  { keys: ['Esc'], label: 'Close the inspector or a dialog' },
+  { keys: ['1–5'], label: 'Switch sections in the inspector' },
   { keys: ['?'], label: 'Show keyboard shortcuts' },
 ]
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Keyboard shortcuts">
+      <DialogContent title="Keyboard Shortcuts">
         <ul className="flex flex-col divide-y divide-border">
           {shortcuts.map((s) => (
             <li key={s.label} className="flex items-center justify-between gap-4 py-2.5 text-[13px]">

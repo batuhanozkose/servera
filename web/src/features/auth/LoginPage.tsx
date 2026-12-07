@@ -25,7 +25,7 @@ export function LoginPage() {
   })
 
   return (
-    <AuthLayout title="Log in to Servera" subtitle="Welcome back. Enter your credentials to continue.">
+    <AuthLayout title="Sign in to Servera" subtitle="Your apps, on your servers.">
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -55,8 +55,8 @@ export function LoginPage() {
           />
         </Field>
         {login.error && <ErrorState message={errorMessage(login.error)} />}
-        <Button type="submit" variant="primary" className="mt-1 w-full" loading={login.isPending}>
-          Log in
+        <Button type="submit" variant="primary" className="mt-2 h-10 w-full text-[14px]" loading={login.isPending}>
+          Sign In
         </Button>
       </form>
     </AuthLayout>

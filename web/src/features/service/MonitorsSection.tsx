@@ -122,14 +122,14 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
                   Cancel
                 </Button>
                 <Button size="sm" type="submit" variant="primary" loading={create.isPending} disabled={threshold === ''}>
-                  Add monitor
+                  Add Monitor
                 </Button>
               </div>
             </form>
           ) : (
             <div>
               <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-                Add monitor
+                Add Monitor
               </Button>
             </div>
           )}

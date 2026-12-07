@@ -215,7 +215,7 @@ export function NotificationsSection() {
         {create.error && <ErrorState message={errorMessage(create.error)} />}
         <div>
           <Button type="submit" size="sm" variant="primary" icon={<Plus className="size-3.5" />} loading={create.isPending}>
-            Add channel
+            Add Channel
           </Button>
         </div>
       </form>

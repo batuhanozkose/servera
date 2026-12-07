@@ -16,6 +16,7 @@ import { useCancelDeployment, useDeploy, useDeployments, useRedeploy } from '@/l
 import { deploymentStatusInfo, isInProgress } from '@/lib/status'
 import type { Deployment } from '@/lib/types'
 import { LogViewer } from './LogViewer'
+import { triggerName } from '@/lib/triggers'
 import type { ServicePanelContext } from './ServicePanel'
 
 export function DeploymentsTab({
@@ -62,7 +63,7 @@ export function DeploymentsTab({
           action={
             ctx.node.config.source.type ? (
               <Button variant="primary" loading={actions.deploy.isPending} onClick={() => actions.deploy.mutate(service.id)}>
-                Deploy now
+                Deploy Now
               </Button>
             ) : undefined
           }
@@ -167,7 +168,7 @@ function DeploymentRow({
             <span className="truncate">{src.text || 'Deployment'}</span>
           </p>
           <p className="mt-0.5 text-xs text-fg-muted">
-            <span className="capitalize">{d.trigger}</span>
+            <span className="first-letter:uppercase">{triggerName(d.trigger)}</span>
             <span aria-hidden> · </span>
             <time dateTime={d.createdAt} title={absoluteTime(d.createdAt)}>
               {relativeTime(d.createdAt)}
@@ -194,7 +195,7 @@ function DeploymentRow({
           }}
         >
           <MenuItem icon={<ScrollText />} onSelect={onOpen}>
-            View logs
+            View Logs
           </MenuItem>
           <MenuSeparator />
           <MenuItem icon={<RotateCcw />} onSelect={() => actions.redeploy(d, false)}>
@@ -202,12 +203,12 @@ function DeploymentRow({
           </MenuItem>
           {!isCurrent && !isInProgress(d.status) && (
             <MenuItem icon={<Undo2 />} onSelect={() => actions.redeploy(d, true)}>
-              Rollback to this deployment
+              Rollback to This Deployment
             </MenuItem>
           )}
           {isInProgress(d.status) && (
             <MenuItem icon={<Ban />} danger onSelect={() => actions.cancel(d)}>
-              Cancel deployment
+              Cancel Deployment
             </MenuItem>
           )}
           {(d.status === 'active' || d.status === 'crashed') && (

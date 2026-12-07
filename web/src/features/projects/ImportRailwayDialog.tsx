@@ -253,7 +253,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
                 Back
               </Button>
               <Button type="submit" variant="primary" loading={loadPlan.isPending} disabled={!projectId}>
-                Review import
+                Review Import
               </Button>
             </DialogFooter>
           </form>

@@ -142,14 +142,14 @@ export function ApiTokensSection() {
               Cancel
             </Button>
             <Button size="sm" type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
-              Create token
+              Create Token
             </Button>
           </div>
         </form>
       ) : (
         <div>
           <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-            Create token
+            Create Token
           </Button>
         </div>
       )}

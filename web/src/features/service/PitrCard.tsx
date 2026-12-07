@@ -173,7 +173,7 @@ export function PitrCard({
               loading={restore.isPending}
               className={targetError ? 'mb-[22px]' : undefined}
             >
-              Restore to new database
+              Restore to New Database
             </Button>
           </form>
           {restore.isPending && (

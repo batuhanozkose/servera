@@ -36,7 +36,7 @@ export function ProjectSettingsDialog({
         <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
         <RD.Content
           aria-describedby={undefined}
-          className="fixed top-[6vh] left-1/2 z-50 flex max-h-[88vh] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 flex-col rounded-[14px] bg-surface-2/60 shadow-pop animate-fade-in focus:outline-none"
+          className="fixed top-[6vh] left-1/2 z-50 flex max-h-[88vh] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 flex-col rounded-[16px] bg-surface shadow-pop animate-fade-in focus:outline-none"
         >
           <div className="flex items-center justify-between px-5 pt-4">
             <RD.Title className="text-[15px] font-semibold tracking-tight">Project settings</RD.Title>
@@ -122,7 +122,7 @@ function GeneralSettings({ project }: { project: Project }) {
       </Field>
       <div>
         <Button type="submit" variant="primary" disabled={!dirty || !name.trim()} loading={save.isPending}>
-          Save changes
+          Save Changes
         </Button>
       </div>
     </form>
@@ -178,7 +178,7 @@ function DangerZone({ project, onDeleted }: { project: Project; onDeleted: () =>
         first; if a backup fails, nothing is deleted.
       </p>
       <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>
-        Delete project
+        Delete Project
       </Button>
       <ConfirmDialog
         open={open}

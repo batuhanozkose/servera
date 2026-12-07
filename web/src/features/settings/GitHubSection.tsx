@@ -154,7 +154,7 @@ export function GitHubSection() {
           <div className="flex items-center justify-between gap-3">
             <a href={status.data.installUrl} className="inline-flex">
               <Button size="sm" icon={<Plus className="size-4" />}>
-                Install on another account
+                Install on Another Account
               </Button>
             </a>
             <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(true)}>

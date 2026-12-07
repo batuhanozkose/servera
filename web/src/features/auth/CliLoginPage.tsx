@@ -31,7 +31,7 @@ export function CliLoginPage() {
 
   if (!code) {
     return (
-      <AuthLayout title="Connect the CLI" subtitle="Enter the code shown by `servera login`.">
+      <AuthLayout title="Connect the CLI" subtitle="Enter the code your terminal shows after servera login.">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -73,14 +73,14 @@ export function CliLoginPage() {
   }
 
   return (
-    <AuthLayout title="Authorize the Servera CLI" subtitle="A terminal is asking to act on your behalf.">
+    <AuthLayout title="Allow the CLI?" subtitle="A terminal is asking to act on your behalf.">
       {info.isPending ? (
         <p className="text-center text-[13px] text-fg-muted">Checking the code…</p>
       ) : info.error ? (
         <div className="flex flex-col gap-3">
           <ErrorState message={errorMessage(info.error)} />
           <Button className="w-full" onClick={() => setCode('')}>
-            Enter another code
+            Enter Another Code
           </Button>
         </div>
       ) : info.data.approved ? (
@@ -109,7 +109,7 @@ export function CliLoginPage() {
           {decide.error && <ErrorState message={errorMessage(decide.error)} />}
           <div className="flex gap-2">
             <Button className="flex-1" onClick={() => decide.mutate(false)} disabled={decide.isPending}>
-              Deny
+              Don’t Allow
             </Button>
             <Button
               variant="primary"
@@ -117,7 +117,7 @@ export function CliLoginPage() {
               onClick={() => decide.mutate(true)}
               loading={decide.isPending && decide.variables}
             >
-              Authorize
+              Allow
             </Button>
           </div>
         </div>

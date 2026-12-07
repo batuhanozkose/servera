@@ -90,7 +90,7 @@ export function CommandPalette({
       <RD.Portal>
         <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
         <RD.Content
-          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[14px] bg-surface-2/60 shadow-pop animate-fade-in focus:outline-none"
+          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-[18px] bg-material shadow-pop backdrop-blur-2xl backdrop-saturate-150 animate-scale-in focus:outline-none"
           aria-describedby={undefined}
         >
           <RD.Title className="sr-only">Create a service</RD.Title>
@@ -102,27 +102,27 @@ export function CommandPalette({
                   autoFocus
                   value={search}
                   onValueChange={setSearch}
-                  placeholder="What do you want to create?"
-                  className="h-12 flex-1 bg-transparent text-[14px] text-fg placeholder:text-fg-subtle focus:outline-none"
+                  placeholder="Add an app, database or bucket, or go to a service"
+                  className="h-14 flex-1 bg-transparent text-[17px] text-fg placeholder:text-fg-subtle focus:outline-none"
                 />
                 <Kbd>Esc</Kbd>
               </div>
               <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto p-1.5">
                 <Command.Empty className="px-3 py-8 text-center text-[13px] text-fg-muted">No results.</Command.Empty>
-                <Group heading="Deploy">
+                <Group heading="Apps">
                   <Item value="github repository repo git" onSelect={() => setMode('repo')}>
                     <Tile>
                       <GitHubMark className="size-4" />
                     </Tile>
-                    <span className="flex-1">GitHub repository</span>
-                    <span className="text-xs text-fg-subtle">owner/name or https URL</span>
+                    <span className="flex-1">From GitHub</span>
+                    <span className="text-xs text-fg-subtle">Builds every push</span>
                   </Item>
                   <Item value="docker image container" onSelect={() => setMode('image')}>
                     <Tile>
-                      <Container className="size-4 text-[#1d91e6]" />
+                      <Container className="size-4" />
                     </Tile>
-                    <span className="flex-1">Docker image</span>
-                    <span className="text-xs text-fg-subtle">from any registry</span>
+                    <span className="flex-1">From a Container Image</span>
+                    <span className="text-xs text-fg-subtle">Any registry</span>
                   </Item>
                 </Group>
                 <Group heading="Databases">
@@ -208,7 +208,7 @@ function Group({ heading, children }: { heading: string; children: React.ReactNo
   return (
     <Command.Group
       heading={heading}
-      className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-fg-subtle [&_[cmdk-group-heading]]:uppercase"
+      className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle"
     >
       {children}
     </Command.Group>
@@ -220,7 +220,7 @@ function Item({ value, onSelect, children }: { value: string; onSelect: () => vo
     <Command.Item
       value={value}
       onSelect={onSelect}
-      className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-[13px] text-fg data-[selected=true]:bg-surface-2"
+      className="group flex min-h-11 cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-1.5 text-[14px] text-fg data-[selected=true]:bg-accent data-[selected=true]:text-accent-fg [&[data-selected=true]_.text-fg-subtle]:text-accent-fg/70"
     >
       {children}
     </Command.Item>
@@ -229,7 +229,7 @@ function Item({ value, onSelect, children }: { value: string; onSelect: () => vo
 
 function Tile({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-surface-2">{children}</span>
+    <span className="inline-flex size-7 items-center justify-center rounded-[8px] bg-surface-3 text-fg">{children}</span>
   )
 }
 
@@ -345,7 +345,7 @@ function SourceForm({
           <Rocket className="size-3.5" aria-hidden /> Deploys to the current environment right away.
         </span>
         <Button type="submit" variant="primary" loading={pending} disabled={!valid}>
-          Create and deploy
+          Create and Deploy
         </Button>
       </div>
     </form>

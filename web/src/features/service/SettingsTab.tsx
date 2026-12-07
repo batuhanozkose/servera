@@ -122,9 +122,9 @@ function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
   if (nodes.isPending) return <Skeleton className="h-16 w-full" />
   if (list.length < 2 && current) {
     return (
-      <Section title="Node" id="settings-node">
+      <Section title="Server" id="settings-node">
         <p className="flex items-center gap-2 text-[13px] text-fg-muted">
-          <Server className="size-3.5" /> Runs on <span className="font-medium text-fg">{current.name}</span>, the only node.
+          <Server className="size-3.5" /> Runs on <span className="font-medium text-fg">{current.name}</span>, the only server.
         </p>
       </Section>
     )
@@ -132,12 +132,12 @@ function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
 
   return (
     <Section
-      title="Node"
+      title="Server"
       id="settings-node"
       description={
         hasVolume
-          ? 'The service stops, its volume is copied to the target node over the encrypted mesh and verified, then it starts there. A backup is taken first for databases. The old copy stays on the previous node.'
-          : 'The service is redeployed on the target node; traffic switches once it is healthy.'
+          ? 'The service stops, its data is copied to the other server over the private network and verified, then it starts there. Databases are backed up first. The old copy stays where it was.'
+          : 'The service starts on the other server; traffic switches once it is healthy.'
       }
     >
       <div className="flex items-center gap-2 rounded-[12px] bg-surface-2/60 px-3 py-2.5 text-[13px]">
@@ -423,7 +423,7 @@ function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: Servi
               Discard
             </Button>
             <Button size="sm" type="submit" variant="primary" loading={put.isPending}>
-              Save changes
+              Save Changes
             </Button>
           </div>
         </div>
@@ -523,7 +523,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
                   Cancel
                 </Button>
                 <Button size="sm" type="submit" variant="primary" loading={create.isPending} disabled={!hostname.trim()}>
-                  Add domain
+                  Add Domain
                 </Button>
               </div>
             </form>
@@ -539,7 +539,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
                 Generate domain
               </Button>
               <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-                Custom domain
+                Custom Domain
               </Button>
             </div>
           )}
@@ -725,14 +725,14 @@ function VolumeSection({ ctx }: { ctx: ServicePanelContext }) {
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={create.isPending} disabled={!mountPath.startsWith('/')}>
-              Add volume
+              Add Volume
             </Button>
           </div>
         </form>
       ) : (
         <div>
           <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-            Add volume
+            Add Volume
           </Button>
         </div>
       )}
@@ -768,7 +768,7 @@ function DangerZone({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: (
           ' A final backup of the database is taken in every environment where it runs; if a backup fails, nothing is deleted.'}
       </p>
       <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>
-        Delete service
+        Delete Service
       </Button>
       <ConfirmDialog
         open={open}
@@ -833,7 +833,7 @@ function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
       )}
       <div>
         <Button onClick={() => setOpen(true)} disabled={r?.status === 'running' || ctx.node.deployment?.status !== 'active'}>
-          Reset password
+          Reset Password
         </Button>
       </div>
       {reset.error && <ErrorState message={errorMessage(reset.error)} />}

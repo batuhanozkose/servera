@@ -151,7 +151,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
           </div>
           <div className="flex gap-2">
             <Button loading={mirror.isPending} onClick={() => mirror.mutate()}>
-              Copy now
+              Copy Now
             </Button>
             <Button
               onClick={() => setConfirmRestore(true)}

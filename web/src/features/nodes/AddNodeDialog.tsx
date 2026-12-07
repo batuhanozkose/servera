@@ -13,7 +13,7 @@ import type { NodeJoin } from '@/lib/types'
 export function AddNodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Add a node" description="Join another server to this installation." size="xl">
+      <DialogContent title="Add a Server" description="Join another server to this installation." size="xl">
         {/* Mounted only while open, so the one-time token is forgotten when the dialog closes. */}
         <AddNodeForm onDone={() => onOpenChange(false)} />
       </DialogContent>
@@ -61,7 +61,7 @@ function AddNodeForm({ onDone }: { onDone: () => void }) {
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
-          Create join command
+          Create Join Command
         </Button>
       </DialogFooter>
     </form>

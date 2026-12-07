@@ -1,0 +1,19 @@
+/** What started a deployment, in words (experience.md, "Language"). */
+export function triggerName(trigger: string): string {
+  const names: Record<string, string> = {
+    manual: 'deployed by hand',
+    push: 'from a push',
+    create: 'when created',
+    import: 'imported',
+    redeploy: 'redeployed',
+    rollback: 'rolled back',
+    config: 'after a settings change',
+    move: 'moved to another server',
+    schedule: 'on schedule',
+    'data-import': 'after its data was imported',
+    'password-rotation': 'after a password change',
+    'bucket-credentials': 'after new bucket credentials',
+    'bucket-recreated': 'after its bucket was recreated',
+  }
+  return names[trigger] ?? trigger
+}

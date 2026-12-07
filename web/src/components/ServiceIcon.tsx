@@ -26,17 +26,14 @@ export function ServiceIcon({
   const box = size === 'sm' ? 'size-6 rounded-md' : size === 'lg' ? 'size-10 rounded-xl' : 'size-8 rounded-lg'
   const glyph = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4'
   let content
-  let style: React.CSSProperties | undefined
+  // Monochrome: the glyph says what it is; colour is kept for state (experience.md).
   if (service.kind === 'bucket') {
-    style = { color: '#d9a326', backgroundColor: 'color-mix(in srgb, #d9a326 14%, transparent)' }
     content = <Archive className={glyph} />
   } else if (engine) {
-    style = { color: engine.color, backgroundColor: `color-mix(in srgb, ${engine.color} 14%, transparent)` }
     content = <Database className={glyph} />
   } else if (source?.type === 'repo') {
     content = <GitHubMark className={glyph} />
   } else if (source?.type === 'image') {
-    style = { color: '#1d91e6', backgroundColor: 'color-mix(in srgb, #1d91e6 14%, transparent)' }
     content = <Container className={glyph} />
   } else {
     content = <Box className={glyph} />
@@ -44,8 +41,7 @@ export function ServiceIcon({
   return (
     <span
       aria-hidden
-      style={style}
-      className={cn('inline-flex shrink-0 items-center justify-center border border-border bg-surface-2 text-fg', box, className)}
+      className={cn('inline-flex shrink-0 items-center justify-center bg-surface-3 text-fg', box, className)}
     >
       {content}
     </span>
