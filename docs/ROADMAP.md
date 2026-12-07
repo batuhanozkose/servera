@@ -81,7 +81,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   [ADR 0012](adr/0012-cli-and-mcp.md))
 - ✅ TCP proxies with Railway's variables and `*_PUBLIC_URL` connection strings ([guide](guides/tcp-proxy.md))
 - ✅ HTTP logs with request IDs, request/error-rate/latency metrics ([guide](guides/http-logs.md))
-- ⏳ Next: alerts and webhooks, database password rotation,
+- ✅ Webhooks (Slack, Discord, signed JSON) for deploy, crash, backup and monitor events, and metric
+  monitors ([alerts guide](guides/alerts.md))
+- ⏳ Next: database password rotation,
   file downloads, config as code, scoped tokens, automated restore drills, shared certificates
 
 ---
@@ -177,9 +179,11 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 ## M7: Observability and alerting
 
-- Logs: deploy, build, HTTP; search and filters; retention
-- Metrics: CPU, memory, disk, network per service and per node; history
-- Monitors and alerts (email, webhook, Slack, Discord, Telegram)
+- ✅ Logs: deploy, build, HTTP (in memory, 24 h) with search and filters; ⏳ retention/archiving
+- Metrics: CPU, memory, disk, network per service and per node; history (✅ HTTP metrics 24 h)
+- ✅ Monitors and alerts through webhooks with Slack and Discord formats ([alerts](guides/alerts.md));
+  ⏳ email and Telegram
+- ⏳ Alerts for full disks and node outages
 - Platform self-monitoring: control plane, agents, edge, disks, RAID, backups
 
 **Exit:** a crashing service, a full disk or a failed backup raises an alert within a minute.

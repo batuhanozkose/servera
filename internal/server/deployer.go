@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"strconv"
 	"sync"
 	"time"
@@ -103,6 +104,7 @@ func (d *deployer) logf(dep uuid.UUID, stream, format string, args ...any) {
 
 func (d *deployer) fail(dep Deployment, err error) {
 	d.srv.reportStatus(dep, "failure", err.Error())
+	d.srv.emitDeployment(dep, EventDeploymentFailed, err.Error())
 	d.srv.log.Warn("deployment failed", "deployment", dep.ID, "err", err)
 	d.logf(dep.ID, "deploy", "✖ %s", err)
 	_ = d.srv.store.SetDeploymentStatus(context.Background(), dep.ID, "failed", err.Error())
@@ -404,6 +406,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 			}
 			d.logf(dep.ID, "deploy", "✔ Deployment is live")
 			d.srv.reportStatus(cur, "success", "Deployed")
+			d.srv.emitDeployment(cur, EventDeploymentSucceeded, "")
 			d.srv.hub.PushAll(ctx)
 			go func() {
 				// Remove the drained previous deployment once its grace period is over.
@@ -442,11 +445,24 @@ func (s *Server) onNodeStatus(nodeID uuid.UUID, st protocol.NodeStatus) {
 				crashed = false
 			}
 		}
-		_, err = s.store.db.Exec(ctx, `UPDATE deployments SET status=CASE WHEN $2 THEN 'crashed' ELSE 'active' END,
+		rows, err := s.store.db.Query(ctx, `UPDATE deployments SET status=CASE WHEN $2 THEN 'crashed' ELSE 'active' END,
 			status_detail=CASE WHEN $2 THEN $3 ELSE '' END, updated_at=now()
-			WHERE id=$1 AND ((status='active' AND $2) OR (status='crashed' AND NOT $2))`, id, crashed, crashDetail(ws))
+			WHERE id=$1 AND ((status='active' AND $2) OR (status='crashed' AND NOT $2)) RETURNING `+deploymentCols, id, crashed, crashDetail(ws))
 		if err != nil {
 			s.log.Error("update deployment health", "err", err)
+			continue
+		}
+		changed, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deployment, error) { return scanDeployment(r) })
+		if err != nil {
+			s.log.Error("update deployment health", "err", err)
+			continue
+		}
+		for _, d := range changed {
+			if crashed {
+				s.emitDeployment(d, EventDeploymentCrashed, crashDetail(ws))
+			} else {
+				s.emitDeployment(d, EventDeploymentRecovered, "")
+			}
 		}
 	}
 }

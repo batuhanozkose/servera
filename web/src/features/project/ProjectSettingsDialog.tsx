@@ -15,6 +15,7 @@ import { relativeTime } from '@/lib/format'
 import { keys, usePatchSharedVariables, useSharedVariables } from '@/lib/queries'
 import type { Environment, Project } from '@/lib/types'
 import { VariablesEditor } from '../variables/VariablesEditor'
+import { WebhooksSettings } from './WebhooksSettings'
 
 export function ProjectSettingsDialog({
   open,
@@ -51,6 +52,7 @@ export function ProjectSettingsDialog({
               <TabsTrigger value="general">General</TabsTrigger>
               <TabsTrigger value="shared">Shared variables</TabsTrigger>
               <TabsTrigger value="environments">Environments</TabsTrigger>
+              <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
               <TabsTrigger value="danger">Danger</TabsTrigger>
             </TabsList>
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
@@ -73,6 +75,9 @@ export function ProjectSettingsDialog({
                   ))}
                 </ul>
                 <p className="mt-3 text-xs text-fg-subtle">Create environments from the environment switcher in the top bar.</p>
+              </TabsContent>
+              <TabsContent value="webhooks">
+                <WebhooksSettings projectId={project.id} />
               </TabsContent>
               <TabsContent value="danger">
                 <DangerZone project={project} onDeleted={() => onOpenChange(false)} />

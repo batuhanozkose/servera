@@ -146,6 +146,7 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 	if err := s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestBackup, req, nil, &res); err != nil {
 		_ = s.store.FinishBackup(context.Background(), b.ID, "failed", err.Error(), "", "", 0)
 		b.Status, b.StatusDetail = "failed", err.Error()
+		s.emitBackupFailed(b, err.Error())
 		return b, err
 	}
 	_ = s.store.FinishBackup(context.Background(), b.ID, "succeeded", "", res.Location, res.SHA256, res.SizeBytes)
@@ -154,6 +155,7 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 		if res.OffsiteError != "" {
 			status, detail = "failed", res.OffsiteError
 			s.log.Warn("off-site copy failed, will retry", "backup", b.ID, "err", res.OffsiteError)
+			s.emitBackupFailed(b, "the backup succeeded but its off-site copy failed (will retry): "+res.OffsiteError)
 		}
 		_ = s.store.SetBackupOffsite(context.Background(), b.ID, req.OffsiteKey, status, detail)
 	}

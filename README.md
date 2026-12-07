@@ -33,6 +33,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Connecting GitHub](docs/guides/github.md)
 - [TCP proxies](docs/guides/tcp-proxy.md)
 - [HTTP logs and request metrics](docs/guides/http-logs.md)
+- [Alerts: webhooks and monitors](docs/guides/alerts.md)
 - [The servera CLI](docs/guides/cli.md)
 - [The MCP server for AI agents](docs/guides/mcp.md)
 - [Running on several servers](docs/guides/multi-node.md)

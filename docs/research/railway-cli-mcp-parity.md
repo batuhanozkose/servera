@@ -75,6 +75,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `completion` | ✅ | |
 | `upgrade`, `autoupdate`, `starship` | ⏳ | release packaging comes with M14 |
 | ➕ | `backup list/create/restore` | |
+| ➕ | `webhook list/add/test/delete`, `monitor list/add/delete` | Railway has these in the dashboard and MCP only |
 | ➕ | `node list`, `metrics --all` | |
 
 ## MCP tools
@@ -105,8 +106,8 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `create-tcp-proxy`, `list-tcp-proxies`, `delete-tcp-proxy` | ✅ | |
 | `http-requests`, `http-error-rate`, `http-response-time` | ✅ | last 24 hours |
 | `get-trace`, `list-traces`, `get-tracing`, `get-tracing-coverage`, `set-service-tracing` | ⏳ M7 | |
-| `create-webhook`, `list-webhooks`, `update-webhook`, `delete-webhook`, `test-webhook` | ⏳ M9 | |
-| `create-monitor`, `list-monitors`, `update-monitor`, `delete-monitor` | ⏳ M7 | alerting |
+| `create-webhook`, `list-webhooks`, `update-webhook`, `delete-webhook`, `test-webhook` | ✅ | [alerts guide](../guides/alerts.md); Slack and Discord formats |
+| `create-monitor`, `list-monitors`, `update-monitor`, `delete-monitor` | ✅ | CPU, memory, restarts, HTTP error rate/latency/traffic |
 | `create-bucket`, `update-bucket`, `delete-bucket`, `get-bucket-credentials`, `reset-bucket-credentials` | ⏳ | object storage template |
 | `get-staged-changes`, `accept-deploy`, `discard-staged-changes` | ✖ | Servera applies changes directly; config as code (M9) covers review |
 | `list-feature-flags`, `get-feature-flag`, `set-feature-flag`, `delete-feature-flag`, `list-beta-features`, `set-beta-feature` | ✖ | Railway product features |

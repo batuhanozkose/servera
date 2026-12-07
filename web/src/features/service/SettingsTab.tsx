@@ -14,6 +14,7 @@ import { api, errorMessage } from '@/lib/api'
 import { bytes, relativeTime } from '@/lib/format'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig, SourceType } from '@/lib/types'
+import { MonitorsSection } from './MonitorsSection'
 import type { ServicePanelContext } from './ServicePanel'
 
 export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: () => void }) {
@@ -32,6 +33,7 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
       )}
       <DomainsSection ctx={ctx} />
       <TCPProxySection ctx={ctx} />
+      <MonitorsSection ctx={ctx} />
       <VolumeSection ctx={ctx} />
       <DangerZone ctx={ctx} onDeleted={onDeleted} />
     </div>

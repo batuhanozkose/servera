@@ -14,6 +14,9 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  Webhook,
+  WebhookDelivery,
+  Monitor,
   HTTPMetrics,
   HTTPLogEntry,
   Environment,
@@ -197,6 +200,20 @@ export const api = {
     request<{ entries: HTTPLogEntry[]; warnings: string[] | null }>('GET', `/services/${id}/http-logs`, {
       query: { ...env(environmentId), limit: String(limit) },
     }),
+  webhooks: (projectId: UUID) => request<{ webhooks: Webhook[]; events: string[] }>('GET', `/projects/${projectId}/webhooks`),
+  createWebhook: (projectId: UUID, input: { url: string; events: string[] }) =>
+    request<{ webhook: Webhook; secret: string }>('POST', `/projects/${projectId}/webhooks`, { body: input }),
+  updateWebhook: (id: UUID, input: { url?: string; events?: string[]; enabled?: boolean }) =>
+    request<Webhook>('PATCH', `/webhooks/${id}`, { body: input }),
+  deleteWebhook: (id: UUID) => request<void>('DELETE', `/webhooks/${id}`),
+  testWebhook: (id: UUID) => request<WebhookDelivery>('POST', `/webhooks/${id}/test`),
+  monitors: (id: UUID, environmentId: UUID) =>
+    request<{ monitors: Monitor[]; metrics: Record<string, string> }>('GET', `/services/${id}/monitors`, { query: env(environmentId) }),
+  createMonitor: (id: UUID, environmentId: UUID, input: { metric: string; comparison: string; threshold: number; durationMinutes: number; name?: string }) =>
+    request<Monitor>('POST', `/services/${id}/monitors`, { query: env(environmentId), body: input }),
+  updateMonitor: (id: UUID, input: Partial<{ enabled: boolean; threshold: number; durationMinutes: number }>) =>
+    request<Monitor>('PATCH', `/monitors/${id}`, { body: input }),
+  deleteMonitor: (id: UUID) => request<void>('DELETE', `/monitors/${id}`),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

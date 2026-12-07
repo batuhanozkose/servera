@@ -258,6 +258,43 @@ export interface HTTPLogEntry {
   requestId?: string
 }
 
+export interface Webhook {
+  id: UUID
+  projectId: UUID
+  url: string
+  format: 'servera' | 'slack' | 'discord' | string
+  events: string[]
+  enabled: boolean
+  lastStatus: string
+  lastError: string
+  lastDeliveryAt: ISODate | null
+  createdAt: ISODate
+}
+
+export interface WebhookDelivery {
+  id: UUID
+  event: string
+  statusCode: number
+  error: string
+  attempts: number
+  durationMs: number
+  createdAt: ISODate
+}
+
+export interface Monitor {
+  id: UUID
+  name: string
+  metric: string
+  comparison: 'above' | 'below' | string
+  threshold: number
+  durationMinutes: number
+  enabled: boolean
+  state: 'ok' | 'alerting' | string
+  lastValue: number | null
+  lastCheckedAt: ISODate | null
+  stateChangedAt: ISODate | null
+}
+
 export interface TCPProxy {
   id: UUID
   serviceId: UUID

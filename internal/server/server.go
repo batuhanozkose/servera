@@ -55,6 +55,7 @@ type Server struct {
 	deployer     *deployer
 	github       *ghClient
 	cli          *cliLogins
+	monitors     *monitorTracker
 	web          http.Handler
 	loginLimiter *limiter
 }
@@ -65,6 +66,7 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s.deployer = newDeployer(s)
 	s.github = newGHClient(s)
 	s.cli = &cliLogins{byCode: map[string]*cliLogin{}}
+	s.monitors = newMonitorTracker()
 	if s.cfg.DataDir == "" {
 		s.cfg.DataDir = "/var/lib/servera-server"
 	}
@@ -79,6 +81,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.deployer.run(ctx)
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
+	go s.runMonitors(ctx)
 	if s.cfg.ControlPlaneDBContainer != "" {
 		go s.runControlPlaneBackups(ctx)
 	}

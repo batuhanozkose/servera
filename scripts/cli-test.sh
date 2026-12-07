@@ -199,6 +199,39 @@ expect "psql through the public TCP proxy" "42" "$OUT"
 if "$CLI" variable list -s PostgreSQL --kv | grep -q '^DATABASE_PUBLIC_URL='; then fail "public URL left behind"; fi
 echo "ok: tcp-proxy delete removes the public URL"
 
+step "Webhooks and monitors"
+# A receiver on the system network prints every delivery as one JSON line.
+docker rm -f servera-hook-receiver >/dev/null 2>&1 || true
+docker run -d --name servera-hook-receiver --network servera-system python:3.13-alpine python -u -c '
+import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        print(json.dumps({"headers": dict(self.headers), "body": body}), flush=True)
+        self.send_response(204); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(("", 8080), H).serve_forever()' >/dev/null
+HOOK=$("$CLI" webhook add http://servera-hook-receiver:8080/hook --json)
+SECRET=$(echo "$HOOK" | json 'd["secret"]')
+eventually "webhook test delivery" sh -c '"$0" webhook test | grep -q Delivered' "$CLI"
+received() { docker logs servera-hook-receiver 2>/dev/null | grep -q "$1"; }
+"$CLI" redeploy -y -s web >/dev/null
+eventually "webhook receives deployment.succeeded" received 'deployment.succeeded'
+docker logs servera-hook-receiver 2>/dev/null | grep 'deployment.succeeded' | head -1 | python3 -c '
+import sys, json, hmac, hashlib
+d = json.loads(sys.stdin.readline()); h = {k.lower(): v for k, v in d["headers"].items()}
+want = "sha256=" + hmac.new(sys.argv[1].encode(), (h["x-servera-timestamp"] + "." + d["body"]).encode(), hashlib.sha256).hexdigest()
+assert hmac.compare_digest(h["x-servera-signature"], want), "bad signature"
+ev = json.loads(d["body"]); assert ev["service"]["name"] == "web" and ev["type"] == "deployment.succeeded", ev
+print("ok: webhook signature and payload verified")' "$SECRET"
+for _ in 1 2 3 4 5; do curl -s -o /dev/null "http://$DOMAIN/"; done
+"$CLI" monitor add http_requests --threshold 0 --for 1 -s web --name "traffic check" >/dev/null
+expect "monitor list" "traffic check" "$("$CLI" monitor list -s web)"
+for _ in $(seq 1 12); do curl -s -o /dev/null "http://$DOMAIN/"; sleep 5; received 'monitor.triggered' && break; done
+eventually "monitor triggers and notifies" received 'monitor.triggered'
+expect "monitor state is alerting" "alerting" "$("$CLI" monitor list -s web)"
+docker rm -f servera-hook-receiver >/dev/null
+
 step "MCP server"
 python3 - "$CLI" <<'PY'
 import json, subprocess, sys
@@ -256,6 +289,8 @@ expect("mcp fetch-docs", "# ", tool("fetch-docs", path="guides/backups.md"))
 expect("mcp http-requests", '"requests"', tool("http-requests", service="web", since="1h"))
 expect("mcp http-response-time", "p95Ms", tool("http-response-time", service="web"))
 expect("mcp get-logs http", "GET", tool("get-logs", service="web", type="http", lines=10))
+expect("mcp list-webhooks", "servera-hook-receiver", tool("list-webhooks"))
+expect("mcp list-monitors", "traffic check", tool("list-monitors", service="web"))
 expect("mcp get-service-config", '"deploy"', tool("get-service-config", service="web"))
 expect("mcp update-service", '"replicas": 1', tool("update-service", service="web", config={"deploy": {"replicas": 1}}))
 p.stdin.close(); p.wait(timeout=10)
