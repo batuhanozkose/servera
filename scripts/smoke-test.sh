@@ -94,15 +94,15 @@ psql "create table smoke(v text); insert into smoke values ('kept')" >/dev/null
 B=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
 [ "$(echo "$B" | json 'd["status"]')" = "succeeded" ] && ok "backup $(echo "$B" | json 'd["location"]') ($(echo "$B" | json 'd["sizeBytes"]') bytes)"
 psql "delete from smoke" >/dev/null
-[ "$(psql 'select count(*) from smoke')" = "0" ] && ok "row deleted"
+[ "$(psql 'select count(*) from smoke')" = "0" ] && ok "row deleted" || fail "row deleted"
 api POST "/backups/$(echo "$B" | json 'd["id"]')/restore" >/dev/null
-[ "$(psql 'select v from smoke')" = "kept" ] && ok "row restored from backup"
+[ "$(psql 'select v from smoke')" = "kept" ] && ok "row restored from backup" || fail "row restored from backup"
 
 step "3. Build $REPO/$ROOT_DIR with Railpack"
 APP=$(api POST "/projects/$PID/services" "{\"name\":\"web\",\"source\":{\"type\":\"repo\",\"repo\":\"$REPO\",\"branch\":\"$BRANCH\",\"rootDir\":\"$ROOT_DIR\"}}" | json 'd["id"]')
 api PATCH "/services/$APP/variables?environment=$ENV" '{"set":{"DATABASE_URL":"${{Postgres.DATABASE_URL}}"}}' >/dev/null
 RESOLVED=$(api GET "/services/$APP/variables?environment=$ENV" | json 'd["resolved"]["DATABASE_URL"]')
-[[ "$RESOLVED" == postgresql://postgres:*@postgres.servera.internal:5432/app ]] && ok "DATABASE_URL reference resolves"
+[[ "$RESOLVED" == postgresql://postgres:*@postgres.servera.internal:5432/app ]] && ok "DATABASE_URL reference resolves" || fail "DATABASE_URL reference resolves"
 AHOST=$(api POST "/services/$APP/domains?environment=$ENV" '{}' | json 'd["hostname"]')
 api POST "/services/$APP/deployments?environment=$ENV" >/dev/null
 wait_deploy "$APP" "$ENV"

@@ -351,6 +351,10 @@ func (s *Server) tlsMode(host string) string {
 	if s.cfg.DisableTLS || host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return "none"
 	}
+	switch s.cfg.TLSMode {
+	case "internal", "none":
+		return s.cfg.TLSMode // private networks: Caddy's own CA, or plain HTTP
+	}
 	return "acme"
 }
 

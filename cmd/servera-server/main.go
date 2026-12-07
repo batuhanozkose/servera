@@ -67,6 +67,7 @@ func run(log *slog.Logger) error {
 		PanelDomain:             env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:           env.String("SERVERA_PANEL_UPSTREAM", ""),
 		DisableTLS:              env.Bool("SERVERA_DISABLE_TLS", false),
+		TLSMode:                 env.String("SERVERA_TLS_MODE", "acme"),
 		DevOrigin:               env.String("SERVERA_DEV_ORIGIN", ""),
 		GitHubToken:             env.String("SERVERA_GITHUB_TOKEN", ""),
 		BootstrapNodeName:       env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),

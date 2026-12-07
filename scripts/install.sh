@@ -31,6 +31,10 @@
 #   --registry-user U     registry login for private images (with --registry-token)
 #   --registry-token T    a GitHub token with read:packages (private images only)
 #   --build               build the images from source instead of pulling releases
+#   --images FILE         offline install: load the images from a `docker save` archive
+#                         (servera-server and servera-agent of --version) instead of pulling
+#   --tls MODE            acme (Let's Encrypt, default), internal (own CA, for servers that are
+#                         not reachable from the internet) or none
 #   --ref REF             with --build: git branch/tag (default: main)
 #   --repo URL            with --build: git repository (default: https://github.com/tayfunerbilen/servera.git)
 #   --no-firewall         do not touch the firewall
@@ -53,6 +57,8 @@ REGISTRY=ghcr.io/tayfunerbilen/servera
 REGISTRY_USER=""
 REGISTRY_TOKEN=""
 BUILD=0
+IMAGES_FILE=""
+TLS_MODE=""
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -69,6 +75,8 @@ while [ $# -gt 0 ]; do
     --registry-user)  REGISTRY_USER=$2; shift 2 ;;
     --registry-token) REGISTRY_TOKEN=$2; shift 2 ;;
     --build)        BUILD=1; shift ;;
+    --images)       IMAGES_FILE=$2; shift 2 ;;
+    --tls)          TLS_MODE=$2; shift 2 ;;
     --repo)         REPO=$2; shift 2 ;;
     --no-firewall)  FIREWALL=0; shift ;;
     --join)         JOIN_URL=${2%/}; shift 2 ;;
@@ -125,11 +133,17 @@ if [ -n "$JOIN_URL" ]; then
 else
   ask PANEL_DOMAIN "Dashboard hostname (e.g. servera.example.com)"
   ask APPS_DOMAIN "Base domain for apps (e.g. apps.example.com, needs wildcard DNS)"
-  ask EMAIL "Email for Let's Encrypt"
+  case ${TLS_MODE:-${SERVERA_TLS_MODE:-acme}} in
+    acme|internal|none) ;;
+    *) die "--tls must be acme, internal or none" ;;
+  esac
+  if [ "${TLS_MODE:-${SERVERA_TLS_MODE:-acme}}" = acme ]; then
+    ask EMAIL "Email for Let's Encrypt"
+  fi
   for d in "$PANEL_DOMAIN" "$APPS_DOMAIN"; do
     [[ $d =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "invalid domain: $d"
   done
-  [[ $EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid email: $EMAIL"
+  [ -z "$EMAIL" ] || [[ $EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid email: $EMAIL"
 fi
 
 if [ "$UPGRADE" -eq 0 ]; then
@@ -268,6 +282,7 @@ elif [ "$UPGRADE" -eq 0 ]; then
     echo "SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN"
     echo "SERVERA_BASE_DOMAIN=$APPS_DOMAIN"
     echo "SERVERA_ACME_EMAIL=$EMAIL"
+    echo "SERVERA_TLS_MODE=${TLS_MODE:-acme}"
     echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
     echo "SERVERA_GITHUB_TOKEN="
     echo "SERVERA_SERVER_IMAGE="
@@ -277,6 +292,10 @@ elif [ "$UPGRADE" -eq 0 ]; then
 else
   sed -i "s|^SERVERA_PANEL_DOMAIN=.*|SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN|; s|^SERVERA_BASE_DOMAIN=.*|SERVERA_BASE_DOMAIN=$APPS_DOMAIN|; s|^SERVERA_ACME_EMAIL=.*|SERVERA_ACME_EMAIL=$EMAIL|" "$SERVERA_DIR/.env"
   grep -q '^SERVERA_MESH_ENDPOINT=' "$SERVERA_DIR/.env" || echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820" >> "$SERVERA_DIR/.env"
+  if [ -n "$TLS_MODE" ]; then
+    grep -q '^SERVERA_TLS_MODE=' "$SERVERA_DIR/.env" && sed -i "s|^SERVERA_TLS_MODE=.*|SERVERA_TLS_MODE=$TLS_MODE|" "$SERVERA_DIR/.env" ||
+      echo "SERVERA_TLS_MODE=$TLS_MODE" >> "$SERVERA_DIR/.env"
+  fi
 fi
 chmod 600 "$SERVERA_DIR/.env"
 
@@ -303,14 +322,22 @@ else
   VERSION=$VERSION_TAG
   NEW_SERVER=$REGISTRY-server:$VERSION_TAG
   NEW_AGENT=$REGISTRY-agent:$VERSION_TAG
-  if [ -n "$REGISTRY_TOKEN" ]; then
+  if [ -n "$IMAGES_FILE" ]; then
+    [ -f "$IMAGES_FILE" ] || die "no such file: $IMAGES_FILE"
+    log "Loading images from $IMAGES_FILE"
+    docker load -q -i "$IMAGES_FILE" >/dev/null || die "cannot load $IMAGES_FILE"
+    docker image inspect "$NEW_AGENT" >/dev/null 2>&1 || die "$IMAGES_FILE does not contain $NEW_AGENT"
+    [ -n "$JOIN_URL" ] || docker image inspect "$NEW_SERVER" >/dev/null 2>&1 || die "$IMAGES_FILE does not contain $NEW_SERVER"
+  elif [ -n "$REGISTRY_TOKEN" ]; then
     log "Logging in to ${REGISTRY%%/*}"
     printf '%s' "$REGISTRY_TOKEN" | docker login "${REGISTRY%%/*}" -u "${REGISTRY_USER:-token}" --password-stdin >/dev/null ||
       die "registry login failed; check the token (it needs read:packages)"
   fi
-  log "Pulling Servera $VERSION_TAG"
-  docker pull -q "$NEW_AGENT" >/dev/null || die "cannot pull $NEW_AGENT (private images need --registry-user and --registry-token)"
-  [ -n "$JOIN_URL" ] || docker pull -q "$NEW_SERVER" >/dev/null || die "cannot pull $NEW_SERVER"
+  if [ -z "$IMAGES_FILE" ]; then
+    log "Pulling Servera $VERSION_TAG"
+    docker pull -q "$NEW_AGENT" >/dev/null || die "cannot pull $NEW_AGENT (private images need --registry-user and --registry-token)"
+    [ -n "$JOIN_URL" ] || docker pull -q "$NEW_SERVER" >/dev/null || die "cannot pull $NEW_SERVER"
+  fi
   if command -v cosign >/dev/null 2>&1; then
     cosign verify "$NEW_AGENT" --certificate-identity-regexp 'https://github.com/tayfunerbilen/servera/' \
       --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1 &&

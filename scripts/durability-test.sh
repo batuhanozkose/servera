@@ -79,7 +79,7 @@ for _ in $(seq 1 30); do
 done
 [ -n "$SAVED" ] || fail "could not save the SFTP target"
 ok "target saved after a write/read/delete test"
-[ "$(api GET /settings/recovery-key | json 'd["identity"][:17]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available"
+[ "$(api GET /settings/recovery-key | json 'd["identity"][:16]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available" || fail "recovery key available"
 
 step "Postgres with WAL archiving"
 P=$(api POST /projects "{\"name\":\"durability $(date +%H%M%S)\"}")
@@ -87,7 +87,7 @@ PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environ
 DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
 wait_active "$DB" "$ENV"
 for _ in $(seq 1 30); do psql_in "$DB" "select 1" >/dev/null 2>&1 && break; sleep 1; done
-[ "$(psql_in "$DB" 'show archive_mode')" = "on" ] && ok "archive_mode=on"
+[ "$(psql_in "$DB" 'show archive_mode')" = "on" ] && ok "archive_mode=on" || fail "archive_mode=on"
 
 step "Base backup, then writes A and B"
 B=$(api POST "/services/$DB/base-backups?environment=$ENV&wait=true")
@@ -115,8 +115,8 @@ wait_active "$NEW" "$ENV"
 for _ in $(seq 1 30); do psql_in "$NEW" "select 1" >/dev/null 2>&1 && break; sleep 1; done
 ROWS=$(psql_in "$NEW" "select string_agg(name, ',' order by name) from events")
 [ "$ROWS" = "A" ] && ok "restored database has A and not B" || fail "restored rows: '$ROWS' (want A)"
-[ "$(psql_in "$NEW" 'select pg_is_in_recovery()')" = "f" ] && ok "restored database is promoted and writable"
-[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "source database untouched (A,B)"
+[ "$(psql_in "$NEW" 'select pg_is_in_recovery()')" = "f" ] && ok "restored database is promoted and writable" || fail "restored database is promoted and writable"
+[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "source database untouched (A,B)" || fail "source database untouched (A,B)"
 
 step "Point-in-time restore to 'now' (no writes after the target)"
 psql_in "$DB" "insert into events(name) values ('C')" >/dev/null
@@ -131,17 +131,17 @@ ROWS=$(psql_in "$NEW3" "select string_agg(name, ',' order by name) from events")
 step "Restore a logical backup from the off-site copy only"
 L=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
 LOC=$(echo "$L" | json 'd["location"]'); LID=$(echo "$L" | json 'd["id"]')
-[ "$(echo "$L" | json 'd["offsiteStatus"]')" = "uploaded" ] && ok "logical backup uploaded off-site"
+[ "$(echo "$L" | json 'd["offsiteStatus"]')" = "uploaded" ] && ok "logical backup uploaded off-site" || fail "logical backup uploaded off-site"
 on_agents "rm -f /var/lib/servera/backups/$LOC"
 psql_in "$DB" "delete from events" >/dev/null
 api POST "/backups/$LID/restore" >/dev/null
-[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B,C" ] && ok "restored from off-site after the local file was deleted"
+[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B,C" ] && ok "restored from off-site after the local file was deleted" || fail "restored from off-site after the local file was deleted"
 
 step "Restore drill from the off-site copy"
 D=$(api POST "/services/$DB/backups/drills?environment=$ENV&wait=true")
 [ "$(echo "$D" | json 'd["status"]')" = "succeeded" ] || fail "drill failed: $(echo "$D" | json 'd["detail"]')"
 [ "$(echo "$D" | json 'd["source"]')" = "off-site" ] && ok "drill restored the off-site copy: $(echo "$D" | json 'd["detail"]')" || fail "drill did not use the off-site copy"
-[ "$(echo "$D" | json 'd["tables"]')" -ge 1 ] && ok "drill found the restored tables"
+[ "$(echo "$D" | json 'd["tables"]')" -ge 1 ] && ok "drill found the restored tables" || fail "drill found the restored tables"
 
 step "Disaster: database and local backup files lost, recover from off-site only"
 SRC_DEP=$(api GET "/services/$DB/deployments?environment=$ENV&limit=1" | json 'd[0]["id"]')

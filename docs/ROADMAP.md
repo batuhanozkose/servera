@@ -233,9 +233,10 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 ## M11: Installer and operations
 
-- One-line installer for Ubuntu 24.04/26.04 LTS (single node), join command for extra nodes
+- ✅ One-line installer for Ubuntu 24.04/26.04 LTS (single node), join command for extra nodes;
+  ✅ offline installs and internal TLS; ✅ tested on a fresh Ubuntu 26.04 VM (`scripts/vm-install-test.sh`)
 - Host bootstrap and hardening: SSH, firewall, unattended upgrades, Docker, RAID/SMART checks
-- Servera self-upgrade with rollback; control-plane backup and disaster-recovery runbook
+- ✅ Servera self-upgrade with rollback; ✅ control-plane backup and disaster-recovery runbook
 - Operator documentation
 
 **Exit:** a clean Ubuntu VM goes from zero to a working Servera in one command; upgrade and DR drills pass.

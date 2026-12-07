@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Installs Servera on a fresh Ubuntu 26.04 virtual machine (Lima, macOS) exactly as on a real
+# server, then checks it end to end:
+#   1. builds release-like images (servera-{server,agent}:VERSION) and saves them as an offline
+#      bundle, the way `install.sh --images` expects
+#   2. creates a clean VM (no shared folders), copies install.sh and the bundle into it
+#   3. runs the installer (firewall, Docker, secrets, internal TLS because the VM is not
+#      reachable from the internet)
+#   4. creates the owner, deploys an app with a generated domain and fetches it over HTTPS
+#   5. runs the installer again (idempotent: an upgrade to the same version)
+#   6. upgrades to a second version with /opt/servera/upgrade.sh
+#   7. reboots the VM and checks that Servera and the app come back on their own
+#
+# Needs Lima (brew install lima). Usage: scripts/vm-install-test.sh [--keep]
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+VM=servera-vm
+KEEP=0
+[ "${1:-}" = "--keep" ] && KEEP=1
+REG=ghcr.io/tayfunerbilen/servera
+V1=v0.0.0-vmtest.1
+V2=v0.0.0-vmtest.2
+WORK=$(mktemp -d)
+ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+
+step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
+ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
+fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
+vm() { limactl shell --workdir / "$VM" "$@"; }
+vmsh() { vm sudo bash -c "$1"; }
+# check DESC NEEDLE SHELL-COMMAND: fails the test unless the command's output contains NEEDLE.
+check() {
+  local out
+  out=$(vmsh "$3" 2>&1 || true)
+  if grep -qF -- "$2" <<<"$out"; then ok "$1"; else fail "$1: expected '$2' in: $(tail -c 400 <<<"$out")"; fi
+}
+
+cleanup() {
+  if [ "$KEEP" -eq 0 ]; then
+    limactl delete -f "$VM" >/dev/null 2>&1 || true
+  else
+    echo "VM kept: limactl shell $VM"
+  fi
+  rm -f "$WORK"/*.tar
+}
+trap cleanup EXIT
+
+command -v limactl >/dev/null || fail "install Lima first: brew install lima"
+
+step "Build $V1 and $V2 images (linux/$ARCH) as offline bundles"
+for v in "$V1" "$V2"; do
+  for t in server agent; do
+    docker build -q -f "$ROOT/deploy/docker/Dockerfile" --target "$t" --platform "linux/$ARCH" \
+      --build-arg VERSION="$v" -t "$REG-$t:$v" "$ROOT" >/dev/null
+  done
+  docker save -o "$WORK/servera-$v.tar" "$REG-server:$v" "$REG-agent:$v"
+done
+ok "bundles: $(du -sh "$WORK"/*.tar | awk '{print $1}' | paste -sd' ' -)"
+
+step "Fresh Ubuntu 26.04 VM"
+limactl delete -f "$VM" >/dev/null 2>&1 || true
+limactl create --name "$VM" --cpus 4 --memory 6 --disk 40 --mount-none --tty=false template://ubuntu-26.04 >/dev/null 2>&1
+limactl start "$VM" >/dev/null 2>&1
+vm grep PRETTY_NAME /etc/os-release
+limactl copy "$ROOT/scripts/install.sh" "$VM:/tmp/install.sh"
+limactl copy "$WORK/servera-$V1.tar" "$VM:/tmp/servera-$V1.tar"
+limactl copy "$WORK/servera-$V2.tar" "$VM:/tmp/servera-$V2.tar"
+ok "VM up, files copied"
+
+step "Install $V1"
+vmsh "bash /tmp/install.sh --version $V1 --images /tmp/servera-$V1.tar --panel-domain servera.test --apps-domain apps.servera.test --tls internal --yes" 2>&1 | tail -15
+check "control plane healthy on $V1" "\"$V1\"" "curl -fsS http://127.0.0.1:8080/healthz"
+check "firewall active" "Status: active" "ufw status"
+check "secrets file is private (600)" "600" "stat -c %a /opt/servera/.env"
+check "Docker live-restore on" '"live-restore": true' "cat /etc/docker/daemon.json"
+
+step "Owner, a deployed app, HTTPS through the edge"
+# Through the edge over HTTPS: the session cookie is Secure.
+API="curl -fsSk --resolve servera.test:443:127.0.0.1 -c /tmp/jar -b /tmp/jar -H Content-Type:application/json -H Origin:https://servera.test https://servera.test/api/v1"
+vmsh "$API/setup -d '{\"email\":\"owner@example.com\",\"name\":\"Owner\",\"password\":\"vm-test-password-123\"}' >/dev/null"
+PROJECT=$(vmsh "$API/projects -d '{\"name\":\"vmtest\"}'" | python3 -c 'import sys,json; print(json.load(sys.stdin)["project"]["id"])')
+SVC=$(vmsh "$API/projects/$PROJECT/services -d '{\"name\":\"hello\",\"source\":{\"type\":\"image\",\"image\":\"traefik/whoami:v1.10\"},\"deploy\":true}'" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+ENV=$(vmsh "$API/projects/$PROJECT" | python3 -c 'import sys,json; print(json.load(sys.stdin)["environments"][0]["id"])')
+HOST=$(vmsh "$API/services/$SVC/domains?environment=$ENV -d '{}'" | python3 -c 'import sys,json; print(json.load(sys.stdin)["hostname"])')
+fetch() { vmsh "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/" 2>/dev/null; }
+for _ in $(seq 1 60); do grep -q Hostname <<<"$(fetch)" && break; sleep 3; done
+check "app answers on https://$HOST (internal CA)" "Hostname" "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/"
+check "dashboard served by the edge over HTTPS" "needsSetup" "curl -fsSk --resolve servera.test:443:127.0.0.1 https://servera.test/api/v1/setup"
+
+step "Run the installer again (idempotent)"
+vmsh "bash /tmp/install.sh --version $V1 --images /tmp/servera-$V1.tar --yes" 2>&1 | tail -3
+check "app still answers after re-running the installer" "Hostname" "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/"
+
+step "Upgrade to $V2"
+vmsh "docker load -q -i /tmp/servera-$V2.tar >/dev/null && /opt/servera/upgrade.sh --version $V2 --no-pull" 2>&1 | tail -3
+check "control plane on $V2" "\"$V2\"" "curl -fsS http://127.0.0.1:8080/healthz"
+check "pre-upgrade database backup kept" "before-upgrade.dump" "ls /var/lib/servera/upgrade-backups/"
+check "app kept serving through the upgrade" "Hostname" "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/"
+
+step "Reboot"
+limactl stop "$VM" >/dev/null 2>&1
+limactl start "$VM" >/dev/null 2>&1
+for _ in $(seq 1 60); do grep -q "\"$V2\"" <<<"$(vmsh "curl -fsS http://127.0.0.1:8080/healthz" 2>/dev/null)" && break; sleep 3; done
+check "control plane back after reboot" "\"$V2\"" "curl -fsS http://127.0.0.1:8080/healthz"
+for _ in $(seq 1 60); do grep -q Hostname <<<"$(fetch)" && break; sleep 3; done
+check "app back after reboot" "Hostname" "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/"
+
+printf '\n\033[1;32mVM installation test passed.\033[0m\n'

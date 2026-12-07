@@ -24,6 +24,9 @@ type Config struct {
 	PanelDomain   string
 	PanelUpstream string // how the edge reaches the server, e.g. servera-server:8080
 	DisableTLS    bool
+	// TLSMode is acme (Let's Encrypt, default), internal (Caddy's own CA, for installs that
+	// are not reachable from the internet) or none.
+	TLSMode string
 	// DevOrigin allows the Vite dev server origin for cookie-authenticated requests.
 	DevOrigin string
 	// GitHubToken is a static fallback token for private repositories; the GitHub App

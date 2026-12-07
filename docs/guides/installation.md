@@ -14,14 +14,28 @@ Servera runs on one Ubuntu server to start with; more nodes can be added later.
 
 ## Install
 
+Download `install.sh` from a [release](https://github.com/tayfunerbilen/servera/releases), read it,
+then run it with the release to install:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tayfunerbilen/servera/main/scripts/install.sh -o install.sh
-less install.sh   # read it first
-sudo bash install.sh --panel-domain servera.example.com --apps-domain apps.example.com --email ops@example.com
+sudo bash install.sh --version v0.4.0 \
+  --panel-domain servera.example.com --apps-domain apps.example.com --email ops@example.com \
+  --registry-user <github-user> --registry-token <token with read:packages>
 ```
 
-> Until the repository is published, copy `scripts/install.sh` to the server and pass
-> `--repo <url-of-your-clone>` (and `--ref <branch>`).
+The registry flags are needed only while the images are private (see [Upgrading](upgrading.md#private-images)).
+`--build` builds the images from source instead (with `--repo`/`--ref`).
+
+### Servers without internet access or a public address
+
+- **Offline install:** on a machine with access, `docker save -o servera.tar
+  ghcr.io/tayfunerbilen/servera-server:v0.4.0 ghcr.io/tayfunerbilen/servera-agent:v0.4.0`, copy the
+  file over, and run the installer with `--version v0.4.0 --images servera.tar`. Upgrades work the
+  same way: `docker load -i …` then `upgrade.sh --version … --no-pull`.
+- **TLS:** `--tls acme` (default) gets Let's Encrypt certificates and needs the domains to point at
+  the server from the internet. `--tls internal` issues certificates from Caddy's own CA, for a LAN or
+  a lab where Let's Encrypt cannot reach the server (browsers ask to trust it once). `--tls none`
+  serves plain HTTP, for setups where another proxy terminates TLS. `--email` is only needed for `acme`.
 
 The installer is idempotent. It:
 
@@ -32,8 +46,10 @@ The installer is idempotent. It:
 3. enables unattended security upgrades and a firewall that allows only SSH, HTTP and HTTPS
    (skip with `--no-firewall`);
 4. writes `/opt/servera/.env` with freshly generated secrets (mode 600) and keeps it on upgrades;
-5. builds the Servera images from source and starts the stack;
-6. waits until the control plane is healthy.
+5. pulls the signed release images (verifying the signature when `cosign` is installed), takes the
+   stack definition and `upgrade.sh` from them, and starts the stack;
+6. waits until the control plane is healthy. Run again on an installed server, it upgrades through
+   `upgrade.sh` (database backup first, automatic rollback; nothing happens if the version is the same).
 
 Open `https://servera.example.com` right away and create the owner account: the first visitor
 becomes the owner.
@@ -58,6 +74,13 @@ becomes the owner.
 | `/var/lib/servera/backups` | local backups (off-site copies are separate) |
 | Docker volumes `servera-*` | control-plane database, certificates, build cache, CLI uploads (`servera-server-data`, kept 14 days) |
 | Docker volumes `servera-vol-*` | your services' volumes |
+
+## Testing the installer
+
+`scripts/vm-install-test.sh` (macOS with Lima) installs a release-like build on a fresh Ubuntu 26.04
+virtual machine exactly as on a server: firewall, Docker, secrets, the stack with `--tls internal`,
+then deploys an app and fetches it over HTTPS, runs the installer again, upgrades with `upgrade.sh`
+and reboots the machine to check that everything comes back on its own.
 
 ## Upgrading
 

@@ -133,6 +133,20 @@ wait_healthy() { # expected-version-or-empty since
   return 1
 }
 
+# Nothing to do when the running containers already use exactly these images (for example the
+# installer run again with the same version): restarting nothing means no agent reconnect to
+# wait for, and rolling back would only restore a needless backup.
+running_image() { docker inspect -f '{{.Image}}' "$1" 2>/dev/null || true; }
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || echo "none:$1"; }
+if [ "$(running_image servera-agent)" = "$(image_id "$NEW_AGENT")" ] &&
+  { [ "$AGENT_ONLY" -eq 1 ] || [ "$(running_image servera-server)" = "$(image_id "$NEW_SERVER")" ]; }; then
+  [ "$AGENT_ONLY" -eq 1 ] || env_set SERVERA_SERVER_IMAGE "$NEW_SERVER"
+  env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
+  up --remove-orphans
+  log "Already running these images; nothing to upgrade"
+  exit 0
+fi
+
 # ---- agent-only (worker nodes) ------------------------------------------------------------------
 
 if [ "$AGENT_ONLY" -eq 1 ]; then

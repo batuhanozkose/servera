@@ -37,15 +37,21 @@ trap cleanup EXIT
 
 login
 api POST /projects '{"name":"upgrade-marker"}' >/dev/null
-[ "$(marker_exists)" = 1 ] && ok "marker project created"
+[ "$(marker_exists)" = 1 ] && ok "marker project created" || fail "marker project created"
 
 step "Good upgrade"
-docker tag servera/server:dev servera/server:upgrade-good
-docker tag servera/agent:dev servera/agent:upgrade-good
+# A different image (new ID) with the same code, like a new release.
+for t in server agent; do
+  printf 'FROM servera/%s:dev\nLABEL dev.servera.test=upgrade-good\n' "$t" | docker build -q -t "servera/$t:upgrade-good" - >/dev/null
+done
 upgrade --server-image servera/server:upgrade-good --agent-image servera/agent:upgrade-good
-[ "$(docker inspect -f '{{.Config.Image}}' servera-server)" = servera/server:upgrade-good ] && ok "running the new image"
-[ "$(marker_exists)" = 1 ] && ok "data kept"
-ls "$BACKUPS"/*-before-upgrade.dump >/dev/null && ok "pre-upgrade backup written"
+[ "$(docker inspect -f '{{.Config.Image}}' servera-server)" = servera/server:upgrade-good ] && ok "running the new image" || fail "running the new image"
+[ "$(marker_exists)" = 1 ] && ok "data kept" || fail "data kept"
+if ls "$BACKUPS"/*-before-upgrade.dump >/dev/null 2>&1; then ok "pre-upgrade backup written"; else fail "no pre-upgrade backup"; fi
+
+step "Same version again (no-op)"
+OUT=$(upgrade --server-image servera/server:upgrade-good --agent-image servera/agent:upgrade-good 2>&1)
+echo "$OUT" | grep -c "nothing to upgrade" >/dev/null && ok "re-running with the same images changes nothing" || { echo "$OUT"; fail "same-version upgrade did not short-circuit"; }
 
 step "Bad upgrade (deletes data, then crashes)"
 docker build -q -t servera/server:upgrade-bad - >/dev/null <<'DOCKERFILE'
@@ -59,12 +65,12 @@ set -e
 echo "$OUT" | tail -5
 [ $RC -ne 0 ] && ok "upgrade reported failure" || fail "a broken upgrade reported success"
 echo "$OUT" | grep -c "rolled back" >/dev/null && ok "rolled back" || fail "no rollback: $OUT"
-[ "$(docker inspect -f '{{.Config.Image}}' servera-server)" = servera/server:upgrade-good ] && ok "previous image is running again"
-curl -sf "$URL/healthz" >/dev/null && ok "control plane healthy"
+[ "$(docker inspect -f '{{.Config.Image}}' servera-server)" = servera/server:upgrade-good ] && ok "previous image is running again" || fail "previous image is running again"
+curl -sf "$URL/healthz" >/dev/null && ok "control plane healthy" || fail "control plane healthy"
 [ "$(marker_exists)" = 1 ] && ok "database restored: the data the bad version deleted is back" || fail "data not restored"
 
 step "Clean up"
 login
 PID=$(docker exec servera-db psql -U servera -d servera -tAc "SELECT id FROM projects WHERE name='upgrade-marker' AND deleted_at IS NULL LIMIT 1")
-api DELETE "/projects/$PID" '{"confirmName":"upgrade-marker"}' >/dev/null && ok "marker project deleted"
+api DELETE "/projects/$PID" '{"confirmName":"upgrade-marker"}' >/dev/null && ok "marker project deleted" || fail "marker project deleted"
 printf '\n\033[1;32mUpgrade test passed.\033[0m\n'
