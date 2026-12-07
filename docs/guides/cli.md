@@ -154,6 +154,16 @@ echo 'select count(*) from users;' | servera connect Postgres
 servera ssh -- cat /app/config.json > config.json
 ```
 
+Files can be listed and copied out of a running service and its volumes:
+
+```bash
+servera service files browse /app/storage
+servera service files download /app/storage/report.pdf ./report.pdf
+servera service files download /app/uploads ./uploads      # whole directory (needs tar in the image)
+servera volume browse -s Postgres                          # paths are relative to the volume
+servera volume files download 18/docker/PG_VERSION -s Postgres
+```
+
 The remote exit code becomes the CLI's exit code. Sessions go through the control plane, which
 checks your project role and writes an audit log entry; nothing is opened on the nodes.
 

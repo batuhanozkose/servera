@@ -213,7 +213,7 @@ func serviceCmd() *cobra.Command {
 	source.AddCommand(connect)
 	list.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	del.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
-	c.AddCommand(list, link, del, status, source, redeployCmd(), restartCmd(), logsCmd(), scaleCmd())
+	c.AddCommand(list, link, del, status, source, redeployCmd(), restartCmd(), logsCmd(), scaleCmd(), serviceFilesCmd())
 	return c
 }
 
@@ -663,6 +663,8 @@ func volumeCmd() *cobra.Command {
 		sc.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	}
 	c.AddCommand(list, add, del)
+	var ft targetFlags
+	c.AddCommand(volumeFilesCmds(&ft)...)
 	return c
 }
 

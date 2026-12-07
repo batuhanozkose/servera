@@ -135,6 +135,11 @@ RC=$?
 set -e
 expect "ssh returns the remote exit code" "3" "$RC"
 expect "ssh forwards stdin" "piped-input" "$(echo piped-input | "$CLI" ssh -- cat)"
+expect "service files browse" "index.html" "$("$CLI" service files browse /www)"
+"$CLI" service files download /www/index.html "$WORK/dl-index.html" 2>/dev/null
+expect "service files download (file)" "hello from servera up" "$(cat "$WORK/dl-index.html")"
+"$CLI" service files download /www "$WORK/dl-www" 2>/dev/null
+expect "service files download (directory)" "hello from servera up" "$(cat "$WORK/dl-www/index.html")"
 "$CLI" variable set TEMP=1 --skip-deploys >/dev/null
 "$CLI" variable delete TEMP --skip-deploys >/dev/null
 if "$CLI" variable list --kv | grep -q '^TEMP='; then fail "variable delete"; fi
@@ -177,6 +182,11 @@ expect "connect runs psql with stdin" "42" "$OUT"
 expect "backup create" '"status": "succeeded"' "$("$CLI" backup create -s PostgreSQL --json)"
 expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
 expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
+expect "volume browse" "18" "$("$CLI" volume browse -s PostgreSQL)"
+"$CLI" volume files download 18/docker/PG_VERSION "$WORK/PG_VERSION" -s PostgreSQL 2>/dev/null
+expect "volume files download" "18" "$(cat "$WORK/PG_VERSION")"
+if "$CLI" volume files download ../../etc/passwd "$WORK/passwd" -s PostgreSQL 2>/dev/null; then fail "volume download escaped the volume"; fi
+echo "ok: volume paths cannot escape the mount"
 # Password rotation: a referencing variable and a literal copy must both follow.
 OLD_PW=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^POSTGRES_PASSWORD=//p')
 "$CLI" variable set -s web 'DB_URL=${{PostgreSQL.DATABASE_URL}}' "LITERAL_PW=x:$OLD_PW" --skip-deploys >/dev/null

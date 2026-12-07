@@ -205,7 +205,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 - ✅ MCP server for AI agents, backed by the public API (local stdio, Railway tool names)
 - ⏳ Scoped tokens for the CLI/MCP (today a CLI token has its user's permissions)
 - ⏳ Config as code (`servera.json`), compatible with `railway.json` fields where possible
-- ⏳ `service files` / `volume files` browse and download, webhooks and API SDK
+- ✅ `service files` / `volume files` browse and download
+- ⏳ Webhooks ✅ (see M7), API SDK
 - Remaining Railway CLI/MCP gaps are tracked in the [parity matrix](research/railway-cli-mcp-parity.md)
 
 **Exit:** an AI agent can create, deploy and debug a project end to end with the MCP server.

@@ -37,7 +37,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `open`, `docs` | ✅ | |
 | `environment` (switch), `environment new`, `environment delete`, `environment link` | ✅ | `new -d/--duplicate` copies an environment |
 | `service` (link, status, logs, redeploy, restart, scale) | ✅ | plus `service source connect` |
-| `service files browse/download` | ⏳ M9 | use `servera ssh -- cat FILE > FILE` today |
+| `service files browse/download` | ≈ | `browse` lists a directory (no TUI); `download` copies files and directories |
 | `add` (`-d`, `-r`, `-i`, `-s`, `-v`) | ✅ | databases: postgres, mysql, redis (Valkey), mongo |
 | `up` (`-d/--detach/--no-wait`, `-c/--ci`, `-m`, `--json`, `-y`, `--new`, `--name`, `-w`, `--no-gitignore`, `--path-as-root`, `--verbose`) | ✅ | PATH is always the archive root; builds use the root Dockerfile if present, else Railpack |
 | `deploy -t TEMPLATE` | ✅ | |
@@ -50,7 +50,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `variable list/set/delete` (`-k`, `--stdin`, `--skip-deploys`, `--json`), aliases `variables/vars/var` | ✅ | |
 | `domain`, `domain list`, `domain status` | ✅ | `domain [DOMAIN] -p PORT`, `domain delete` |
 | `volume list/add/delete` | ✅ | |
-| `volume browse/files download` | ⏳ M9 | |
+| `volume browse`, `volume files download` | ≈ | the service must be running; paths stay inside the volume |
 | `run`, `shell` | ✅ | |
 | `ssh [-- CMD]` | ✅ | through the control plane, audited; works without a TTY |
 | `connect [SERVICE]` | ✅ | client runs inside the database container, nothing to install |
