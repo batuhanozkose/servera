@@ -43,7 +43,9 @@ becomes the owner.
 1. **Back up `/opt/servera/.env` outside the server.** `SERVERA_SECRET_KEY` decrypts every variable.
 2. **Settings → Backups:** add off-site storage (a Hetzner Storage Box over SFTP, or S3-compatible
    storage). See [backups](backups.md).
-3. **Save the recovery key** shown on the same page. Off-site backups are encrypted with it; it is
+3. **Settings → GitHub:** create the GitHub App so private repositories build and pushes deploy
+   instantly ([GitHub](github.md)).
+4. **Save the recovery key** shown on the Backups section. Off-site backups are encrypted with it; it is
    the one thing you need to restore them on a brand-new server.
 
 ## Files and directories

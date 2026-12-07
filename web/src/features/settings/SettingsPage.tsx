@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { meQuery } from '@/lib/queries'
 import { BackupTargetSection } from './BackupTargetSection'
 import { ControlPlaneBackupsCard } from './ControlPlaneBackupsCard'
+import { GitHubSection } from './GitHubSection'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
 
 export function SettingsPage() {
@@ -24,6 +25,7 @@ export function SettingsPage() {
           />
         ) : (
           <div className="flex flex-col gap-10">
+            <GitHubSection />
             <section aria-labelledby="settings-backups-title" className="flex flex-col gap-4">
               <div>
                 <h2 id="settings-backups-title" className="text-[16px] font-semibold tracking-tight">

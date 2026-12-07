@@ -68,7 +68,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   ([disaster recovery](guides/disaster-recovery.md))
 - ✅ Installer for Ubuntu 24.04/26.04 ([installation guide](guides/installation.md)); tested by lint and
   config validation, a full run on a real server happens at M12
-- ⏳ Next: GitHub App (webhooks, private repos), automated restore drills, multi-node mesh, CLI/MCP
+- ✅ GitHub App via one-click manifest flow: private repositories, verified webhooks with watch paths,
+  commit statuses, repository listing ([GitHub guide](guides/github.md))
+- ⏳ Next: repository picker in the create dialog, automated restore drills, multi-node mesh, CLI/MCP
 
 ---
 

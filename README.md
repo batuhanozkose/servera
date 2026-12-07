@@ -30,6 +30,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Local development](docs/guides/local-development.md)
 - [Import a project from Railway](docs/guides/import-from-railway.md)
 - [Installation](docs/guides/installation.md)
+- [Connecting GitHub](docs/guides/github.md)
 - [Backups and point-in-time recovery](docs/guides/backups.md)
 - [Disaster recovery](docs/guides/disaster-recovery.md)
 - Research

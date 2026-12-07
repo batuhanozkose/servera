@@ -1,0 +1,664 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/tayfunerbilen/servera/internal/model"
+)
+
+// GitHub App integration.
+//
+// Every Servera installation creates its own private GitHub App with GitHub's manifest
+// flow: the owner clicks one button, confirms on GitHub, and GitHub hands the app's
+// credentials back to Servera, which stores them encrypted. The app is then installed on
+// the accounts/repositories Servera may read. Servera uses short-lived installation tokens
+// to clone repositories and poll branches, verifies webhook signatures for instant deploys
+// on push, and reports deployment results as commit statuses.
+
+const (
+	settingGitHubApp = "github_app"
+	githubAPI        = "https://api.github.com"
+)
+
+type githubApp struct {
+	ID            int64  `json:"id"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	Owner         string `json:"owner"`
+	HTMLURL       string `json:"htmlUrl"`
+	ClientID      string `json:"clientId"`
+	ClientSecret  string `json:"clientSecret"`
+	WebhookSecret string `json:"webhookSecret"`
+	PEM           string `json:"pem"`
+}
+
+type githubInstallation struct {
+	ID                  int64  `json:"id"`
+	Account             string `json:"account"`
+	AccountType         string `json:"accountType"`
+	RepositorySelection string `json:"repositorySelection"`
+	HTMLURL             string `json:"htmlUrl"`
+}
+
+type ghClient struct {
+	srv  *Server
+	http *http.Client
+
+	mu        sync.Mutex
+	states    map[string]time.Time // manifest flow CSRF states
+	tokens    map[int64]cachedToken
+	installs  []githubInstallation
+	installAt time.Time
+}
+
+type cachedToken struct {
+	token   string
+	expires time.Time
+}
+
+func newGHClient(s *Server) *ghClient {
+	return &ghClient{srv: s, http: &http.Client{Timeout: 30 * time.Second}, states: map[string]time.Time{}, tokens: map[int64]cachedToken{}}
+}
+
+func (g *ghClient) app(ctx context.Context) (*githubApp, error) {
+	var a githubApp
+	ok, err := g.srv.loadSealed(ctx, settingGitHubApp, &a)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// appJWT signs a 9-minute RS256 JWT that authenticates as the app.
+func appJWT(a *githubApp) (string, error) {
+	block, _ := pem.Decode([]byte(a.PEM))
+	if block == nil {
+		return "", errors.New("github app private key is not PEM")
+	}
+	var key *rsa.PrivateKey
+	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		key = k
+	} else if k8, err8 := x509.ParsePKCS8PrivateKey(block.Bytes); err8 == nil {
+		var ok bool
+		if key, ok = k8.(*rsa.PrivateKey); !ok {
+			return "", errors.New("github app private key is not RSA")
+		}
+	} else {
+		return "", fmt.Errorf("parse github app private key: %w", err)
+	}
+	now := time.Now()
+	enc := base64.RawURLEncoding
+	header := enc.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	claims, _ := json.Marshal(map[string]any{"iat": now.Add(-60 * time.Second).Unix(), "exp": now.Add(9 * time.Minute).Unix(), "iss": a.ID})
+	unsigned := header + "." + enc.EncodeToString(claims)
+	sum := sha256.Sum256([]byte(unsigned))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return unsigned + "." + enc.EncodeToString(sig), nil
+}
+
+func (g *ghClient) do(ctx context.Context, method, path, auth string, body any, out any) error {
+	var rd io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, githubAPI+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "servera")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := g.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		return fmt.Errorf("github %s %s: %s %s", method, path, resp.Status, e.Message)
+	}
+	if out != nil && len(raw) > 0 {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+// installations lists the app's installations (cached for a minute).
+func (g *ghClient) installations(ctx context.Context, refresh bool) ([]githubInstallation, error) {
+	g.mu.Lock()
+	if !refresh && time.Since(g.installAt) < time.Minute && g.installs != nil {
+		out := g.installs
+		g.mu.Unlock()
+		return out, nil
+	}
+	g.mu.Unlock()
+	a, err := g.app(ctx)
+	if err != nil || a == nil {
+		return nil, err
+	}
+	jwt, err := appJWT(a)
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		ID      int64 `json:"id"`
+		Account struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"account"`
+		RepositorySelection string `json:"repository_selection"`
+		HTMLURL             string `json:"html_url"`
+	}
+	if err := g.do(ctx, http.MethodGet, "/app/installations?per_page=100", "Bearer "+jwt, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]githubInstallation, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, githubInstallation{ID: r.ID, Account: r.Account.Login, AccountType: r.Account.Type, RepositorySelection: r.RepositorySelection, HTMLURL: r.HTMLURL})
+	}
+	g.mu.Lock()
+	g.installs, g.installAt = out, time.Now()
+	g.mu.Unlock()
+	return out, nil
+}
+
+// installationToken returns a cached or fresh token (valid one hour, renewed 5 minutes early).
+func (g *ghClient) installationToken(ctx context.Context, id int64) (string, error) {
+	g.mu.Lock()
+	if t, ok := g.tokens[id]; ok && time.Until(t.expires) > 5*time.Minute {
+		g.mu.Unlock()
+		return t.token, nil
+	}
+	g.mu.Unlock()
+	a, err := g.app(ctx)
+	if err != nil || a == nil {
+		return "", errors.New("github app is not configured")
+	}
+	jwt, err := appJWT(a)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := g.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", id), "Bearer "+jwt, nil, &res); err != nil {
+		return "", err
+	}
+	g.mu.Lock()
+	g.tokens[id] = cachedToken{token: res.Token, expires: res.ExpiresAt}
+	g.mu.Unlock()
+	return res.Token, nil
+}
+
+// repoOwner extracts owner and name from a GitHub repository reference.
+func repoOwner(repo string) (owner, name string, ok bool) {
+	u, err := model.NormalizeRepoURL(repo)
+	if err != nil || !strings.HasPrefix(u, "https://github.com/") {
+		return "", "", false
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(u, "https://github.com/"), ".git"), "/")
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+// tokenForRepo returns a token that can read repo: an installation token of the app on the
+// repository's owner, else the static SERVERA_GITHUB_TOKEN, else "" (public repositories).
+func (s *Server) tokenForRepo(ctx context.Context, repo string) string {
+	owner, _, ok := repoOwner(repo)
+	if ok {
+		if insts, err := s.github.installations(ctx, false); err == nil {
+			for _, in := range insts {
+				if strings.EqualFold(in.Account, owner) {
+					if tok, err := s.github.installationToken(ctx, in.ID); err == nil {
+						return tok
+					}
+				}
+			}
+		}
+	}
+	return s.cfg.GitHubToken
+}
+
+// publicURL is how browsers and GitHub reach this installation.
+func (s *Server) publicURL() string {
+	if s.cfg.PublicURL != "" {
+		return strings.TrimSuffix(s.cfg.PublicURL, "/")
+	}
+	if s.cfg.PanelDomain == "" {
+		return "http://localhost:8080"
+	}
+	if s.tlsMode(s.cfg.PanelDomain) == "none" {
+		return "http://" + s.cfg.PanelDomain
+	}
+	return "https://" + s.cfg.PanelDomain
+}
+
+// reachableFromInternet reports whether GitHub can deliver webhooks to publicURL.
+func (s *Server) reachableFromInternet() bool {
+	u, err := url.Parse(s.publicURL())
+	if err != nil {
+		return false
+	}
+	h := u.Hostname()
+	return u.Scheme == "https" && h != "localhost" && !strings.HasSuffix(h, ".localhost") && !strings.HasSuffix(h, ".local")
+}
+
+// ---- commit statuses ------------------------------------------------------------------------
+
+// reportStatus posts a deployment's state on its commit (best effort, asynchronous).
+func (s *Server) reportStatus(dep Deployment, state, description string) {
+	// Local installs (e.g. http://servera.localhost) would publish links nobody else can open.
+	if dep.Source.Commit == "" || dep.Config.Source.Type != model.SourceRepo || !s.reachableFromInternet() {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		owner, name, ok := repoOwner(dep.Config.Source.Repo)
+		if !ok {
+			return
+		}
+		tok := s.tokenForRepo(ctx, dep.Config.Source.Repo)
+		if tok == "" {
+			return
+		}
+		sv, err := s.store.GetService(ctx, dep.ServiceID)
+		if err != nil {
+			return
+		}
+		env, _ := s.store.GetEnvironment(ctx, dep.EnvironmentID)
+		body := map[string]string{
+			"state":       state, // pending | success | failure | error
+			"description": truncate(description, 140),
+			"context":     fmt.Sprintf("servera/%s (%s)", sv.Slug, env.Name),
+			"target_url":  fmt.Sprintf("%s/projects/%s?service=%s", s.publicURL(), sv.ProjectID, sv.ID),
+		}
+		if err := s.github.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/statuses/%s", owner, name, dep.Source.Commit), "Bearer "+tok, body, nil); err != nil {
+			s.log.Debug("commit status", "err", err)
+		}
+	}()
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
+}
+
+// ---- manifest flow ----------------------------------------------------------------------------
+
+func (s *Server) githubStatus(w http.ResponseWriter, r *http.Request) {
+	a, err := s.github.app(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := map[string]any{"configured": a != nil, "webhooks": s.reachableFromInternet(), "publicUrl": s.publicURL(), "staticToken": s.cfg.GitHubToken != ""}
+	if a != nil {
+		out["app"] = map[string]any{"slug": a.Slug, "name": a.Name, "owner": a.Owner, "htmlUrl": a.HTMLURL}
+		out["installUrl"] = "https://github.com/apps/" + a.Slug + "/installations/new"
+		insts, err := s.github.installations(r.Context(), true)
+		if err != nil {
+			out["error"] = err.Error()
+		}
+		if insts == nil {
+			insts = []githubInstallation{}
+		}
+		out["installations"] = insts
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// githubManifest returns the manifest and the GitHub URL the browser must POST it to.
+func (s *Server) githubManifest(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	var in struct {
+		Organization string `json:"organization"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	state := hex.EncodeToString(randomBytes(16))
+	s.github.mu.Lock()
+	for k, t := range s.github.states {
+		if time.Since(t) > time.Hour {
+			delete(s.github.states, k)
+		}
+	}
+	s.github.states[state] = time.Now()
+	s.github.mu.Unlock()
+
+	base := s.publicURL()
+	host := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
+	name := "Servera " + host
+	if len(name) > 28 {
+		name = name[:28]
+	}
+	name += " " + hex.EncodeToString(randomBytes(2)) // app names are global on GitHub
+	webhooks := s.reachableFromInternet()
+	manifest := map[string]any{
+		"name":            name,
+		"url":             base,
+		"redirect_url":    base + "/api/v1/github/manifest/callback",
+		"setup_url":       base + "/api/v1/github/setup",
+		"setup_on_update": true,
+		"public":          false,
+		"default_permissions": map[string]string{
+			"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "read",
+		},
+	}
+	// GitHub rejects webhook URLs it cannot reach, even inactive ones, so local installs
+	// create the app without webhooks and rely on polling.
+	if webhooks {
+		manifest["hook_attributes"] = map[string]any{"url": base + "/api/github/webhook", "active": true}
+		manifest["default_events"] = []string{"push", "pull_request"}
+	}
+	target := "https://github.com/settings/apps/new?state=" + state
+	if in.Organization != "" {
+		target = "https://github.com/organizations/" + url.PathEscape(in.Organization) + "/settings/apps/new?state=" + state
+	}
+	s.audit(r, nil, "github.app.manifest", "settings", nil, map[string]any{"organization": in.Organization, "webhooks": webhooks})
+	writeJSON(w, http.StatusOK, map[string]any{"url": target, "manifest": manifest, "webhooks": webhooks})
+}
+
+// githubManifestCallback exchanges the one-time code for the app's credentials.
+func (s *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	code, state := r.URL.Query().Get("code"), r.URL.Query().Get("state")
+	s.github.mu.Lock()
+	t, ok := s.github.states[state]
+	delete(s.github.states, state)
+	s.github.mu.Unlock()
+	if !ok || time.Since(t) > time.Hour || code == "" {
+		http.Redirect(w, r, "/settings?github=invalid-state", http.StatusFound)
+		return
+	}
+	var res struct {
+		ID    int64  `json:"id"`
+		Slug  string `json:"slug"`
+		Name  string `json:"name"`
+		Owner struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+		HTMLURL       string `json:"html_url"`
+		ClientID      string `json:"client_id"`
+		ClientSecret  string `json:"client_secret"`
+		WebhookSecret string `json:"webhook_secret"`
+		PEM           string `json:"pem"`
+	}
+	if err := s.github.do(r.Context(), http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", "", nil, &res); err != nil {
+		s.log.Error("github manifest conversion", "err", err)
+		http.Redirect(w, r, "/settings?github=error", http.StatusFound)
+		return
+	}
+	app := githubApp{ID: res.ID, Slug: res.Slug, Name: res.Name, Owner: res.Owner.Login, HTMLURL: res.HTMLURL,
+		ClientID: res.ClientID, ClientSecret: res.ClientSecret, WebhookSecret: res.WebhookSecret, PEM: res.PEM}
+	if err := s.saveSealed(r.Context(), settingGitHubApp, app); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, nil, "github.app.create", "settings", nil, map[string]string{"slug": app.Slug, "owner": app.Owner})
+	// Continue straight to installing the app on the owner's account.
+	http.Redirect(w, r, "https://github.com/apps/"+url.PathEscape(app.Slug)+"/installations/new", http.StatusFound)
+}
+
+// githubSetup is where GitHub sends the browser after the app was installed or changed.
+func (s *Server) githubSetup(w http.ResponseWriter, r *http.Request) {
+	_, _ = s.github.installations(r.Context(), true)
+	http.Redirect(w, r, "/settings?github=installed", http.StatusFound)
+}
+
+func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	if _, err := s.store.db.Exec(r.Context(), `DELETE FROM settings WHERE key=$1`, settingGitHubApp); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.github.mu.Lock()
+	s.github.installs, s.github.tokens = nil, map[int64]cachedToken{}
+	s.github.mu.Unlock()
+	s.audit(r, nil, "github.app.disconnect", "settings", nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// githubRepos lists repositories Servera can access, for the repository picker.
+func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) {
+	insts, err := s.github.installations(r.Context(), false)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	type repo struct {
+		FullName      string    `json:"fullName"`
+		Private       bool      `json:"private"`
+		DefaultBranch string    `json:"defaultBranch"`
+		HTMLURL       string    `json:"htmlUrl"`
+		PushedAt      time.Time `json:"pushedAt"`
+	}
+	out := []repo{}
+	for _, in := range insts {
+		tok, err := s.github.installationToken(r.Context(), in.ID)
+		if err != nil {
+			continue
+		}
+		for page := 1; page <= 10; page++ {
+			var res struct {
+				Repositories []struct {
+					FullName      string    `json:"full_name"`
+					Private       bool      `json:"private"`
+					DefaultBranch string    `json:"default_branch"`
+					HTMLURL       string    `json:"html_url"`
+					PushedAt      time.Time `json:"pushed_at"`
+				} `json:"repositories"`
+			}
+			if err := s.github.do(r.Context(), http.MethodGet, fmt.Sprintf("/installation/repositories?per_page=100&page=%d", page), "Bearer "+tok, nil, &res); err != nil {
+				break
+			}
+			for _, rp := range res.Repositories {
+				out = append(out, repo{FullName: rp.FullName, Private: rp.Private, DefaultBranch: rp.DefaultBranch, HTMLURL: rp.HTMLURL, PushedAt: rp.PushedAt})
+			}
+			if len(res.Repositories) < 100 {
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- webhooks ---------------------------------------------------------------------------------
+
+// githubWebhook handles push events: services whose repository and branch match get a
+// deployment of the pushed commit. Signatures are verified with the app's webhook secret.
+func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	if err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	a, err := s.github.app(r.Context())
+	if err != nil || a == nil {
+		http.Error(w, "github app not configured", http.StatusNotFound)
+		return
+	}
+	mac := hmac.New(sha256.New, []byte(a.WebhookSecret))
+	mac.Write(body)
+	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(want), []byte(r.Header.Get("X-Hub-Signature-256"))) {
+		http.Error(w, "invalid signature", http.StatusUnauthorized)
+		return
+	}
+	switch r.Header.Get("X-GitHub-Event") {
+	case "ping":
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case "installation", "installation_repositories":
+		_, _ = s.github.installations(r.Context(), true)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case "push":
+	default:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var ev struct {
+		Ref        string `json:"ref"`
+		After      string `json:"after"`
+		Deleted    bool   `json:"deleted"`
+		Repository struct {
+			FullName      string `json:"full_name"`
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repository"`
+		HeadCommit *struct {
+			Message string `json:"message"`
+		} `json:"head_commit"`
+		Commits []struct {
+			Added    []string `json:"added"`
+			Removed  []string `json:"removed"`
+			Modified []string `json:"modified"`
+		} `json:"commits"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil || ev.Deleted || !strings.HasPrefix(ev.Ref, "refs/heads/") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	branch := strings.TrimPrefix(ev.Ref, "refs/heads/")
+	var changed []string
+	for _, c := range ev.Commits {
+		changed = append(append(append(changed, c.Added...), c.Removed...), c.Modified...)
+	}
+	n, err := s.deployOnPush(r.Context(), ev.Repository.FullName, branch, ev.Repository.DefaultBranch, ev.After, changed)
+	if err != nil {
+		s.log.Error("webhook deploy", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"deployments": n})
+}
+
+// deployOnPush queues deployments for auto-deploy services tracking repo@branch.
+func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBranch, commit string, changed []string) (int, error) {
+	rows, err := s.store.db.Query(ctx, `SELECT si.service_id, si.environment_id, si.config FROM service_instances si
+		JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL
+		JOIN environments e ON e.id=si.environment_id AND e.deleted_at IS NULL
+		WHERE si.config->'source'->>'type'='repo' AND (si.config->'source'->>'autoDeploy')::boolean`)
+	if err != nil {
+		return 0, err
+	}
+	insts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (watchedInstance, error) {
+		var w watchedInstance
+		var raw []byte
+		if err := r.Scan(&w.ServiceID, &w.EnvironmentID, &raw); err != nil {
+			return w, err
+		}
+		return w, json.Unmarshal(raw, &w.Config)
+	})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, in := range insts {
+		owner, name, ok := repoOwner(in.Config.Source.Repo)
+		if !ok || !strings.EqualFold(owner+"/"+name, fullName) {
+			continue
+		}
+		want := in.Config.Source.Branch
+		if want == "" {
+			want = defaultBranch
+		}
+		if want != branch || !watchPathsMatch(in.Config.Source.WatchPaths, in.Config.Source.RootDir, changed) {
+			continue
+		}
+		if done, _ := s.commitAlreadyAttempted(ctx, in.ServiceID, in.EnvironmentID, commit); done {
+			continue
+		}
+		d := Deployment{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Trigger: "push", Config: in.Config,
+			Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: branch, Commit: commit}}
+		if err := s.store.CreateDeployment(ctx, &d); err != nil {
+			return n, err
+		}
+		s.store.Audit(ctx, nil, nil, "system", "deployment.push", "deployment", &d.ID, map[string]string{"commit": commit, "via": "webhook"})
+		n++
+	}
+	if n > 0 {
+		s.deployer.kick()
+	}
+	return n, nil
+}
+
+// watchPathsMatch: without watch paths every change deploys; with them, at least one changed
+// file must match a pattern (Railway-style globs, "/" = repository root, "**" any depth).
+func watchPathsMatch(patterns []string, rootDir string, changed []string) bool {
+	if len(patterns) == 0 || len(changed) == 0 {
+		return true
+	}
+	for _, f := range changed {
+		for _, p := range patterns {
+			if globMatch(strings.TrimPrefix(p, "/"), f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func globMatch(pattern, name string) bool {
+	if pattern == "" {
+		return false
+	}
+	if strings.HasSuffix(pattern, "/**") {
+		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "**"))
+	}
+	if strings.Contains(pattern, "**") {
+		pre, post, _ := strings.Cut(pattern, "**")
+		return strings.HasPrefix(name, pre) && strings.HasSuffix(name, strings.TrimPrefix(post, "/"))
+	}
+	ok, _ := path.Match(pattern, name)
+	return ok
+}

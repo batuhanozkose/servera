@@ -26,8 +26,12 @@ type Config struct {
 	DisableTLS    bool
 	// DevOrigin allows the Vite dev server origin for cookie-authenticated requests.
 	DevOrigin string
-	// GitHubToken is used to clone private repositories (until the GitHub App lands).
+	// GitHubToken is a static fallback token for private repositories; the GitHub App
+	// (Settings → GitHub) is preferred.
 	GitHubToken string
+	// PublicURL is how browsers and GitHub reach the dashboard, e.g. https://servera.example.com.
+	// Defaults to the panel domain.
+	PublicURL string
 	// BootstrapNode registers a node with this name and token at startup (single-node installs).
 	BootstrapNodeName  string
 	BootstrapNodeToken string
@@ -42,6 +46,7 @@ type Server struct {
 	store        *Store
 	hub          *Hub
 	deployer     *deployer
+	github       *ghClient
 	web          http.Handler
 	loginLimiter *limiter
 }
@@ -50,6 +55,7 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute)}
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
+	s.github = newGHClient(s)
 	return s
 }
 

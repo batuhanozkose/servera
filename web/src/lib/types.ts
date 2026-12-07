@@ -449,3 +449,39 @@ export interface ControlPlaneBackup {
   createdAt: ISODate
   error?: string
 }
+
+// ---- GitHub App ----------------------------------------------------------------------------
+
+export interface GitHubInstallation {
+  id: number
+  account: string
+  accountType: string
+  repositorySelection: 'all' | 'selected' | string
+  htmlUrl: string
+}
+
+export interface GitHubStatus {
+  configured: boolean
+  /** Whether GitHub can reach this installation for webhooks (public HTTPS URL). */
+  webhooks: boolean
+  publicUrl: string
+  staticToken: boolean
+  app?: { slug: string; name: string; owner: string; htmlUrl: string }
+  installUrl?: string
+  installations?: GitHubInstallation[]
+  error?: string
+}
+
+export interface GitHubManifest {
+  url: string
+  manifest: Record<string, unknown>
+  webhooks: boolean
+}
+
+export interface GitHubRepo {
+  fullName: string
+  private: boolean
+  defaultBranch: string
+  htmlUrl: string
+  pushedAt: string
+}

@@ -102,6 +102,7 @@ func (d *deployer) logf(dep uuid.UUID, stream, format string, args ...any) {
 }
 
 func (d *deployer) fail(dep Deployment, err error) {
+	d.srv.reportStatus(dep, "failure", err.Error())
 	d.srv.log.Warn("deployment failed", "deployment", dep.ID, "err", err)
 	d.logf(dep.ID, "deploy", "✖ %s", err)
 	_ = d.srv.store.SetDeploymentStatus(context.Background(), dep.ID, "failed", err.Error())
@@ -139,6 +140,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	}
 	dep.NodeID = &nodeID
 	_ = d.srv.store.SetDeploymentNode(ctx, dep.ID, nodeID)
+	d.srv.reportStatus(dep, "pending", "Building")
 
 	env, warnings, err := d.srv.ResolvedEnv(ctx, sv.ProjectID, dep.EnvironmentID, dep.ServiceID, &dep.ID)
 	if err != nil {
@@ -164,7 +166,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 			DeploymentID: dep.ID.String(), RepoURL: repoURL, Branch: cfg.Source.Branch, Commit: dep.Source.Commit,
 			RootDir: cfg.Source.RootDir, Builder: cfg.Build.Builder, DockerfilePath: cfg.Build.DockerfilePath,
 			BuildCommand: cfg.Build.BuildCommand, StartCommand: cfg.Deploy.StartCommand, Env: env, Image: image,
-			GitToken: d.srv.cfg.GitHubToken,
+			GitToken: d.srv.tokenForRepo(ctx, cfg.Source.Repo),
 		}
 		var res protocol.BuildResult
 		err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestBuild, req, func(lines []protocol.LogLine) {
@@ -372,6 +374,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 				return
 			}
 			d.logf(dep.ID, "deploy", "✔ Deployment is live")
+			d.srv.reportStatus(cur, "success", "Deployed")
 			d.srv.hub.PushAll(ctx)
 			go func() {
 				// Remove the drained previous deployment once its grace period is over.

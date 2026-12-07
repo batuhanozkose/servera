@@ -144,6 +144,7 @@ func (s *Server) routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.cfg.Version})
 	})
 	r.Get("/api/agent/connect", s.hub.handleConnect)
+	r.Post("/api/github/webhook", s.githubWebhook)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.getSetup)
@@ -165,6 +166,12 @@ func (s *Server) routes() http.Handler {
 			r.Delete("/settings/backup-target", s.deleteBackupTarget)
 			r.Get("/settings/recovery-key", s.getRecoveryKey)
 			r.Get("/settings/control-plane-backups", s.listControlPlaneBackups)
+			r.Get("/github", s.githubStatus)
+			r.Post("/github/manifest", s.githubManifest)
+			r.Get("/github/manifest/callback", s.githubManifestCallback)
+			r.Get("/github/setup", s.githubSetup)
+			r.Delete("/github", s.githubDisconnect)
+			r.Get("/github/repos", s.githubRepos)
 			r.Post("/settings/control-plane-backups", s.createControlPlaneBackup)
 
 			r.Get("/projects", s.listProjects)

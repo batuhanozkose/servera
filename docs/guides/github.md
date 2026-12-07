@@ -1,0 +1,53 @@
+# Connecting GitHub
+
+Servera connects to GitHub through a **private GitHub App that you own**. Each Servera installation
+creates its own app; no shared third-party app ever gets access to your code.
+
+## Set up (one click)
+
+1. Settings → GitHub → **Create GitHub App** (optionally for an organization).
+2. GitHub shows the app Servera prepared. Confirm with **Create GitHub App for <account>**.
+   GitHub may ask you to re-authenticate first (sudo mode).
+3. GitHub sends the app's credentials back to Servera, which stores them encrypted, and opens the
+   install page. Choose **All repositories** or select repositories, then **Install**.
+4. You land back on Settings → GitHub showing the connected app and its installations.
+
+Install the app on more accounts or organizations with **Install on another account**.
+
+## What the app can do
+
+| Permission | Used for |
+|---|---|
+| Contents: read, Metadata: read | cloning repositories for builds, detecting new commits |
+| Pull requests: read | preview environments per pull request (planned) |
+| Commit statuses: read & write | showing "servera/<service> (<environment>)" deploy results next to commits |
+
+Servera requests a short-lived installation token (one hour) per account when it needs one; tokens
+are passed to the build for that clone only and are never written to disk or logs.
+
+## Deploying on push
+
+- **Public installations** (dashboard on a public HTTPS domain): the app is created with a webhook
+  at `https://<dashboard>/api/github/webhook`. Pushes deploy immediately. Every request is verified
+  with the app's webhook secret (HMAC-SHA256).
+- **Local installations** (`*.localhost`, private networks): GitHub refuses webhook URLs it cannot
+  reach, so the app is created without one. Servera polls the tracked branches every 30 seconds
+  instead, which works the same, just slightly later.
+- Polling also runs on public installations as a safety net for missed webhook deliveries.
+- Services with **watch paths** only deploy when a changed file matches one of them.
+
+Commit statuses are only posted by installations reachable from the internet, so links on GitHub
+always open.
+
+## Moving from a local to a public installation
+
+An app created by a local installation has no webhook and points to a local URL. After installing
+Servera on a server, disconnect nothing locally; simply create a new app from the server's Settings →
+GitHub. Delete old apps on GitHub under Settings → Developer settings → GitHub Apps when no longer
+needed.
+
+## Fallback without the app
+
+`SERVERA_GITHUB_TOKEN` (a fine-grained personal access token with read access) still works for
+cloning private repositories. The app takes precedence when it is installed on the repository's
+owner.

@@ -32,6 +32,9 @@ import type {
   UUID,
   VariablesPatch,
   Volume,
+  GitHubManifest,
+  GitHubRepo,
+  GitHubStatus,
 } from './types'
 
 export const API_BASE = '/api/v1'
@@ -199,6 +202,13 @@ export const api = {
   recoveryKey: () => request<RecoveryKey>('GET', '/settings/recovery-key'),
   controlPlaneBackups: () => request<ControlPlaneBackup[]>('GET', '/settings/control-plane-backups'),
   createControlPlaneBackup: () => request<ControlPlaneBackup>('POST', '/settings/control-plane-backups'),
+
+  // GitHub App
+  github: () => request<GitHubStatus>('GET', '/github'),
+  githubManifest: (organization?: string) =>
+    request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '' } }),
+  githubDisconnect: () => request<void>('DELETE', '/github'),
+  githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
 
   // Railway import. The token is sent with each call and never stored by the server.
   railwayProjects: (token: string) => request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } }),

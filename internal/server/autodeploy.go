@@ -92,7 +92,7 @@ func (s *Server) checkForNewCommit(ctx context.Context, client *http.Client, in 
 	if err != nil {
 		return
 	}
-	head, err := remoteHead(ctx, client, url, in.Config.Source.Branch, s.cfg.GitHubToken)
+	head, err := remoteHead(ctx, client, url, in.Config.Source.Branch, s.tokenForRepo(ctx, in.Config.Source.Repo))
 	if err != nil {
 		s.log.Debug("auto-deploy: cannot read remote", "repo", in.Config.Source.Repo, "err", err)
 		return
