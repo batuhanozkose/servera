@@ -37,6 +37,11 @@ type Config struct {
 	BootstrapNodeToken string
 	// DataDir holds control-plane files such as source uploads.
 	DataDir string
+	// TCPProxyDomain is the hostname clients use for TCP proxies on the first node
+	// (default: tcp.<base domain>, covered by the wildcard DNS record). TCPProxyPorts is the
+	// range public ports are taken from, e.g. 20000-29999.
+	TCPProxyDomain string
+	TCPProxyPorts  string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
 	// up daily by the agent on its node.
 	ControlPlaneDBContainer string

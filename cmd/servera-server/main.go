@@ -56,6 +56,8 @@ func run(log *slog.Logger) error {
 		Version:                 version,
 		Listen:                  env.String("SERVERA_LISTEN", ":8080"),
 		DataDir:                 env.String("SERVERA_DATA_DIR", "/var/lib/servera-server"),
+		TCPProxyDomain:          env.String("SERVERA_TCP_PROXY_DOMAIN", ""),
+		TCPProxyPorts:           env.String("SERVERA_TCP_PROXY_PORTS", "20000-29999"),
 		BaseDomain:              env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:             env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:           env.String("SERVERA_PANEL_UPSTREAM", ""),

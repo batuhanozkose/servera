@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -169,6 +170,7 @@ type ImportServicePlan struct {
 	GenerateURL   bool                `json:"generateDomain"`
 	DomainPort    int                 `json:"domainPort,omitempty"`
 	VolumeMount   string              `json:"volumeMount,omitempty"`
+	TCPProxyPorts []int               `json:"tcpProxyPorts,omitempty"` // application ports
 	Warnings      []string            `json:"warnings"`
 
 	vars map[string]string
@@ -395,8 +397,14 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 			sp.DomainPort = dm.Port
 		}
 	}
-	if len(rs.Networking.TCPProxies) > 0 {
-		sp.Warnings = append(sp.Warnings, "TCP proxy is not supported yet; external clients must connect another way")
+	for k := range rs.Networking.TCPProxies {
+		if port, err := strconv.Atoi(k); err == nil && port > 0 && port <= 65535 {
+			sp.TCPProxyPorts = append(sp.TCPProxyPorts, port)
+		}
+	}
+	sort.Ints(sp.TCPProxyPorts)
+	if len(sp.TCPProxyPorts) > 0 {
+		sp.Warnings = append(sp.Warnings, "TCP proxy gets a new host and port; update external clients (the *_PUBLIC_URL variables follow automatically)")
 	}
 	if ep := rs.Networking.PrivateNetworkEndpoint; ep != "" && ep != model.Slugify(name) {
 		sp.Warnings = append(sp.Warnings, fmt.Sprintf("private hostname %q differs from %q", ep+".railway.internal", model.Slugify(name)+".railway.internal"))
@@ -462,6 +470,12 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 		for _, host := range sp.CustomDomains {
 			if _, err := s.store.CreateDomain(ctx, sv.ID, env.ID, host, "custom", port); err != nil {
 				plan.Services[i].Warnings = append(plan.Services[i].Warnings, "domain "+host+": "+err.Error())
+			}
+		}
+		lo, hi := s.tcpProxyRange()
+		for _, port := range sp.TCPProxyPorts {
+			if _, err := s.store.CreateTCPProxy(ctx, sv.ID, env.ID, port, lo, hi); err != nil {
+				plan.Services[i].Warnings = append(plan.Services[i].Warnings, fmt.Sprintf("TCP proxy for port %d: %v", port, err))
 			}
 		}
 		if sp.GenerateURL {

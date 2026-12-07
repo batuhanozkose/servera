@@ -169,6 +169,27 @@ expect "connect runs psql with stdin" "42" "$OUT"
 expect "backup create" '"status": "succeeded"' "$("$CLI" backup create -s PostgreSQL --json)"
 expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
 expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
+TCP=$("$CLI" tcp-proxy create -s PostgreSQL --json)
+TCP_PORT=$(echo "$TCP" | json 'd["publicPort"]')
+expect "tcp-proxy list" ":$TCP_PORT" "$("$CLI" tcp-proxy list -s PostgreSQL)"
+PUBLIC_URL=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^DATABASE_PUBLIC_URL=//p')
+expect "DATABASE_PUBLIC_URL uses the proxy" ":$TCP_PORT/" "$PUBLIC_URL"
+# Connect from outside the project: on node 1 through the host's published port, on the
+# simulated node 2 through its address on the servera-system network.
+if [[ "$PUBLIC_URL" == *"@tcp."* ]]; then
+  HOST_URL=$(echo "$PUBLIC_URL" | sed -E "s#@[^:/]+:#@host.docker.internal:#") DOCKER_NET=bridge
+else
+  HOST_URL=$PUBLIC_URL DOCKER_NET=servera-system
+fi
+for _ in $(seq 1 30); do
+  OUT=$(docker run --rm --network "$DOCKER_NET" postgres:18-alpine psql "$HOST_URL" -tAc 'select 6 * 7' 2>&1 || true)
+  [[ "$OUT" == *42* ]] && break
+  sleep 2
+done
+expect "psql through the public TCP proxy" "42" "$OUT"
+"$CLI" tcp-proxy delete "$TCP_PORT" -s PostgreSQL -y
+if "$CLI" variable list -s PostgreSQL --kv | grep -q '^DATABASE_PUBLIC_URL='; then fail "public URL left behind"; fi
+echo "ok: tcp-proxy delete removes the public URL"
 
 step "MCP server"
 python3 - "$CLI" <<'PY'

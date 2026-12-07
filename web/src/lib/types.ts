@@ -221,6 +221,16 @@ export interface Volume {
   createdAt: ISODate
 }
 
+export interface TCPProxy {
+  id: UUID
+  serviceId: UUID
+  environmentId: UUID
+  applicationPort: number
+  publicPort: number
+  domain: string
+  createdAt: ISODate
+}
+
 export interface Domain {
   id: UUID
   serviceId: UUID

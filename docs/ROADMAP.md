@@ -79,7 +79,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   `api`) and a local MCP server with Railway's tool names plus Postgres tuning tools
   ([CLI guide](guides/cli.md), [MCP guide](guides/mcp.md), [parity matrix](research/railway-cli-mcp-parity.md),
   [ADR 0012](adr/0012-cli-and-mcp.md))
-- ⏳ Next: automated restore drills, shared certificate storage across nodes, config as code
+- ✅ TCP proxies with Railway's variables and `*_PUBLIC_URL` connection strings ([guide](guides/tcp-proxy.md))
+- ⏳ Next: edge access logs and HTTP metrics, alerts and webhooks, database password rotation,
+  file downloads, config as code, scoped tokens, automated restore drills, shared certificates
 
 ---
 
@@ -152,7 +154,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - Custom domains with DNS verification and on-demand certificates; wildcard support
 - Private networking between a project's services with internal DNS names
 - Cross-node encrypted mesh
-- TCP proxies for databases and non-HTTP services
+- ✅ TCP proxies for databases and non-HTTP services ([guide](guides/tcp-proxy.md))
 - HTTP access logs, request metrics, rate-limit and abuse protection at the edge
 
 **Exit:** a service is reachable on a custom domain with valid TLS and talks privately to its database on another node.

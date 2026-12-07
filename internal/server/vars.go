@@ -45,6 +45,10 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 	if err != nil {
 		return nil, nil, err
 	}
+	tcpProxies, err := s.store.EnvironmentTCPProxies(ctx, envID)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	byID := map[uuid.UUID]Service{}
 	bySlugOrName := map[string]Service{}
@@ -86,12 +90,23 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 				}
 			}
 		}
+		for _, p := range tcpProxies {
+			if p.ServiceID == sv.ID {
+				if _, ok := m["SERVERA_TCP_PROXY_PORT"]; !ok {
+					m["SERVERA_TCP_PROXY_DOMAIN"] = s.tcpProxyHost(ctx, sv.ID, envID)
+					m["SERVERA_TCP_PROXY_PORT"] = strconv.Itoa(p.PublicPort)
+					m["SERVERA_TCP_APPLICATION_PORT"] = strconv.Itoa(p.ApplicationPort)
+				}
+			}
+		}
 		// Compatibility for apps imported from Railway.
 		for k, v := range map[string]string{
 			"RAILWAY_SERVICE_ID": "SERVERA_SERVICE_ID", "RAILWAY_SERVICE_NAME": "SERVERA_SERVICE_NAME",
 			"RAILWAY_PROJECT_ID": "SERVERA_PROJECT_ID", "RAILWAY_PROJECT_NAME": "SERVERA_PROJECT_NAME",
 			"RAILWAY_ENVIRONMENT_ID": "SERVERA_ENVIRONMENT_ID", "RAILWAY_ENVIRONMENT_NAME": "SERVERA_ENVIRONMENT_NAME",
 			"RAILWAY_ENVIRONMENT": "SERVERA_ENVIRONMENT_NAME", "RAILWAY_PUBLIC_DOMAIN": "SERVERA_PUBLIC_DOMAIN",
+			"RAILWAY_TCP_PROXY_DOMAIN": "SERVERA_TCP_PROXY_DOMAIN", "RAILWAY_TCP_PROXY_PORT": "SERVERA_TCP_PROXY_PORT",
+			"RAILWAY_TCP_APPLICATION_PORT": "SERVERA_TCP_APPLICATION_PORT",
 		} {
 			if val, ok := m[v]; ok {
 				m[k] = val

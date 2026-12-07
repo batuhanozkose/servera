@@ -215,6 +215,9 @@ if [ "$FIREWALL" -eq 1 ]; then
   ufw allow 443/tcp >/dev/null
   ufw allow 443/udp >/dev/null
   ufw allow 51820/udp >/dev/null # WireGuard mesh between nodes
+  # TCP proxies (public database ports). Docker-published ports bypass ufw anyway; this rule
+  # documents the range (SERVERA_TCP_PROXY_PORTS) and keeps it open if that ever changes.
+  ufw allow 20000:29999/tcp >/dev/null
   ufw --force enable >/dev/null
 fi
 

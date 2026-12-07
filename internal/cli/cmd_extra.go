@@ -313,3 +313,86 @@ func mergeMCPConfig(file, key, self string) error {
 	fmt.Println("Added the servera MCP server to", file)
 	return nil
 }
+
+// ---- tcp-proxy --------------------------------------------------------------------------------
+
+type tcpProxy struct {
+	ID              string `json:"id"`
+	ApplicationPort int    `json:"applicationPort"`
+	PublicPort      int    `json:"publicPort"`
+	Domain          string `json:"domain"`
+}
+
+func tcpProxyCmd() *cobra.Command {
+	var t targetFlags
+	var asJSON, yes bool
+	var port int
+	c := &cobra.Command{Use: "tcp-proxy", Aliases: []string{"tcp-proxies"}, Short: "Expose a service port on a public TCP port (databases, game servers…)"}
+	list := &cobra.Command{Use: "list", Aliases: []string{"ls"}, Short: "List TCP proxies of the service", RunE: func(cmd *cobra.Command, _ []string) error {
+		tg, err := resolve(cmd.Context(), t, true)
+		if err != nil {
+			return err
+		}
+		var ps []tcpProxy
+		if err := tg.client.Do(cmd.Context(), http.MethodGet, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), nil, &ps); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(ps)
+		}
+		if len(ps) == 0 {
+			fmt.Println("No TCP proxies. Create one with: servera tcp-proxy create --port <application port>")
+			return nil
+		}
+		rows := [][]string{{dim("PUBLIC ADDRESS"), dim("→ PORT"), dim("ID")}}
+		for _, p := range ps {
+			rows = append(rows, []string{fmt.Sprintf("%s:%d", p.Domain, p.PublicPort), fmt.Sprint(p.ApplicationPort), p.ID})
+		}
+		table(rows)
+		return nil
+	}}
+	create := &cobra.Command{Use: "create", Short: "Create a TCP proxy to a port of the service", RunE: func(cmd *cobra.Command, _ []string) error {
+		tg, err := resolve(cmd.Context(), t, true)
+		if err != nil {
+			return err
+		}
+		var p tcpProxy
+		if err := tg.client.Do(cmd.Context(), http.MethodPost, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), map[string]int{"applicationPort": port}, &p); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(p)
+		}
+		fmt.Printf("%s:%d → %s:%d\n", bold(p.Domain), p.PublicPort, tg.service.Service.Name, p.ApplicationPort)
+		fmt.Println(dim("Services that use the public address pick it up on their next deploy."))
+		return nil
+	}}
+	create.Flags().IntVar(&port, "port", 0, "Application port inside the service (default: the database's port)")
+	del := &cobra.Command{Use: "delete [PUBLIC_PORT|ID]", Aliases: []string{"rm", "remove"}, Short: "Delete a TCP proxy", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tg, err := resolve(cmd.Context(), t, true)
+			if err != nil {
+				return err
+			}
+			var ps []tcpProxy
+			if err := tg.client.Do(cmd.Context(), http.MethodGet, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), nil, &ps); err != nil {
+				return err
+			}
+			for _, p := range ps {
+				if len(args) == 0 && len(ps) == 1 || len(args) == 1 && (args[0] == p.ID || args[0] == fmt.Sprint(p.PublicPort)) {
+					if err := confirm(fmt.Sprintf("Delete TCP proxy %s:%d? Clients using it lose access.", p.Domain, p.PublicPort), yes); err != nil {
+						return err
+					}
+					return tg.client.Do(cmd.Context(), http.MethodDelete, "/tcp-proxies/"+p.ID, nil, nil)
+				}
+			}
+			return errors.New("TCP proxy not found (pass its public port or ID)")
+		}}
+	del.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
+	for _, sc := range []*cobra.Command{list, create, del} {
+		addTargetFlags(sc, &t, true)
+		sc.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
+	}
+	c.AddCommand(list, create, del)
+	return c
+}

@@ -325,6 +325,11 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	sort.Slice(ds.Volumes, func(i, j int) bool { return ds.Volumes[i].Name < ds.Volumes[j].Name })
 	sort.Slice(ds.Workloads, func(i, j int) bool { return ds.Workloads[i].Name < ds.Workloads[j].Name })
 	sort.Slice(ds.Routes, func(i, j int) bool { return ds.Routes[i].Host < ds.Routes[j].Host })
+	tcp, err := s.planTCPProxies(ctx, plan, nodeID)
+	if err != nil {
+		return ds, err
+	}
+	ds.Proxies = append(ds.Proxies, tcp...)
 	sort.Slice(ds.Proxies, func(i, j int) bool { return ds.Proxies[i].Name < ds.Proxies[j].Name })
 	return ds, nil
 }

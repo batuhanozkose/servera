@@ -13,6 +13,7 @@ import type {
   Deployment,
   DeploymentDetail,
   Domain,
+  TCPProxy,
   Environment,
   ImportPlan,
   ImportRequest,
@@ -188,6 +189,11 @@ export const api = {
   createDomain: (id: UUID, environmentId: UUID, input: { hostname?: string; targetPort?: number }) =>
     request<Domain>('POST', `/services/${id}/domains`, { query: env(environmentId), body: input }),
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
+  tcpProxies: (id: UUID, environmentId: UUID) =>
+    request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
+  createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>
+    request<TCPProxy>('POST', `/services/${id}/tcp-proxies`, { query: env(environmentId), body: { applicationPort } }),
+  deleteTCPProxy: (proxyId: UUID) => request<void>('DELETE', `/tcp-proxies/${proxyId}`),
   volumes: (id: UUID, environmentId: UUID) =>
     request<Volume[]>('GET', `/services/${id}/volumes`, { query: env(environmentId) }),
   createVolume: (id: UUID, environmentId: UUID, mountPath: string) =>

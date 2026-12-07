@@ -59,7 +59,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `postgres pitr status` | ✅ | plus ➕ `postgres pitr --to TIME` (restore into a new service) |
 | `postgres ha status`, `postgres pgbouncer status`, `postgres history` | ⏳ | HA and pooling are not offered yet |
 | `config init/pull/plan/apply` (infrastructure as code) | ⏳ M9 | config as code |
-| `tcp-proxy create` | ⏳ M5 | public TCP ports for databases |
+| `tcp-proxy create --port N` | ✅ | plus `tcp-proxy list`, `tcp-proxy delete` |
 | `private-network status`, `outbound-network …` | ⏳ / ✖ | private networking is always on; static egress IP is the server's IP |
 | `cdn …`, `waf …` | ✖ | put a CDN/WAF in front of the edge if needed |
 | `bucket …` | ⏳ | object storage (S3-compatible) service template |
@@ -101,7 +101,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `get-service-metrics` | ≈ | current values; stored history ⏳ M7 |
 | `search-templates`, `describe-template`, `deploy-template` | ✅ | |
 | `search-docs`, `fetch-docs` | ✅ | documentation embedded in the binary |
-| `create-tcp-proxy`, `list-tcp-proxies`, `delete-tcp-proxy` | ⏳ M5 | |
+| `create-tcp-proxy`, `list-tcp-proxies`, `delete-tcp-proxy` | ✅ | |
 | `http-requests`, `http-error-rate`, `http-response-time` | ⏳ M7 | needs edge access logs |
 | `get-trace`, `list-traces`, `get-tracing`, `get-tracing-coverage`, `set-service-tracing` | ⏳ M7 | |
 | `create-webhook`, `list-webhooks`, `update-webhook`, `delete-webhook`, `test-webhook` | ⏳ M9 | |

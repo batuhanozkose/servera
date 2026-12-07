@@ -18,6 +18,7 @@ export const keys = {
   variables: (id: UUID, envId: UUID) => ['service', id, envId, 'variables'] as const,
   deployments: (id: UUID, envId: UUID) => ['service', id, envId, 'deployments'] as const,
   domains: (id: UUID, envId: UUID) => ['service', id, envId, 'domains'] as const,
+  tcpProxies: (id: UUID, envId: UUID) => ['service', id, envId, 'tcp-proxies'] as const,
   volumes: (id: UUID, envId: UUID) => ['service', id, envId, 'volumes'] as const,
   backups: (id: UUID, envId: UUID) => ['service', id, envId, 'backups'] as const,
   recovery: (id: UUID, envId: UUID) => ['service', id, envId, 'recovery'] as const,
@@ -61,6 +62,8 @@ export const useDeployments = (id: UUID, envId: UUID) =>
 
 export const useDomains = (id: UUID, envId: UUID) =>
   useQuery({ queryKey: keys.domains(id, envId), queryFn: () => api.domains(id, envId) })
+export const useTCPProxies = (id: UUID, envId: UUID) =>
+  useQuery({ queryKey: keys.tcpProxies(id, envId), queryFn: () => api.tcpProxies(id, envId) })
 
 export const useVolumes = (id: UUID, envId: UUID) =>
   useQuery({ queryKey: keys.volumes(id, envId), queryFn: () => api.volumes(id, envId) })

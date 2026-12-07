@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Globe, HardDrive, Plus, Server, Sparkles, Trash2, Truck } from 'lucide-react'
+import { ExternalLink, Globe, HardDrive, Network, Plus, Server, Sparkles, Trash2, Truck } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
@@ -12,7 +12,7 @@ import { Field, Input, Select, Switch } from '@/components/ui/Input'
 import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { bytes, relativeTime } from '@/lib/format'
-import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useUpdateService, useVolumes } from '@/lib/queries'
+import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig, SourceType } from '@/lib/types'
 import type { ServicePanelContext } from './ServicePanel'
 
@@ -31,6 +31,7 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
         <ConfigForm key={JSON.stringify(config.data)} ctx={ctx} initial={config.data} />
       )}
       <DomainsSection ctx={ctx} />
+      <TCPProxySection ctx={ctx} />
       <VolumeSection ctx={ctx} />
       <DangerZone ctx={ctx} onDeleted={onDeleted} />
     </div>
@@ -539,6 +540,121 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
         title="Remove this domain?"
         description="The hostname stops routing to the service immediately."
         confirmLabel="Remove domain"
+        danger
+        loading={del.isPending}
+        onConfirm={() => toDelete && del.mutate(toDelete)}
+      />
+    </Section>
+  )
+}
+
+// ---- TCP proxy ----------------------------------------------------------------------------
+
+function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const proxies = useTCPProxies(service.id, envId)
+  const qc = useQueryClient()
+  const isDatabase = service.kind === 'database'
+  const [adding, setAdding] = useState(false)
+  const [port, setPort] = useState('')
+  const [toDelete, setToDelete] = useState<string | null>(null)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.tcpProxies(service.id, envId) })
+    void qc.invalidateQueries({ queryKey: ['service', service.id, envId] })
+  }
+  const create = useMutation({
+    mutationFn: (applicationPort?: number) => api.createTCPProxy(service.id, envId, applicationPort),
+    onSuccess: (p) => {
+      toast.success(`Listening on ${p.domain}:${p.publicPort}`)
+      setAdding(false)
+      setPort('')
+      refresh()
+    },
+  })
+  const del = useMutation({
+    mutationFn: api.deleteTCPProxy,
+    onSuccess: () => {
+      setToDelete(null)
+      toast.success('TCP proxy removed')
+      refresh()
+    },
+  })
+
+  return (
+    <Section
+      title="TCP proxy"
+      id="settings-tcp-proxy"
+      description={
+        isDatabase
+          ? 'Connect to this database from outside Servera (local tools, other hosts). Adds a *_PUBLIC_URL variable. Anyone who has the password can connect, so keep it strong.'
+          : 'Expose a raw TCP port of this service on a public port.'
+      }
+    >
+      {proxies.isPending ? (
+        <Skeleton className="h-11 w-full" />
+      ) : proxies.isError ? (
+        <ErrorState message={errorMessage(proxies.error)} />
+      ) : (
+        <>
+          {proxies.data.length > 0 && (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {proxies.data.map((p) => (
+                <li key={p.id} className="flex items-center gap-2 px-3 py-2">
+                  <Network className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+                  <span className="truncate font-mono text-[13px]">
+                    {p.domain}:{p.publicPort}
+                  </span>
+                  <Badge>→ port {p.applicationPort}</Badge>
+                  <span className="ml-auto flex items-center">
+                    <CopyButton value={`${p.domain}:${p.publicPort}`} label="Copy address" />
+                    <IconButton size="sm" label={`Remove ${p.domain}:${p.publicPort}`} onClick={() => setToDelete(p.id)}>
+                      <Trash2 className="size-3.5" />
+                    </IconButton>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {adding ? (
+            <form
+              className="flex items-end gap-3 rounded-lg border border-border p-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                create.mutate(num(port))
+              }}
+            >
+              <Field label="Application port" htmlFor="tcp-port" hint="The port the service listens on.">
+                <Input id="tcp-port" type="number" min={1} max={65535} autoFocus required value={port} onChange={(e) => setPort(e.target.value)} />
+              </Field>
+              <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+              <Button size="sm" type="submit" variant="primary" loading={create.isPending}>
+                Create
+              </Button>
+            </form>
+          ) : (
+            proxies.data.length === 0 || !isDatabase ? (
+              <div>
+                <Button
+                  icon={<Plus className="size-3.5" />}
+                  loading={create.isPending}
+                  onClick={() => (isDatabase ? create.mutate(undefined) : setAdding(true))}
+                >
+                  {isDatabase ? 'Enable public access' : 'Add TCP proxy'}
+                </Button>
+              </div>
+            ) : null
+          )}
+        </>
+      )}
+      <ConfirmDialog
+        open={toDelete !== null}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title="Remove this TCP proxy?"
+        description="Clients connected through the public port lose access. Services that use the public URL keep the old value until they are redeployed."
+        confirmLabel="Remove TCP proxy"
         danger
         loading={del.isPending}
         onConfirm={() => toDelete && del.mutate(toDelete)}

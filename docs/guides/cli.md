@@ -100,6 +100,7 @@ servera domain list
 servera domain status shop.example.com   # attached? DNS? certificate?
 servera domain delete shop.example.com -y
 
+servera tcp-proxy create -s Postgres      # public port, see the TCP proxy guide
 servera volume add --mount-path /data
 servera volume list
 servera volume delete -v /data -y        # the service must be stopped first

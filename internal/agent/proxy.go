@@ -109,25 +109,49 @@ func (r *Runtime) applyProxies(ctx context.Context, image string, proxies []prot
 			}
 			_ = r.removeContainer(ctx, cur.ID, 1)
 		}
+		cfg := &container.Config{
+			Entrypoint: []string{"servera-agent", "proxy", "--listen", ":" + strconv.Itoa(p.Port), "--target", p.Target},
+			Labels:     map[string]string{LabelManaged: "true", LabelKind: "proxy", LabelConfigHash: hash},
+		}
+		hostCfg := &container.HostConfig{
+			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyAlways},
+			SecurityOpt:    []string{"no-new-privileges:true"},
+			ReadonlyRootfs: true,
+		}
+		// A TCP proxy publishes its port through Docker's default bridge, so the public path
+		// never touches the environment network (whose range the mesh firewall keeps closed
+		// to outside traffic), and joins the environment network only to dial the service.
+		primary, aliases := p.Network, p.Aliases
+		if p.PublishPort > 0 {
+			primary, aliases = "bridge", nil
+			port, err := network.ParsePort(strconv.Itoa(p.Port) + "/tcp")
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			cfg.ExposedPorts = network.PortSet{port: struct{}{}}
+			hostCfg.PortBindings = network.PortMap{port: {{HostPort: strconv.Itoa(p.PublishPort)}}}
+		}
 		created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
-			Name:  p.Name,
-			Image: image,
-			Config: &container.Config{
-				Entrypoint: []string{"servera-agent", "proxy", "--listen", ":" + strconv.Itoa(p.Port), "--target", p.Target},
-				Labels:     map[string]string{LabelManaged: "true", LabelKind: "proxy", LabelConfigHash: hash},
-			},
-			HostConfig: &container.HostConfig{
-				RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyAlways},
-				SecurityOpt:    []string{"no-new-privileges:true"},
-				ReadonlyRootfs: true,
-			},
+			Name:       p.Name,
+			Image:      image,
+			Config:     cfg,
+			HostConfig: hostCfg,
 			NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
-				p.Network: {Aliases: p.Aliases},
+				primary: {Aliases: aliases},
 			}},
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("proxy %s: %w", p.Name, err))
 			continue
+		}
+		if p.PublishPort > 0 {
+			// Dial the service through its environment network; no names are registered.
+			if _, err := r.docker.NetworkConnect(ctx, p.Network, client.NetworkConnectOptions{Container: created.ID}); err != nil {
+				errs = append(errs, fmt.Errorf("proxy %s: connect %s: %w", p.Name, p.Network, err))
+				_ = r.removeContainer(ctx, created.ID, 1)
+				continue
+			}
 		}
 		if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 			errs = append(errs, err)

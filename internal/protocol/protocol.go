@@ -118,13 +118,17 @@ type MeshEnvRule struct {
 	PeerSubnets []string `json:"peerSubnets"`
 }
 
-// Proxy forwards TCP from a local name to a service on another node.
+// Proxy forwards TCP from a local name to a service on another node, or from a public
+// port of the node to a local service (TCP proxy).
 type Proxy struct {
 	Name    string   `json:"name"` // container name
 	Network string   `json:"network"`
 	Aliases []string `json:"aliases"`
 	Port    int      `json:"port"`
-	Target  string   `json:"target"` // remote ip:port over the mesh
+	Target  string   `json:"target"` // ip:port or name:port to dial
+	// PublishPort, when set, publishes Port on all host addresses (TCP proxies). Such
+	// proxies have no aliases.
+	PublishPort int `json:"publishPort,omitempty"`
 }
 
 type Volume struct {

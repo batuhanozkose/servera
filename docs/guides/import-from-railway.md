@@ -64,8 +64,8 @@ Volume files of non-database services still have to be copied by hand (for examp
 
 - **Data**: database contents and volume files are copied in a separate step (see "Copying database data").
 - **Sealed variables**: Railway never reveals them; set them again in Servera.
-- **Railway-only addresses**: `*.up.railway.app`, TCP proxy host/ports, static egress IPs.
-- **Not yet supported settings**: app sleeping, multi-region placement, TCP proxies, CDN/edge rules.
+- **Railway-only addresses**: `*.up.railway.app`, TCP proxy host/ports (proxies are recreated with new ports, see [TCP proxies](tcp-proxy.md)), static egress IPs.
+- **Not yet supported settings**: app sleeping, multi-region placement, CDN/edge rules.
   Each one appears as a warning on the service it affects.
 - Only one environment is imported per run; PR environments are skipped.
 

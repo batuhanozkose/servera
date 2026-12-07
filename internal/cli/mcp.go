@@ -722,6 +722,50 @@ func NewMCPServer() *mcp.Server {
 		return nil, fmt.Errorf("domain %q not found", in.Domain)
 	}, destructive)
 
+	// ---- TCP proxies ----
+	tool(s, "list-tcp-proxies", "Public TCP ports of a service (host:port → application port).", func(ctx context.Context, in serviceIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var ps []tcpProxy
+		return ps, tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), nil, &ps)
+	}, readOnly)
+
+	type tcpIn struct {
+		serviceIn
+		ApplicationPort int `json:"applicationPort,omitempty" jsonschema:"Port inside the service (default: the database's port)"`
+	}
+	tool(s, "create-tcp-proxy", "Expose a service port on a public TCP port of its node. Databases also get a *_PUBLIC_URL variable.", func(ctx context.Context, in tcpIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var p tcpProxy
+		return p, tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), map[string]int{"applicationPort": in.ApplicationPort}, &p)
+	})
+
+	type delTCPIn struct {
+		serviceIn
+		Proxy string `json:"proxy" jsonschema:"Public port or ID of the TCP proxy"`
+	}
+	tool(s, "delete-tcp-proxy", "Remove a TCP proxy; clients connected through it lose access.", func(ctx context.Context, in delTCPIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var ps []tcpProxy
+		if err := tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/tcp-proxies"+tg.envQ(), nil, &ps); err != nil {
+			return nil, err
+		}
+		for _, p := range ps {
+			if in.Proxy == p.ID || in.Proxy == strconv.Itoa(p.PublicPort) {
+				return "deleted", tg.client.Do(ctx, http.MethodDelete, "/tcp-proxies/"+p.ID, nil, nil)
+			}
+		}
+		return nil, fmt.Errorf("TCP proxy %q not found", in.Proxy)
+	}, destructive)
+
 	// ---- volumes ----
 	tool(s, "list-volumes", "Volumes of a service.", func(ctx context.Context, in serviceIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), true)
