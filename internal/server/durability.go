@@ -504,6 +504,9 @@ func (s *Server) putBackupTarget(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, errForbidden)
 		return
 	}
+	if !s.requireSession(w, r) {
+		return
+	}
 	var in offsite.Target
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
@@ -579,6 +582,9 @@ func (s *Server) deleteBackupTarget(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, errForbidden)
 		return
 	}
+	if !s.requireSession(w, r) {
+		return
+	}
 	if _, err := s.store.db.Exec(r.Context(), `DELETE FROM settings WHERE key=$1`, settingBackupTarget); err != nil {
 		s.fail(w, err)
 		return
@@ -592,6 +598,9 @@ func (s *Server) deleteBackupTarget(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getRecoveryKey(w http.ResponseWriter, r *http.Request) {
 	if !s.isInstanceAdmin(r) {
 		s.fail(w, errForbidden)
+		return
+	}
+	if !s.requireSession(w, r) {
 		return
 	}
 	identity, recipient, err := s.backupIdentity(r.Context())

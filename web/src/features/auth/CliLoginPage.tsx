@@ -1,19 +1,21 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import { CheckCircle2, Terminal, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
+import { relativeTime } from '@/lib/format'
 import { AuthLayout } from './AuthLayout'
 
-/** Confirms a `servera login` device code and issues an API token to that CLI. */
+/**
+ * Confirms a `servera login` device code and issues an API token to that CLI. The code is always
+ * typed by the person from their own terminal, never taken from the link: otherwise anyone could
+ * send a link with their own code and get their CLI approved by whoever clicks it.
+ */
 export function CliLoginPage() {
-  const search = useSearch({ from: '/cli-login' })
-  const navigate = useNavigate()
   const [typed, setTyped] = useState('')
-  const code = (search.code ?? '').toUpperCase()
+  const [code, setCode] = useState('')
 
   const info = useQuery({
     queryKey: ['cli-login', code],
@@ -34,7 +36,7 @@ export function CliLoginPage() {
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            void navigate({ to: '/cli-login', search: { code: typed.trim().toUpperCase() } })
+            setCode(typed.trim().toUpperCase())
           }}
         >
           <Field label="Code" htmlFor="code">
@@ -75,7 +77,12 @@ export function CliLoginPage() {
       {info.isPending ? (
         <p className="text-center text-[13px] text-fg-muted">Checking the code…</p>
       ) : info.error ? (
-        <ErrorState message={errorMessage(info.error)} />
+        <div className="flex flex-col gap-3">
+          <ErrorState message={errorMessage(info.error)} />
+          <Button className="w-full" onClick={() => setCode('')}>
+            Enter another code
+          </Button>
+        </div>
       ) : info.data.approved ? (
         <p className="text-center text-[13px] text-fg-muted">This code was already approved.</p>
       ) : (
@@ -87,11 +94,17 @@ export function CliLoginPage() {
               <div className="text-fg-muted">
                 Code <span className="font-mono tracking-widest text-fg">{info.data.userCode}</span>
               </div>
+              <div className="text-fg-muted">
+                Requested {relativeTime(info.data.createdAt)} from{' '}
+                <span className="font-mono text-fg">{info.data.ip || 'unknown address'}</span>
+                {info.data.requestedFromHere ? ' (this network)' : ''}
+              </div>
             </div>
           </div>
           <p className="text-[13px] text-fg-muted">
-            Only approve if the same code is shown in your terminal. The CLI gets an API token with your permissions;
-            you can revoke it later.
+            Only approve if you just ran <span className="font-mono">servera login</span> yourself and this code is
+            shown in your terminal. If someone sent you this code, deny it. The CLI gets an API token with your
+            permissions; you can revoke it later.
           </p>
           {decide.error && <ErrorState message={errorMessage(decide.error)} />}
           <div className="flex gap-2">

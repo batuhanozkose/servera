@@ -40,7 +40,7 @@ func main() {
 		Token:            token,
 		Version:          version,
 		BuildKitAddr:     env.String("SERVERA_BUILDKIT_ADDR", "unix:///run/buildkit/buildkitd.sock"),
-		EdgeAdmin:        env.String("SERVERA_EDGE_ADMIN", "http://servera-edge:2019"),
+		EdgeAdmin:        env.String("SERVERA_EDGE_ADMIN", "unix:///run/servera-edge/admin.sock"),
 		ACMEEmail:        env.String("SERVERA_ACME_EMAIL", ""),
 		AskListen:        env.String("SERVERA_ASK_LISTEN", ":9090"),
 		AskURL:           env.String("SERVERA_ASK_URL", "http://servera-agent:9090/ask"),

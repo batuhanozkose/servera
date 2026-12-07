@@ -78,9 +78,9 @@ func deviceLogin(ctx context.Context, base string, browserless bool) (string, er
 	}
 	fmt.Fprintf(os.Stderr, "Your login code: %s\n", bold(start.UserCode))
 	if browserless || !isTTY(os.Stdout) {
-		fmt.Fprintf(os.Stderr, "Open %s and approve the login.\n", start.VerifyURL)
+		fmt.Fprintf(os.Stderr, "Open %s, enter the code and approve the login.\n", start.VerifyURL)
 	} else {
-		fmt.Fprintf(os.Stderr, "Opening %s …\n", start.VerifyURL)
+		fmt.Fprintf(os.Stderr, "Opening %s: enter the code above and approve the login.\n", start.VerifyURL)
 		openBrowser(start.VerifyURL)
 	}
 	deadline := time.Now().Add(time.Duration(start.ExpiresIn) * time.Second)

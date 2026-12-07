@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tayfunerbilen/servera/internal/ids"
+	"github.com/tayfunerbilen/servera/internal/netguard"
 )
 
 // ---- notification channels --------------------------------------------------------------------
@@ -293,10 +294,10 @@ func (s *Server) sendChannel(ctx context.Context, c NotificationChannel, ev *Eve
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := webhookClient.Do(req)
+		resp, err := s.outbound.Do(req)
 		if err != nil {
 			// The URL contains the bot token: never let it reach logs.
-			return errors.New("telegram: " + strings.ReplaceAll(err.Error(), c.cfg.BotToken, "<token>"))
+			return errors.New("telegram: " + strings.ReplaceAll(netguard.Redact(err), c.cfg.BotToken, "<token>"))
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
@@ -514,7 +515,7 @@ func (s *Server) applyChannelInput(r *http.Request, c *NotificationChannel, in c
 	switch c.Kind {
 	case "webhook", "slack", "discord":
 		if in.URL != "" {
-			if err := validateWebhookURL(in.URL); err != nil {
+			if err := s.checkOutboundURL(r.Context(), in.URL); err != nil {
 				return err
 			}
 			c.cfg.URL = in.URL

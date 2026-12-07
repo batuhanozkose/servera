@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tayfunerbilen/servera/internal/netguard"
 	"github.com/tayfunerbilen/servera/internal/secretbox"
 )
 
@@ -29,6 +30,14 @@ type Config struct {
 	TLSMode string
 	// DevOrigin allows the Vite dev server origin for cookie-authenticated requests.
 	DevOrigin string
+	// AllowPrivateDestinations lets webhooks, notification channels and Git polling reach
+	// loopback, private and link-local addresses (receivers on the local network). Off by
+	// default: those requests are made from the control plane, inside its network.
+	AllowPrivateDestinations bool
+	// SetupToken must accompany the owner account's creation on a fresh installation, so the
+	// first visitor of a new server cannot claim it. Empty: one is generated at start and
+	// written to DataDir/setup-token while no user exists.
+	SetupToken string
 	// GitHubToken is a static fallback token for private repositories; the GitHub App
 	// (Settings → GitHub) is preferred.
 	GitHubToken string
@@ -62,6 +71,14 @@ type Server struct {
 	platform     *platformMonitor
 	web          http.Handler
 	loginLimiter *limiter
+	// accountLimiter caps failed sign-ins per account, whatever address they come from.
+	accountLimiter *limiter
+	proxies        *trustedProxies
+	setupToken   string
+	// outbound sends webhooks and notifications (no redirects); gitHTTP polls Git hosts. Both
+	// refuse private destinations unless the installation allows them.
+	outbound *http.Client
+	gitHTTP  *http.Client
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
@@ -72,6 +89,10 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s.cli = &cliLogins{byCode: map[string]*cliLogin{}}
 	s.monitors = newMonitorTracker()
 	s.platform = newPlatformMonitor()
+	s.accountLimiter = newLimiter(20, 15*time.Minute)
+	s.proxies = newTrustedProxies(edgeHost)
+	s.outbound = netguard.Client(10*time.Second, cfg.AllowPrivateDestinations, false)
+	s.gitHTTP = netguard.Client(20*time.Second, cfg.AllowPrivateDestinations, true)
 	if s.cfg.DataDir == "" {
 		s.cfg.DataDir = "/var/lib/servera-server"
 	}
@@ -80,6 +101,9 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 
 // Run serves the API and runs background loops until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
+	if err := s.initSetupToken(ctx); err != nil {
+		return err
+	}
 	if err := s.bootstrapNode(ctx); err != nil {
 		return err
 	}
@@ -157,13 +181,31 @@ func newLimiter(max int, window time.Duration) *limiter {
 	return &limiter{max: max, window: window, hits: map[string][]time.Time{}}
 }
 
-func (l *limiter) allow(key string) bool {
-	if i := lastColon(key); i > 0 {
-		key = key[:i]
+// full reports whether key has used its budget, without counting this call.
+func (l *limiter) full(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, t := range l.hits[key] {
+		if time.Since(t) < l.window {
+			n++
+		}
 	}
+	return n >= l.max
+}
+
+// allow counts a hit for key and reports whether it is within the budget.
+func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if len(l.hits) > 10000 {
+		for k, ts := range l.hits {
+			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= l.window {
+				delete(l.hits, k)
+			}
+		}
+	}
 	recent := l.hits[key][:0]
 	for _, t := range l.hits[key] {
 		if now.Sub(t) < l.window {
@@ -178,11 +220,3 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
-func lastColon(s string) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == ':' {
-			return i
-		}
-	}
-	return -1
-}

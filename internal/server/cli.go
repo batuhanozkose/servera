@@ -30,9 +30,12 @@ type cliLogin struct {
 	deviceCode string
 	userCode   string
 	client     string
+	ip         string // where the request came from, shown on the approval page
+	userAgent  string
 	created    time.Time
 	approvedBy *uuid.UUID
 	denied     bool
+	approving  bool // an approval is minting the token
 	token      string
 	delivered  bool
 }
@@ -80,18 +83,21 @@ func (s *Server) cliLoginStart(w http.ResponseWriter, r *http.Request) {
 		Client string `json:"client"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in)
-	if !s.loginLimiter.allow(r.RemoteAddr) {
+	if !s.loginLimiter.allow(s.clientIP(r)) {
 		writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
 		return
 	}
-	l := &cliLogin{deviceCode: hex.EncodeToString(randomBytes(32)), userCode: userCode(), client: truncate(in.Client, 80), created: time.Now()}
+	l := &cliLogin{deviceCode: hex.EncodeToString(randomBytes(32)), userCode: userCode(), client: truncate(in.Client, 80),
+		ip: s.clientIP(r), userAgent: truncate(r.UserAgent(), 120), created: time.Now()}
 	s.cli.mu.Lock()
 	s.cli.gc()
 	s.cli.byCode[l.deviceCode] = l
 	s.cli.mu.Unlock()
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"deviceCode": l.deviceCode, "userCode": l.userCode,
-		"verifyUrl": s.publicURL() + "/cli-login?code=" + l.userCode,
+		// No code in the link: the person types the code shown in their terminal, so a link
+		// sent by someone else cannot get their own CLI approved.
+		"verifyUrl": s.publicURL() + "/cli-login",
 		"interval":  2, "expiresIn": int(cliLoginTTL.Seconds()),
 	})
 }
@@ -128,7 +134,8 @@ func (s *Server) cliLoginInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "this login code is unknown or expired")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"userCode": l.userCode, "client": l.client, "createdAt": l.created, "approved": l.token != ""})
+	writeJSON(w, http.StatusOK, map[string]any{"userCode": l.userCode, "client": l.client, "createdAt": l.created,
+		"ip": l.ip, "userAgent": l.userAgent, "requestedFromHere": l.ip == s.clientIP(r), "approved": l.token != ""})
 }
 
 func (s *Server) cliLoginApprove(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +155,7 @@ func (s *Server) cliLoginApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cli.mu.Lock()
 	l := s.cli.byUserCode(in.UserCode)
-	if l == nil || time.Since(l.created) > cliLoginTTL || l.token != "" || l.denied {
+	if l == nil || time.Since(l.created) > cliLoginTTL || l.token != "" || l.denied || l.approving {
 		s.cli.mu.Unlock()
 		writeError(w, http.StatusNotFound, "this login code is unknown, expired or already used")
 		return
@@ -159,6 +166,9 @@ func (s *Server) cliLoginApprove(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	// Claimed before the lock is released: a second, concurrent approval of the same code must
+	// not mint another token.
+	l.approving = true
 	s.cli.mu.Unlock()
 	tok, hash := newToken(tokenPrefix)
 	name := "CLI"
@@ -167,6 +177,9 @@ func (s *Server) cliLoginApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.store.CreateAPIToken(r.Context(), p.UserID, name, hash, tok[:8])
 	if err != nil {
+		s.cli.mu.Lock()
+		l.approving = false
+		s.cli.mu.Unlock()
 		s.fail(w, err)
 		return
 	}
@@ -247,12 +260,22 @@ func (s *Server) createUpload(w http.ResponseWriter, r *http.Request) {
 // agentDownloadUpload serves an upload to a node agent (node-token authenticated).
 func (s *Server) agentDownloadUpload(w http.ResponseWriter, r *http.Request) {
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if _, err := s.store.NodeByToken(r.Context(), hashToken(tok)); err != nil || tok == "" {
+	node, err := s.store.NodeByToken(r.Context(), hashToken(tok))
+	if err != nil || tok == "" {
 		http.Error(w, "invalid node token", http.StatusUnauthorized)
 		return
 	}
 	id, err := uuid.Parse(chiParam(r, "uploadID"))
 	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Only the node building a deployment of this upload may fetch it: source code is not
+	// shared with every node of the installation.
+	var building bool
+	_ = s.store.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM deployments WHERE source->>'upload'=$1 AND node_id=$2
+		AND status IN ('queued','building','deploying'))`, id.String(), node.ID).Scan(&building)
+	if !building {
 		http.NotFound(w, r)
 		return
 	}

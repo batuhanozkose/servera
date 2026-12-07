@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tayfunerbilen/servera/internal/ids"
+	"github.com/tayfunerbilen/servera/internal/netguard"
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
@@ -266,6 +267,18 @@ func validateWebhookURL(raw string) error {
 	return nil
 }
 
+// checkOutboundURL validates a webhook or channel URL when it is saved: the format, and that it
+// does not point at a private or local address (unless the installation allows that).
+func (s *Server) checkOutboundURL(ctx context.Context, raw string) error {
+	if err := validateWebhookURL(raw); err != nil {
+		return err
+	}
+	if err := netguard.CheckURL(ctx, raw, s.cfg.AllowPrivateDestinations); err != nil {
+		return fmt.Errorf("url %w; set SERVERA_ALLOW_PRIVATE_DESTINATIONS=true to allow receivers on your network", err)
+	}
+	return nil
+}
+
 func randomSecret() string {
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
@@ -273,8 +286,6 @@ func randomSecret() string {
 }
 
 // ---- webhooks: delivery -------------------------------------------------------------------
-
-var webhookClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // webhookRetryDelays are the waits before the 2nd and 3rd attempt.
 var webhookRetryDelays = []time.Duration{10 * time.Second, time.Minute}
@@ -351,9 +362,9 @@ func (s *Server) postWebhook(w Webhook, ev *Event, body []byte) (int, string) {
 	req.Header.Set("X-Servera-Delivery", ev.ID.String())
 	req.Header.Set("X-Servera-Timestamp", fmt.Sprint(ts))
 	req.Header.Set("X-Servera-Signature", signPayload(w.secret, ts, body))
-	resp, err := webhookClient.Do(req)
+	resp, err := s.outbound.Do(req)
 	if err != nil {
-		return 0, err.Error()
+		return 0, netguard.Redact(err)
 	}
 	defer resp.Body.Close()
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -415,7 +426,7 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := validateWebhookURL(in.URL); err != nil {
+	if err := s.checkOutboundURL(r.Context(), in.URL); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -459,7 +470,7 @@ func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.URL != "" {
-		if err := validateWebhookURL(in.URL); err != nil {
+		if err := s.checkOutboundURL(r.Context(), in.URL); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

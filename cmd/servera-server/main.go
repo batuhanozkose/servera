@@ -58,21 +58,23 @@ func run(log *slog.Logger) error {
 	}
 
 	cfg := server.Config{
-		Version:                 version,
-		Listen:                  env.String("SERVERA_LISTEN", ":8080"),
-		DataDir:                 env.String("SERVERA_DATA_DIR", "/var/lib/servera-server"),
-		TCPProxyDomain:          env.String("SERVERA_TCP_PROXY_DOMAIN", ""),
-		TCPProxyPorts:           env.String("SERVERA_TCP_PROXY_PORTS", "20000-29999"),
-		BaseDomain:              env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
-		PanelDomain:             env.String("SERVERA_PANEL_DOMAIN", ""),
-		PanelUpstream:           env.String("SERVERA_PANEL_UPSTREAM", ""),
-		DisableTLS:              env.Bool("SERVERA_DISABLE_TLS", false),
-		TLSMode:                 env.String("SERVERA_TLS_MODE", "acme"),
-		DevOrigin:               env.String("SERVERA_DEV_ORIGIN", ""),
-		GitHubToken:             env.String("SERVERA_GITHUB_TOKEN", ""),
-		BootstrapNodeName:       env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),
-		BootstrapNodeToken:      env.String("SERVERA_BOOTSTRAP_NODE_TOKEN", ""),
-		ControlPlaneDBContainer: env.String("SERVERA_CONTROL_PLANE_DB_CONTAINER", "servera-db"),
+		Version:                  version,
+		Listen:                   env.String("SERVERA_LISTEN", ":8080"),
+		DataDir:                  env.String("SERVERA_DATA_DIR", "/var/lib/servera-server"),
+		TCPProxyDomain:           env.String("SERVERA_TCP_PROXY_DOMAIN", ""),
+		TCPProxyPorts:            env.String("SERVERA_TCP_PROXY_PORTS", "20000-29999"),
+		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
+		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
+		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),
+		DisableTLS:               env.Bool("SERVERA_DISABLE_TLS", false),
+		TLSMode:                  env.String("SERVERA_TLS_MODE", "acme"),
+		DevOrigin:                env.String("SERVERA_DEV_ORIGIN", ""),
+		GitHubToken:              env.String("SERVERA_GITHUB_TOKEN", ""),
+		SetupToken:               env.String("SERVERA_SETUP_TOKEN", ""),
+		AllowPrivateDestinations: env.Bool("SERVERA_ALLOW_PRIVATE_DESTINATIONS", false),
+		BootstrapNodeName:        env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),
+		BootstrapNodeToken:       env.String("SERVERA_BOOTSTRAP_NODE_TOKEN", ""),
+		ControlPlaneDBContainer:  env.String("SERVERA_CONTROL_PLANE_DB_CONTAINER", "servera-db"),
 	}
 	return server.New(cfg, pool, box, web.Handler(), log).Run(ctx)
 }

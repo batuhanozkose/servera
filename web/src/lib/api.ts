@@ -134,13 +134,22 @@ const env = (environmentId: UUID) => ({ environment: environmentId })
 
 export const api = {
   // setup & auth
-  getSetup: () => request<{ needsSetup: boolean }>('GET', '/setup'),
-  setup: (input: { email: string; name: string; password: string }) => request<User>('POST', '/setup', { body: input }),
+  getSetup: () => request<{ needsSetup: boolean; setupTokenRequired?: boolean }>('GET', '/setup'),
+  setup: (input: { email: string; name: string; password: string; setupToken: string }) =>
+    request<User>('POST', '/setup', { body: input }),
   login: (input: { email: string; password: string }) => request<User>('POST', '/auth/login', { body: input }),
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<Me>('GET', '/me'),
   cliLoginInfo: (code: string) =>
-    request<{ userCode: string; client: string; createdAt: string; approved: boolean }>('GET', '/cli/login-info', {
+    request<{
+      userCode: string
+      client: string
+      createdAt: string
+      ip: string
+      userAgent: string
+      requestedFromHere: boolean
+      approved: boolean
+    }>('GET', '/cli/login-info', {
       query: { code },
     }),
   cliLoginApprove: (input: { userCode: string; approve: boolean }) =>

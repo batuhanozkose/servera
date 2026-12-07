@@ -304,9 +304,12 @@ func (r *Runtime) createWorkload(ctx context.Context, w protocol.Workload) error
 			Config: map[string]string{"max-size": "20m", "max-file": "5"},
 		},
 		Init: boolPtr(true),
-		// Hardening defaults: no new privileges; capabilities stay Docker's default set.
+		// Hardening defaults: no new privileges, no raw sockets (packet spoofing and sniffing on
+		// the environment network), and a process limit so a fork bomb cannot exhaust the node.
 		SecurityOpt: []string{"no-new-privileges:true"},
+		CapDrop:     []string{"NET_RAW"},
 	}
+	host.Resources.PidsLimit = int64Ptr(defaultPidsLimit)
 	if w.MemoryMB > 0 {
 		host.Resources.Memory = int64(w.MemoryMB) << 20
 	}
@@ -434,8 +437,18 @@ func (r *Runtime) ensureHealthCheck(parent context.Context, w protocol.Workload)
 	}()
 }
 
+// defaultPidsLimit caps processes per container: far above what apps and databases use, low
+// enough that a runaway fork loop stays inside its container.
+const defaultPidsLimit = 4096
+
+func int64Ptr(v int64) *int64 { return &v }
+
 func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
-	httpClient := &http.Client{Timeout: 5 * time.Second}
+	// Redirects are not followed: the agent must not fetch whatever URL an app points it to
+	// (cloud metadata, the node's own services). A redirect counts as healthy, like Kubernetes.
+	httpClient := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	var lastErr error
 	for {
 		insp, err := r.docker.ContainerInspect(ctx, w.Name, client.ContainerInspectOptions{})
@@ -457,7 +470,7 @@ func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
 					if err == nil {
 						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 						resp.Body.Close()
-						if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+						if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 							return nil
 						}
 						lastErr = fmt.Errorf("health check %s returned %d", w.Healthcheck.Path, resp.StatusCode)

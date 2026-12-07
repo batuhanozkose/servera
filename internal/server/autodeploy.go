@@ -35,7 +35,7 @@ type watchedInstance struct {
 }
 
 func (s *Server) runAutoDeploy(ctx context.Context) {
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := s.gitHTTP
 	t := time.NewTicker(autoDeployInterval)
 	defer t.Stop()
 	for {

@@ -24,7 +24,11 @@ The value is shown once; Servera stores only its SHA-256 hash.
 
 The role is a ceiling: a token never has more rights than its user. A token with any restriction
 also cannot create projects, import from Railway, create or list other tokens, approve CLI logins,
-or change installation settings (nodes, backups, GitHub). It can revoke itself.
+or see or change installation settings (nodes and their metrics, backups, GitHub and its
+repository list). It can revoke itself.
+
+No API token, restricted or not, can read the backup recovery key or change where backups go:
+those need a signed-in session in the dashboard.
 
 Recommendations:
 

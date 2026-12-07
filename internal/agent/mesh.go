@@ -229,6 +229,9 @@ func MeshApply(r io.Reader) error {
 		// Replies to connections containers opened (to the internet or across the mesh)
 		// arrive on any interface and must pass before the DROP rules below.
 		{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+		// Link-local addresses (cloud metadata services at 169.254.169.254 hand out instance
+		// credentials and user data) are never for applications.
+		{"-s", ContainerRange, "-d", "169.254.0.0/16", "-j", "DROP"},
 		{"-o", MeshInterface, "-j", "ACCEPT"},
 	}
 	for _, e := range m.EnvRules {

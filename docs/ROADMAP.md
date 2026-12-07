@@ -94,7 +94,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   rollback ([upgrading](guides/upgrading.md), [ADR 0015](adr/0015-releases-and-upgrades.md))
 - ✅ Build isolation: escaping symlinks removed, scoped Git credentials, per-service caches, private
   BuildKit ([ADR 0016](adr/0016-build-isolation.md))
-- ⏳ Security hardening from the first review: setup token, SSRF guard, auth and container hardening
+- ✅ Security hardening from the first review: setup token, outbound request guard (SSRF), sign-in
+  limits per address and account, session lifetime, CLI login phishing protection, scoped
+  installation endpoints, container limits, CSP ([security model](architecture/security.md))
 - ⏳ Next: shared certificates across nodes, network/DNS logs
 
 ---
@@ -109,7 +111,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Architecture overview ([architecture/overview.md](architecture/overview.md))
 - ✅ Core ADRs 0003-0009 (stack, orchestration, edge/TLS, builds, durability, state, networking)
 - ⏳ License decision ([ADR 0010](adr/0010-license.md))
-- ⏳ Threat model v1 ([security model](architecture/security.md); hardening from the first security review in progress)
+- ✅ Threat model v1 ([security model](architecture/security.md))
 - ○ Product name/domain registration
 
 **Exit:** all core ADRs accepted; architecture overview reviewed.

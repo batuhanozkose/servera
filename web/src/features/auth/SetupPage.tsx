@@ -10,6 +10,12 @@ import { AuthLayout } from './AuthLayout'
 
 const MIN_PASSWORD = 12
 
+// The installer prints a link with the token in the fragment (#token=…), which browsers never
+// send to the server or write to access logs.
+function tokenFromHash(): string {
+  return new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token') ?? ''
+}
+
 export function SetupPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -17,6 +23,7 @@ export function SetupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [setupToken, setSetupToken] = useState(tokenFromHash)
   const [touched, setTouched] = useState(false)
   const setup = useMutation({
     mutationFn: api.setup,
@@ -39,11 +46,26 @@ export function SetupPage() {
           e.preventDefault()
           setTouched(true)
           if (password.length < MIN_PASSWORD || password !== confirm) return
-          setup.mutate({ name: name.trim(), email: email.trim(), password })
+          setup.mutate({ name: name.trim(), email: email.trim(), password, setupToken: setupToken.trim() })
         }}
       >
+        <Field
+          label="Setup token"
+          htmlFor="setup-token"
+          hint="Printed by the installer; also SERVERA_SETUP_TOKEN in /opt/servera/.env on the server."
+        >
+          <Input
+            id="setup-token"
+            autoFocus={setupToken === ''}
+            autoComplete="off"
+            spellCheck={false}
+            required
+            value={setupToken}
+            onChange={(e) => setSetupToken(e.target.value)}
+          />
+        </Field>
         <Field label="Name" htmlFor="name">
-          <Input id="name" autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+          <Input id="name" autoComplete="name" autoFocus={setupToken !== ''} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label="Email" htmlFor="email">
           <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />

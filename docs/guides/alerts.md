@@ -106,6 +106,24 @@ result. Redirects are not followed. Webhook URLs (which for Slack and Discord ar
 themselves) and signing secrets are stored encrypted; only `scheme://host/…` is ever displayed.
 Creating, changing and deleting webhooks needs the project admin role; every change is audited.
 
+### Private and local receivers
+
+Webhooks and notification channels are sent from the control plane, inside the server's network.
+So that a webhook cannot be used to reach the server's own services (the database, the agent, a
+cloud provider's metadata endpoint), Servera refuses destinations on loopback, private, link-local
+and carrier-grade NAT addresses. The check runs on the address actually connected to, so a hostname
+that later resolves to a private address is refused too. Error messages never include the URL's
+path, where Slack, Discord and Telegram keep their secrets.
+
+If your receiver runs on your own network (a self-hosted chat server, an internal endpoint), allow
+it for the whole installation in `/opt/servera/.env` and re-run the installer:
+
+```bash
+SERVERA_ALLOW_PRIVATE_DESTINATIONS=true
+```
+
+The same setting applies to auto-deploy polling of Git servers on a private network.
+
 ## Monitors
 
 Dashboard: service → Settings → **Monitors**. CLI and MCP:

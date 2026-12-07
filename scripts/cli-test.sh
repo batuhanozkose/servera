@@ -86,8 +86,11 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 [ -n "$CODE" ] || fail "no login code printed: $(cat "$WORK/login.err")"
-expect "verify URL printed" "/cli-login?code=" "$(cat "$WORK/login.err")"
-expect "login-info knows the code" "\"userCode\":\"$CODE\"" "$(api GET "/cli/login-info?code=$CODE")"
+expect "verify URL printed" "/cli-login" "$(cat "$WORK/login.err")"
+if grep -c 'cli-login?code=' "$WORK/login.err" >/dev/null; then fail "the approval link carries the code (it must be typed)"; fi
+INFO=$(api GET "/cli/login-info?code=$CODE")
+expect "login-info knows the code" "\"userCode\":\"$CODE\"" "$INFO"
+expect "login-info shows where the request came from" "\"ip\":\"" "$INFO"
 api POST /cli/login/approve "{\"userCode\":\"$CODE\",\"approve\":true}" >/dev/null
 wait $LOGIN_PID || fail "login failed: $(cat "$WORK/login.err")"
 expect "login succeeded" "Logged in as $EMAIL" "$(cat "$WORK/login.out")"
@@ -297,7 +300,11 @@ echo "ok: member token can deploy-level changes"
 if as "$MEMBER" api POST /projects '{"name":"escape"}' >/dev/null 2>&1; then fail "scoped token created a project"; fi
 if as "$MEMBER" token create escalate >/dev/null 2>&1; then fail "scoped token created a token"; fi
 if as "$MEMBER" api GET /settings/backup-target >/dev/null 2>&1; then fail "scoped token read installation settings"; fi
+if as "$MEMBER" api GET /nodes >/dev/null 2>&1; then fail "scoped token listed the nodes"; fi
+if as "$MEMBER" api GET /github/repos >/dev/null 2>&1; then fail "scoped token listed GitHub repositories"; fi
 echo "ok: scoped tokens cannot escalate"
+if "$CLI" api GET /settings/recovery-key >/dev/null 2>&1; then fail "an API token read the backup recovery key"; fi
+echo "ok: the backup recovery key needs a dashboard session"
 expect "whoami shows the scope" "Token scope: 1 project(s), role ceiling member" "$(as "$MEMBER" whoami)"
 for t in "viewer for $PROJECT" "member for $PROJECT"; do
   ID=$("$CLI" token list --json | json "[x['id'] for x in d if x['name']=='$t'][0]")

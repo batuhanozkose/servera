@@ -64,7 +64,10 @@ wait_deploy() { # service env → waits until the newest deployment is final
 
 step "Sign in"
 if [ "$(api GET /setup | json 'd["needsSetup"]')" = "True" ]; then
-  api POST /setup "{\"email\":\"$EMAIL\",\"name\":\"Admin\",\"password\":\"$PASSWORD\"}" >/dev/null
+  # The dev stack's token is in deploy/dev/.env; without one, the server generated it.
+  SETUP_TOKEN=${SERVERA_SETUP_TOKEN:-$(sed -n 's/^SERVERA_SETUP_TOKEN=//p' "$(dirname "$0")/../deploy/dev/.env" 2>/dev/null)}
+  [ -n "$SETUP_TOKEN" ] || SETUP_TOKEN=$(docker exec servera-server cat /var/lib/servera-server/setup-token)
+  api POST /setup "{\"email\":\"$EMAIL\",\"name\":\"Admin\",\"password\":\"$PASSWORD\",\"setupToken\":\"$SETUP_TOKEN\"}" >/dev/null
 else
   api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
 fi

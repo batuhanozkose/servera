@@ -288,12 +288,21 @@ func (s *Store) CreateSession(ctx context.Context, idHash []byte, userID uuid.UU
 	return err
 }
 
-// SessionUser returns the user of a valid session and slides its expiry.
-func (s *Store) SessionUser(ctx context.Context, idHash []byte, ttl time.Duration) (uuid.UUID, error) {
+// SessionUser returns the user of a valid session and slides its expiry, never past maxAge
+// from its creation.
+func (s *Store) SessionUser(ctx context.Context, idHash []byte, ttl, maxAge time.Duration) (uuid.UUID, error) {
 	var uid uuid.UUID
-	err := s.db.QueryRow(ctx, `UPDATE sessions SET last_seen_at=now(), expires_at=greatest(expires_at, now()+make_interval(secs => $2))
-		WHERE id_hash=$1 AND expires_at > now() RETURNING user_id`, idHash, ttl.Seconds()).Scan(&uid)
+	err := s.db.QueryRow(ctx, `UPDATE sessions SET last_seen_at=now(),
+		expires_at=least(greatest(expires_at, now()+make_interval(secs => $2)), created_at+make_interval(secs => $3))
+		WHERE id_hash=$1 AND expires_at > now() AND created_at > now()-make_interval(secs => $3) RETURNING user_id`,
+		idHash, ttl.Seconds(), maxAge.Seconds()).Scan(&uid)
 	return uid, mapErr(err)
+}
+
+// DeleteExpiredSessions removes sessions that can no longer be used.
+func (s *Store) DeleteExpiredSessions(ctx context.Context, maxAge time.Duration) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() OR created_at < now()-make_interval(secs => $1)`, maxAge.Seconds())
+	return err
 }
 
 func (s *Store) DeleteSession(ctx context.Context, idHash []byte) error {

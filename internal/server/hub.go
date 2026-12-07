@@ -46,6 +46,20 @@ func newHub(s *Server) *Hub {
 	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}}
 }
 
+// Disconnect closes a node's agent connection, if any. Used when its token is rotated or the
+// node is removed, so a stolen or old token does not keep a live session.
+func (h *Hub) Disconnect(nodeID uuid.UUID, reason string) {
+	h.mu.Lock()
+	ac, ok := h.agents[nodeID]
+	if ok {
+		delete(h.agents, nodeID)
+	}
+	h.mu.Unlock()
+	if ok {
+		_ = ac.conn.Close(reason)
+	}
+}
+
 // ErrNodeOffline is returned when a request targets a node without a live agent.
 var ErrNodeOffline = errors.New("node is offline")
 

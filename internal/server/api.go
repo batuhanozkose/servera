@@ -277,12 +277,23 @@ func (s *Server) routes() http.Handler {
 	return r
 }
 
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+	"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// Scripts only from the dashboard's own files: an injected <script> or event handler does
+		// not run. Inline styles stay allowed (UI libraries set them at runtime).
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		// Behind the edge over HTTPS, browsers must never fall back to plain HTTP.
+		if r.Header.Get("X-Forwarded-Proto") == "https" || r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -295,15 +306,24 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"needsSetup": n == 0})
+	writeJSON(w, http.StatusOK, map[string]bool{"needsSetup": n == 0, "setupTokenRequired": true})
 }
 
 var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 
 func (s *Server) postSetup(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Email, Name, Password string }
+	var in struct{ Email, Name, Password, SetupToken string }
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
+		return
+	}
+	if !s.validSetupToken(in.SetupToken) {
+		if n, err := s.store.CountUsers(r.Context()); err == nil && n > 0 {
+			writeError(w, http.StatusConflict, "setup has already been completed")
+			return
+		}
+		s.log.Warn("setup attempt with a wrong token", "remote", s.clientIP(r))
+		writeError(w, http.StatusForbidden, "a valid setup token is required: the installer prints it, and it is SERVERA_SETUP_TOKEN in /opt/servera/.env")
 		return
 	}
 	if !emailRe.MatchString(in.Email) || len(in.Password) < 12 {
@@ -320,13 +340,14 @@ func (s *Server) postSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.Audit(r.Context(), &ws.ID, &u.ID, "user", "setup.complete", "user", &u.ID, nil)
+	s.clearSetupToken()
 	s.startSession(w, r, u.ID)
 	writeJSON(w, http.StatusCreated, u)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, uid uuid.UUID) {
 	tok, hash := newToken("")
-	if err := s.store.CreateSession(r.Context(), hash, uid, time.Now().Add(sessionTTL), r.UserAgent(), r.RemoteAddr); err != nil {
+	if err := s.store.CreateSession(r.Context(), hash, uid, time.Now().Add(sessionTTL), r.UserAgent(), s.clientIP(r)); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -339,8 +360,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if !s.loginLimiter.allow(r.RemoteAddr) {
+	ip := s.clientIP(r)
+	if !s.loginLimiter.allow(ip) {
 		writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+		return
+	}
+	// Failed attempts also count per account, so guessing from many addresses is slowed too.
+	account := strings.ToLower(strings.TrimSpace(in.Email))
+	if s.accountLimiter.full(account) {
+		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins for this account; try again in 15 minutes")
 		return
 	}
 	u, err := s.store.UserByEmail(r.Context(), in.Email)
@@ -348,10 +376,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			checkPassword(dummyHash, in.Password) // keep timing similar for unknown users
 		}
+		s.accountLimiter.allow(account)
 		writeError(w, http.StatusUnauthorized, "email or password is incorrect")
 		return
 	}
-	s.store.Audit(r.Context(), nil, &u.ID, "user", "auth.login", "user", &u.ID, map[string]string{"ip": r.RemoteAddr})
+	s.store.Audit(r.Context(), nil, &u.ID, "user", "auth.login", "user", &u.ID, map[string]string{"ip": ip})
 	s.startSession(w, r, u.ID)
 	writeJSON(w, http.StatusOK, u)
 }
@@ -386,6 +415,9 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
+	if s.denyRestricted(w, r) {
+		return
+	}
 	nodes, err := s.store.ListNodes(r.Context())
 	if err != nil {
 		s.fail(w, err)
@@ -623,6 +655,11 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 	envID, err := envQuery(r)
 	if err != nil {
 		s.fail(w, err)
+		return
+	}
+	// The environment must belong to this project: the project check above says nothing about it.
+	if env, err := s.store.GetEnvironment(r.Context(), envID); err != nil || env.ProjectID != p.ID {
+		s.fail(w, ErrNotFound)
 		return
 	}
 	svcs, err := s.store.ListServices(r.Context(), p.ID)
@@ -1137,7 +1174,16 @@ func (s *Server) deploymentFromURL(r *http.Request, min string) (Deployment, Ser
 	if err != nil {
 		return d, sv, err
 	}
-	return d, sv, s.authorizeProject(r, sv.ProjectID, min)
+	if err := s.authorizeProject(r, sv.ProjectID, min); err != nil {
+		return d, sv, err
+	}
+	// A deployment of a deleted environment is history: it can be read, not acted on.
+	if r.Method != http.MethodGet {
+		if _, err := s.store.GetEnvironment(r.Context(), d.EnvironmentID); err != nil {
+			return d, sv, err
+		}
+	}
+	return d, sv, nil
 }
 
 func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {

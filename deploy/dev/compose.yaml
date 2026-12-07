@@ -40,12 +40,15 @@ services:
       SERVERA_PANEL_UPSTREAM: servera-server:8080
       SERVERA_DEV_ORIGIN: http://localhost:5173
       SERVERA_GITHUB_TOKEN: ${SERVERA_GITHUB_TOKEN:-}
+      SERVERA_SETUP_TOKEN: ${SERVERA_SETUP_TOKEN:-}
       SERVERA_BOOTSTRAP_NODE_NAME: local
       SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?run make dev to generate deploy/dev/.env}
       # Test hooks (scripts/notifications-test.sh): alert thresholds and a fake Telegram API.
       SERVERA_ALERT_DISK_PERCENT: ${SERVERA_ALERT_DISK_PERCENT:-}
       SERVERA_ALERT_OFFLINE_SECONDS: ${SERVERA_ALERT_OFFLINE_SECONDS:-}
       SERVERA_TELEGRAM_API: ${SERVERA_TELEGRAM_API:-}
+      # Local stack: webhook receivers in the tests run on the Docker network.
+      SERVERA_ALLOW_PRIVATE_DESTINATIONS: ${SERVERA_ALLOW_PRIVATE_DESTINATIONS:-true}
     ports: ["127.0.0.1:8080:8080"]
     networks: [servera-system]
     volumes:

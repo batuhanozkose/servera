@@ -60,11 +60,17 @@ func (s *Server) rotateNodeToken(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if n.Name == s.cfg.BootstrapNodeName {
+		// Its token comes from SERVERA_NODE_TOKEN and is applied again at every start.
+		writeError(w, http.StatusConflict, "the control plane's node takes its token from SERVERA_NODE_TOKEN in /opt/servera/.env: change it there and re-run the installer")
+		return
+	}
 	tok, hash := newToken("srvnode_")
 	if err := s.store.SetNodeToken(r.Context(), n.ID, hash); err != nil {
 		s.fail(w, err)
 		return
 	}
+	s.hub.Disconnect(n.ID, "node token rotated")
 	s.audit(r, nil, "node.token.rotate", "node", &n.ID, nil)
 	url := s.publicURL()
 	writeJSON(w, http.StatusOK, map[string]any{"node": n, "token": tok,
@@ -186,6 +192,7 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.hub.Disconnect(n.ID, "node removed")
 	s.audit(r, nil, "node.delete", "node", &n.ID, map[string]string{"name": n.Name})
 	s.hub.PushAll(r.Context())
 	w.WriteHeader(http.StatusNoContent)

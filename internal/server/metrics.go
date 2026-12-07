@@ -41,6 +41,7 @@ func (s *Server) runMetricsSampler(ctx context.Context) {
 			s.sampleMetrics(ctx, now.Truncate(time.Minute))
 			if now.Minute() == 5 && now.Hour() == 3 {
 				_, _ = s.store.db.Exec(ctx, `DELETE FROM metric_samples WHERE ts < $1`, now.Add(-metricsRetention))
+				_ = s.store.DeleteExpiredSessions(ctx, sessionMaxAge)
 			}
 		}
 	}
@@ -146,6 +147,9 @@ func (s *Server) serviceMetrics(w http.ResponseWriter, r *http.Request) {
 
 // GET /nodes/{id}/metrics?since=24h
 func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.denyRestricted(w, r) {
+		return
+	}
 	id, err := uuidParam(r, "nodeID")
 	if err != nil {
 		s.fail(w, err)

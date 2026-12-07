@@ -51,8 +51,13 @@ The installer is idempotent. It:
 6. waits until the control plane is healthy. Run again on an installed server, it upgrades through
    `upgrade.sh` (database backup first, automatic rollback; nothing happens if the version is the same).
 
-Open `https://servera.example.com` right away and create the owner account: the first visitor
-becomes the owner.
+The installer ends with a link like `https://servera.example.com/setup#token=…`: open it to create
+the owner account. Creating it needs the **setup token** (`SERVERA_SETUP_TOKEN` in
+`/opt/servera/.env`), so nobody who finds the new server before you can claim it. The token is in
+the link's fragment, which browsers never send to the server. Once the owner exists, the token has no
+further use. (A server without `SERVERA_SETUP_TOKEN`, such as one installed by an older installer,
+generates a token at start and keeps it in `/var/lib/servera-server/setup-token` inside the
+`servera-server` container until the owner is created.)
 
 ## After installing: four things to do
 

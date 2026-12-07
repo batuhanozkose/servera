@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"runtime"
 	"strings"
@@ -430,6 +432,11 @@ func (a *Agent) serveAsk(ctx context.Context) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ask", func(w http.ResponseWriter, r *http.Request) {
+		// The agent joins every environment network; only the edge may ask.
+		if !fromEdge(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		host := strings.ToLower(r.URL.Query().Get("domain"))
 		a.desiredMu.Lock()
 		ds := a.desired
@@ -453,6 +460,34 @@ func (a *Agent) serveAsk(ctx context.Context) {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		a.log.Error("ask endpoint", "err", err)
 	}
+}
+
+// fromEdge reports whether a request comes from this node's edge proxy (or loopback).
+func fromEdge(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	if ip.IsLoopback() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", edgeContainer)
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if a.Unmap() == ip {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Agent) capacity(ctx context.Context) protocol.Capacity {
@@ -540,3 +575,6 @@ func serverHTTP(wsURL string) string {
 	u = strings.Replace(u, "wss://", "https://", 1)
 	return strings.Replace(u, "ws://", "http://", 1)
 }
+
+// edgeContainer is the edge proxy's container name on the system network.
+const edgeContainer = "servera-edge"

@@ -78,7 +78,13 @@ check "Docker live-restore on" '"live-restore": true' "cat /etc/docker/daemon.js
 step "Owner, a deployed app, HTTPS through the edge"
 # Through the edge over HTTPS: the session cookie is Secure.
 API="curl -fsSk --resolve servera.test:443:127.0.0.1 -c /tmp/jar -b /tmp/jar -H Content-Type:application/json -H Origin:https://servera.test https://servera.test/api/v1"
-vmsh "$API/setup -d '{\"email\":\"owner@example.com\",\"name\":\"Owner\",\"password\":\"vm-test-password-123\"}' >/dev/null"
+OWNER='"email":"owner@example.com","name":"Owner","password":"vm-test-password-123"'
+# curl -f prints only the status: 403 is the missing-token refusal.
+check "setup refused without the setup token" "403" "$API/setup -d '{$OWNER}'"
+SETUP_TOKEN=$(vmsh "sed -n 's/^SERVERA_SETUP_TOKEN=//p' /opt/servera/.env")
+[ -n "$SETUP_TOKEN" ] || fail "installer wrote no SERVERA_SETUP_TOKEN"
+vmsh "$API/setup -d '{$OWNER,\"setupToken\":\"$SETUP_TOKEN\"}' >/dev/null" || fail "setup with the token"
+ok "owner created with the setup token"
 PROJECT=$(vmsh "$API/projects -d '{\"name\":\"vmtest\"}'" | python3 -c 'import sys,json; print(json.load(sys.stdin)["project"]["id"])')
 SVC=$(vmsh "$API/projects/$PROJECT/services -d '{\"name\":\"hello\",\"source\":{\"type\":\"image\",\"image\":\"traefik/whoami:v1.10\"},\"deploy\":true}'" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 ENV=$(vmsh "$API/projects/$PROJECT" | python3 -c 'import sys,json; print(json.load(sys.stdin)["environments"][0]["id"])')

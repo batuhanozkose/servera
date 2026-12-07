@@ -15,7 +15,7 @@ Run the test scripts named here against a dev stack to check a control still hol
 
 ## Builds
 
-See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/build-security-test.sh`.
+See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-test.sh`.
 
 - Symlinks that resolve outside the source are removed before the agent reads it; the root directory
   and Dockerfile must resolve inside it.
@@ -28,17 +28,45 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/build-securi
 
 ## Control plane
 
+- A fresh installation accepts the owner account only with the setup token the installer generates
+  (`SERVERA_SETUP_TOKEN`), compared in constant time; without it the first visitor of a new server
+  could claim it ([installation](../guides/installation.md)).
+- The dashboard is served with a strict Content-Security-Policy (scripts only from its own files,
+  no framing) and, over HTTPS, HSTS.
 - Passwords: argon2id. Sessions and API tokens: random 256-bit, stored as SHA-256 hashes; tokens can
   be scoped to projects and a role ([API tokens](../guides/api-tokens.md)).
 - Cookie sessions are `HttpOnly`, `SameSite=Lax`; state-changing requests also require a same-origin
-  `Origin` header. Login is rate-limited.
+  `Origin` header. Sessions expire after 30 idle days and at the latest 90 days after sign-in;
+  expired ones are deleted daily.
+- Sign-in is rate-limited per client address (taken from `X-Forwarded-For` only when the request
+  comes from the edge proxy) and failed attempts per account, so guessing from many addresses is
+  slowed too.
+- CLI logins (device flow) require typing the code shown in the terminal; the approval page shows
+  the requesting client, address and time. A code can be approved once.
+- The backup recovery key and the backup destination can only be read or changed from a dashboard
+  session; restricted tokens cannot see nodes or GitHub. See [API tokens](../guides/api-tokens.md).
+- Rotating a node's token or removing the node disconnects its agent immediately. Uploaded source
+  is served only to the node building it.
 - Variables and frozen deployment environments are encrypted with AES-256-GCM, bound to their row id.
 - The audit log records who changed what, never secret values.
+- Outbound requests to user-chosen URLs (webhooks, notification channels, Git polling) refuse
+  loopback, private, link-local and CGNAT addresses at connection time, ignore proxy variables and
+  report errors without the URL's path ([alerts](../guides/alerts.md#private-and-local-receivers)).
+  Webhooks follow no redirects.
+- GitHub webhooks are accepted only with a configured secret and a valid signature, and only for a
+  full commit id.
 
 ## Runtime
 
-- Containers run with `no-new-privileges` and an init process; Servera only touches Docker objects
-  labelled `dev.servera.managed=true`.
+- Health checks do not follow redirects (a redirect counts as healthy), so an app cannot point the
+  agent at another address.
+- Containers run with `no-new-privileges`, without the `NET_RAW` capability (no packet spoofing or
+  sniffing on the environment network), with an init process and a limit of 4096 processes; Servera
+  only touches Docker objects labelled `dev.servera.managed=true`.
+- Traffic from containers to link-local addresses (cloud metadata services such as
+  `169.254.169.254`) is dropped by the node firewall.
+- The agent joins every environment network (for health checks); its only listener, the edge's
+  on-demand TLS check, answers the edge alone.
 - Each environment has its own network; across nodes, the WireGuard mesh and per-environment firewall
   rules keep environments apart ([ADR 0009](../adr/0009-networking.md), [ADR 0011](../adr/0011-multi-node.md)).
 - Agents authenticate with per-node tokens; the agent is the only component with the Docker socket.
@@ -49,6 +77,9 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/build-securi
   published ports from any container. It is the same authenticated API the edge serves publicly.
 - BuildKit runs privileged (rootful). Rootless BuildKit or per-build sandboxes are planned for
   installations shared by mutually untrusting teams.
+- Installation administration (nodes, backups, GitHub, notification channels) belongs to the owner
+  of any workspace. Before one installation serves several organizations, this needs a dedicated
+  administrator flag.
 - Servera is designed for one organization per installation. Workspaces separate projects and roles,
   not hostile tenants on shared nodes.
 

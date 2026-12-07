@@ -65,4 +65,4 @@ own build:
 - The control plane's API port is published on the host for health checks, and Docker routes to
   published ports from any container. That is the same public API the edge serves, with the same
   authentication, so it gives a build nothing it could not get from the internet.
-- `scripts/build-security-test.sh` checks all of the above against a running installation.
+- `scripts/security-test.sh` checks all of the above against a running installation.

@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -331,6 +332,9 @@ func truncate(s string, n int) string {
 // ---- manifest flow ----------------------------------------------------------------------------
 
 func (s *Server) githubStatus(w http.ResponseWriter, r *http.Request) {
+	if s.denyRestricted(w, r) {
+		return
+	}
 	a, err := s.github.app(r.Context())
 	if err != nil {
 		s.fail(w, err)
@@ -473,6 +477,9 @@ func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
 
 // githubRepos lists repositories Servera can access, for the repository picker.
 func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) {
+	if s.denyRestricted(w, r) {
+		return
+	}
 	insts, err := s.github.installations(r.Context(), false)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -526,7 +533,8 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := s.github.app(r.Context())
-	if err != nil || a == nil {
+	if err != nil || a == nil || a.WebhookSecret == "" {
+		// Without a secret every payload would verify: never accept unsigned events.
 		http.Error(w, "github app not configured", http.StatusNotFound)
 		return
 	}
@@ -567,7 +575,7 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 			Modified []string `json:"modified"`
 		} `json:"commits"`
 	}
-	if err := json.Unmarshal(body, &ev); err != nil || ev.Deleted || !strings.HasPrefix(ev.Ref, "refs/heads/") {
+	if err := json.Unmarshal(body, &ev); err != nil || ev.Deleted || !strings.HasPrefix(ev.Ref, "refs/heads/") || !commitSHARe.MatchString(ev.After) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -584,6 +592,9 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"deployments": n})
 }
+
+// commitSHARe matches a full Git object id (SHA-1 or SHA-256).
+var commitSHARe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // deployOnPush queues deployments for auto-deploy services tracking repo@branch.
 func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBranch, commit string, changed []string) (int, error) {

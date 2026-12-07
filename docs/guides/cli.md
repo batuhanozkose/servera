@@ -24,8 +24,9 @@ Shell completion: `servera completion bash|zsh|fish|powershell --help`.
 servera login https://servera.example.com
 ```
 
-The CLI shows a code like `QX7K-M2PD` and opens the dashboard at `/cli-login`. Check that the code
-matches and click **Authorize**; the CLI receives an API token named "CLI on <hostname>" and stores
+The CLI shows a code like `QX7K-M2PD` and opens the dashboard at `/cli-login`. Type the code from
+your terminal (the link never carries it, so nobody can send you a link that approves their own
+CLI), check the client name, address and time shown, and click **Authorize**; the CLI receives an API token named "CLI on <hostname>" and stores
 it in `~/.config/servera/config.json` (mode 0600). `--browserless` prints the URL instead of
 opening a browser (SSH sessions, containers).
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests build isolation against a running Servera (default: the local dev stack). Two services
-# are built from uploaded sources that try to break out:
+# Security checks against a running Servera (default: the local dev stack).
+#
+# Builds: two services are built from uploaded sources that try to break out:
 #   1. symlinks to a file on the node are removed before the build and never reach it
 #   2. a "# syntax=" line cannot hand the build to another frontend image
 #   3. RUN steps cannot reach the database, the agent or the control plane by name (BuildKit
@@ -10,8 +11,14 @@
 #   4. RUN --mount=type=cache storage is per service: a second service does not see the
 #      first one's cache
 #   5. a repository URL with embedded credentials is refused
+# Runtime:
+#   6. app containers run with a process limit and without NET_RAW
+#   7. apps cannot use the agent's on-demand TLS endpoint; link-local (metadata) traffic is dropped
+# API:
+#   8. setup is closed, the recovery key needs a dashboard session, restricted tokens cannot see
+#      nodes
 #
-# Usage: make build-cli && scripts/build-security-test.sh
+# Usage: make build-cli && scripts/security-test.sh
 set -euo pipefail
 
 URL=${SERVERA_URL:-http://servera.localhost}
@@ -40,6 +47,7 @@ cleanup() {
   done
   [ -n "${TOKEN_ID:-}" ] && api DELETE "/tokens/$TOKEN_ID" >/dev/null 2>&1 || true
   docker exec servera-agent rm -f /var/lib/servera/build-canary >/dev/null 2>&1 || true
+  for n in ${CORDONED:-}; do api PATCH "/nodes/$n" '{"schedulable":true}' >/dev/null 2>&1 || true; done
   rm -f "$SERVERA_CONFIG"
 }
 trap cleanup EXIT
@@ -50,6 +58,12 @@ TOKEN_JSON=$(api POST /tokens '{"name":"build-security-test","expiresInDays":1}'
 TOKEN_ID=$(echo "$TOKEN_JSON" | json 'd["id"]')
 SERVERA_TOKEN=$(echo "$TOKEN_JSON" | json 'd["token"]')
 export SERVERA_URL=$URL SERVERA_TOKEN
+
+# Builds must run on this node (the probes below target its containers): other nodes are
+# cordoned for the duration of the test. In the dev stack, node 2 is itself a container on the
+# system network, so its builds would reach it through Docker's NAT.
+CORDONED=$(api GET /nodes | json "' '.join(n['id'] for n in d if n['name']!='local' and n['schedulable'])")
+for n in $CORDONED; do api PATCH "/nodes/$n" '{"schedulable":false}' >/dev/null; done
 
 # A file on the node that no build may read.
 docker exec servera-agent sh -c "echo $CANARY > /var/lib/servera/build-canary"
@@ -106,4 +120,26 @@ CODE=$(curl -sS -o "$WORK/cred.json" -w '%{http_code}' -b "$JAR" -X POST "$URL/a
   -d '{"name":"cred","source":{"type":"repo","repo":"https://user:secret@github.com/acme/app.git"}}')
 if [ "$CODE" -ge 400 ] && grep -qF "credentials" "$WORK/cred.json"; then ok "refused ($CODE)"; else cat "$WORK/cred.json"; fail "repository URL with credentials accepted ($CODE)"; fi
 
-printf '\n\033[1;32mBuild security test passed.\033[0m\n'
+step "Runtime hardening"
+CTR=$(docker ps --format '{{.Names}}' | grep '^srv-a-' | head -1)
+[ -n "$CTR" ] || fail "service A's container not found"
+[ "$(docker inspect -f '{{.HostConfig.PidsLimit}}' "$CTR")" = 4096 ] && ok "process limit 4096" || fail "no process limit"
+docker inspect -f '{{.HostConfig.CapDrop}}' "$CTR" | grep -c NET_RAW >/dev/null && ok "NET_RAW dropped" || fail "NET_RAW not dropped"
+ASK=$(docker exec "$CTR" sh -c 'wget -S -O /dev/null -T 3 "http://servera-agent:9090/ask?domain=x" 2>&1' || true)
+case "$ASK" in *403*) ok "apps cannot use the agent's TLS endpoint (403)" ;; *) echo "$ASK"; fail "agent ask endpoint answered an app" ;; esac
+RULES=$(docker run --rm --privileged --net host --entrypoint iptables "$(docker inspect -f '{{.Config.Image}}' servera-agent)" -S SERVERA-MESH 2>/dev/null || true)
+grep -c -- '-d 169.254.0.0/16 -j DROP' <<<"$RULES" >/dev/null && ok "link-local (metadata) traffic from containers dropped" || { echo "$RULES" | head -5; fail "no link-local drop rule"; }
+
+step "API"
+SETUP=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/api/v1/setup" -H "Content-Type: application/json" -H "Origin: $URL" \
+  -d '{"email":"intruder@example.com","name":"x","password":"long-enough-password","setupToken":"wrong"}')
+[ "$SETUP" = 409 ] && ok "setup is closed once the owner exists ($SETUP)" || fail "setup answered $SETUP"
+if "$CLI" api GET /settings/recovery-key >/dev/null 2>&1; then fail "an API token read the recovery key"; fi
+ok "an API token cannot read the backup recovery key"
+SCOPED=$(api POST /tokens "{\"name\":\"scoped-$NONCE\",\"role\":\"viewer\",\"expiresInDays\":1}")
+SCOPED_ID=$(echo "$SCOPED" | json 'd["id"]')
+CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(echo "$SCOPED" | json 'd["token"]')" "$URL/api/v1/nodes")
+api DELETE "/tokens/$SCOPED_ID" >/dev/null
+[ "$CODE" = 403 ] && ok "a restricted token cannot list nodes" || fail "restricted token listed nodes ($CODE)"
+
+printf '\n\033[1;32mSecurity test passed.\033[0m\n'

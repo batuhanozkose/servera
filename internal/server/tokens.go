@@ -204,3 +204,24 @@ func (s *Server) currentToken(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": p.Kind, "id": p.Scope.TokenID, "role": p.Scope.Role, "projects": p.Scope.Projects})
 }
+
+// denyRestricted refuses tokens limited to projects or a role on installation-level endpoints
+// (nodes, GitHub): such a token is meant for one project's automation.
+func (s *Server) denyRestricted(w http.ResponseWriter, r *http.Request) bool {
+	if principal(r.Context()).Scope.restricted() {
+		writeError(w, http.StatusForbidden, "this API token is limited to projects or a role; use the dashboard or an unrestricted token")
+		return true
+	}
+	return false
+}
+
+// requireSession keeps the most sensitive installation settings (the backup recovery key and
+// where backups go) to a signed-in person in the dashboard: an API token, even an
+// unrestricted one, cannot read or change them.
+func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) bool {
+	if principal(r.Context()).Kind != "session" {
+		writeError(w, http.StatusForbidden, "this setting can only be used from the dashboard")
+		return false
+	}
+	return true
+}

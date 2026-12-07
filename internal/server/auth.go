@@ -18,7 +18,9 @@ import (
 
 const (
 	sessionCookie = "servera_session"
-	sessionTTL    = 30 * 24 * time.Hour
+	sessionTTL    = 30 * 24 * time.Hour // idle lifetime, extended on use
+	// sessionMaxAge ends a session however active it is: a stolen cookie stops working.
+	sessionMaxAge = 90 * 24 * time.Hour
 	tokenPrefix   = "srv_"
 )
 
@@ -108,7 +110,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 	if err != nil {
 		return nil, errors.New("not signed in")
 	}
-	uid, err := s.store.SessionUser(r.Context(), hashToken(c.Value), sessionTTL)
+	uid, err := s.store.SessionUser(r.Context(), hashToken(c.Value), sessionTTL, sessionMaxAge)
 	if err != nil {
 		return nil, errors.New("session expired")
 	}
