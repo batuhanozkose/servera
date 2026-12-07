@@ -90,6 +90,16 @@ ROWS=$(psql_in "$NEW" "select string_agg(name, ',' order by name) from events")
 [ "$(psql_in "$NEW" 'select pg_is_in_recovery()')" = "f" ] && ok "restored database is promoted and writable"
 [ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "source database untouched (A,B)"
 
+step "Point-in-time restore to 'now' (no writes after the target)"
+psql_in "$DB" "insert into events(name) values ('C')" >/dev/null
+sleep 1
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+NEW3=$(api POST "/services/$DB/pitr?environment=$ENV" "{\"targetTime\":\"$NOW\"}" | json 'd["id"]')
+wait_active "$NEW3" "$ENV"
+for _ in $(seq 1 30); do psql_in "$NEW3" "select 1" >/dev/null 2>&1 && break; sleep 1; done
+ROWS=$(psql_in "$NEW3" "select string_agg(name, ',' order by name) from events")
+[ "$ROWS" = "A,B,C" ] && ok "restored to the latest second: A,B,C" || fail "rows: '$ROWS' (want A,B,C)"
+
 step "Restore a logical backup from the off-site copy only"
 L=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
 LOC=$(echo "$L" | json 'd["location"]'); LID=$(echo "$L" | json 'd["id"]')
@@ -97,7 +107,7 @@ LOC=$(echo "$L" | json 'd["location"]'); LID=$(echo "$L" | json 'd["id"]')
 docker exec servera-agent rm "/var/lib/servera/backups/$LOC"
 psql_in "$DB" "delete from events" >/dev/null
 api POST "/backups/$LID/restore" >/dev/null
-[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "restored from off-site after the local file was deleted"
+[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B,C" ] && ok "restored from off-site after the local file was deleted"
 
 step "Disaster: database and local backup files lost, recover from off-site only"
 SRC_DEP=$(api GET "/services/$DB/deployments?environment=$ENV&limit=1" | json 'd[0]["id"]')

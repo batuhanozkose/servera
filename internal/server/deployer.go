@@ -268,6 +268,27 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	d.watch(parent, dep)
 }
 
+// appendContainerLogs copies the last lines of a failed deployment's containers into its
+// deploy log, so the reason is visible after the containers are removed.
+func (d *deployer) appendContainerLogs(ctx context.Context, dep Deployment) {
+	if dep.NodeID == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var lines []LogLine
+	_, _ = d.srv.hub.Request(ctx, *dep.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: dep.ID.String(), Tail: 40},
+		func(ls []protocol.LogLine) {
+			for _, l := range ls {
+				lines = append(lines, LogLine{TS: l.TS, Stream: "deploy", Line: "  │ " + l.Line})
+			}
+		})
+	if len(lines) > 0 {
+		d.logf(dep.ID, "deploy", "Last output of the container:")
+		_ = d.srv.store.AppendLogs(context.Background(), dep.ID, "deploy", lines)
+	}
+}
+
 // stopPrevious marks the currently active deployment removed and waits until its
 // containers are gone from the node.
 func (d *deployer) stopPrevious(ctx context.Context, dep Deployment) error {
@@ -342,6 +363,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 		}
 		switch {
 		case failed:
+			d.appendContainerLogs(ctx, cur)
 			d.fail(cur, fmt.Errorf("deployment failed: %s", detail))
 			return
 		case healthy >= want:

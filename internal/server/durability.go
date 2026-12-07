@@ -368,7 +368,7 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 		cfg.Deploy.StartCommand = tpl.command
 	}
 	nsv, err := s.store.CreateService(ctx, NewService{ProjectID: src.ProjectID, Name: name, Kind: "database", Template: "postgres",
-		Icon: tpl.Icon, Config: cfg, Variables: nil, VolumeMount: tpl.MountPath, CanvasX: src.CanvasX + 340, CanvasY: src.CanvasY})
+		Icon: tpl.Icon, Config: cfg, Variables: nil, VolumeMount: tpl.MountPath, CanvasX: 0, CanvasY: 0}) // next free grid slot
 	if err != nil {
 		return Service{}, err
 	}

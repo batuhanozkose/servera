@@ -13,6 +13,7 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { SetupPage } from '@/features/auth/SetupPage'
 import { NodesPage } from '@/features/nodes/NodesPage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
+import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AppShell } from './AppShell'
 import { NotFound, RouteError } from './RouteStates'
 import { queryClient } from './queryClient'
@@ -80,6 +81,12 @@ const nodesRoute = createRoute({
   component: NodesPage,
 })
 
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings',
+  component: SettingsPage,
+})
+
 export const SERVICE_TABS = ['deployments', 'logs', 'variables', 'metrics', 'settings', 'backups'] as const
 export type ServiceTab = (typeof SERVICE_TABS)[number]
 
@@ -106,7 +113,7 @@ export const projectRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
-  appRoute.addChildren([projectsRoute, nodesRoute, projectRoute]),
+  appRoute.addChildren([projectsRoute, nodesRoute, settingsRoute, projectRoute]),
 ])
 
 export const router = createRouter({

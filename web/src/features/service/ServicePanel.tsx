@@ -29,6 +29,8 @@ export interface ServicePanelContext {
   markPending: () => void
   /** Per-replica CPU/memory samples collected while the panel is open. */
   history: MetricsHistory
+  /** Opens another service's panel (e.g. a database restored to a point in time). */
+  selectService: (id: string) => void
 }
 
 export function ServicePanel({
@@ -41,6 +43,7 @@ export function ServicePanel({
   deploymentId,
   onDeploymentChange,
   onClose,
+  onSelectService,
 }: {
   projectId: string
   environment: Environment
@@ -51,6 +54,7 @@ export function ServicePanel({
   deploymentId: string | undefined
   onDeploymentChange: (id: string | undefined) => void
   onClose: () => void
+  onSelectService: (id: string) => void
 }) {
   const { service, config, deployment, domains } = node
   const isDatabase = service.kind === 'database'
@@ -74,6 +78,7 @@ export function ServicePanel({
     allServices,
     markPending: () => setPending(true),
     history,
+    selectService: onSelectService,
   }
 
   useEffect(() => {
@@ -104,7 +109,7 @@ export function ServicePanel({
   return (
     <aside
       aria-label={`${service.name} service`}
-      className="absolute inset-y-0 right-0 z-10 flex w-[clamp(560px,48vw,860px)] flex-col border-l border-border bg-surface shadow-pop animate-slide-in"
+      className="absolute inset-y-0 right-0 z-40 flex w-[clamp(560px,48vw,860px)] flex-col border-l border-border bg-surface shadow-pop animate-slide-in"
     >
       <header className="flex items-start gap-3 px-5 pt-4 pb-3">
         <ServiceIcon service={service} source={config.source} size="lg" />

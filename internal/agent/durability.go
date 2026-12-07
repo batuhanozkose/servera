@@ -227,7 +227,33 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 		return nil, fmt.Errorf("extract base backup: %w", err)
 	}
 
-	// 2. WAL: off-site segments first, then the source's local archive (newest data wins).
+	// 2. If the source is running, make sure the WAL covering the target is archived:
+	// commit a transaction (recovery stops at the first commit after the target time, so
+	// one must exist) and switch to a new segment, then wait for the archiver.
+	if req.SourceContainer != "" {
+		var stderr strings.Builder
+		code, err := r.execIn(ctx, req.SourceContainer, []string{"sh", "-c",
+			`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAt -c "select txid_current()" -c "select pg_switch_wal()"`},
+			nil, io.Discard, &stderr)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("close the current WAL segment on the source: %w", err)
+		}
+		for i := 0; i < 15; i++ { // archive_command runs asynchronously
+			var st bytes.Buffer
+			_, _ = r.execIn(ctx, req.SourceContainer, []string{"sh", "-c",
+				`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAt -c "select last_archived_wal >= pg_walfile_name(pg_current_wal_lsn() - 1) from pg_stat_archiver"`},
+				nil, &st, io.Discard)
+			if strings.TrimSpace(st.String()) == "t" {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
+
+	// 3. WAL: off-site segments first, then the source's local archive (newest data wins).
 	segments := 0
 	if req.WALOffsite != nil && req.WALPrefix != "" {
 		n, err := r.copyOffsiteWAL(ctx, created.ID, restoreWAL, req)
@@ -254,9 +280,28 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 		logf("system", "Copied WAL segments from the running database")
 	}
 
-	// 3. Recovery configuration.
-	conf := fmt.Sprintf("\n# Added by Servera for point-in-time recovery\nrestore_command = 'cp %s/%%f \"%%p\"'\nrecovery_target_time = '%s'\nrecovery_target_action = 'promote'\n",
-		restoreWAL, pgTarget)
+	// Recovery to a time stops at the first commit after it; if the WAL has no commit after
+	// the target, Postgres refuses to start. Read the newest commit time from the WAL and
+	// replay to the end instead when the target is at or after it.
+	if !req.ToEnd {
+		var last bytes.Buffer
+		_, _ = r.execIn(ctx, created.ID, []string{"sh", "-c",
+			`cd "$1" && for f in $(ls -1 | grep -E '^[0-9A-F]{24}$' | sort | tail -3); do pg_waldump "$f" 2>/dev/null; done | sed -n 's/.*desc: COMMIT \([0-9-]* [0-9:.]*\) UTC.*/\1/p' | tail -1`,
+			"sh", restoreWAL}, nil, &last, io.Discard)
+		lastCommit, perr := time.Parse("2006-01-02 15:04:05.999999", strings.TrimSpace(last.String()))
+		if perr != nil || !target.Before(lastCommit) {
+			req.ToEnd = true
+			logf("system", "The target is at or after the newest archived commit; replaying all archived WAL")
+		}
+	}
+
+	// 4. Recovery configuration.
+	conf := fmt.Sprintf("\n# Added by Servera for point-in-time recovery\nrestore_command = 'cp %s/%%f \"%%p\"'\n", restoreWAL)
+	if req.ToEnd {
+		pgTarget = "end of the archived WAL"
+	} else {
+		conf += fmt.Sprintf("recovery_target_time = '%s'\nrecovery_target_action = 'promote'\n", pgTarget)
+	}
 	if err := sh(`cat >> "$1/postgresql.auto.conf" && touch "$1/recovery.signal" && chown -R postgres:postgres "$2" && chmod 700 "$1"`,
 		strings.NewReader(conf), req.PGData, req.MountPath); err != nil {
 		return nil, fmt.Errorf("write recovery configuration: %w", err)

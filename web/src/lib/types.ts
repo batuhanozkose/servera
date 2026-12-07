@@ -233,11 +233,14 @@ export interface Domain {
   createdAt: ISODate
 }
 
+export type BackupKind = 'logical' | 'base'
+export type OffsiteStatus = 'none' | 'pending' | 'uploaded' | 'failed'
+
 export interface Backup {
   id: UUID
   serviceId: UUID
   environmentId: UUID
-  kind: string
+  kind: BackupKind | string
   trigger: string
   status: 'pending' | 'running' | 'succeeded' | 'failed' | string
   statusDetail: string
@@ -246,6 +249,69 @@ export interface Backup {
   sha256: string
   createdAt: ISODate
   finishedAt: ISODate | null
+  offsiteKey?: string
+  offsiteStatus?: OffsiteStatus | string
+  offsiteDetail?: string
+  offsiteAt?: ISODate | null
+}
+
+/** Response of POST /services/{id}/backups and /base-backups without ?wait=true. */
+export interface BackupAccepted {
+  status: 'pending'
+}
+
+export interface WALShipping {
+  lastShipped: string
+  lastShippedAt: ISODate | null
+  lastError: string
+  updatedAt: ISODate
+}
+
+export interface RecoveryInfo {
+  pitr: boolean
+  earliest?: ISODate | null
+  walShipping?: WALShipping | null
+  offsite: boolean
+}
+
+// ---- off-site backup target (internal/offsite/offsite.go) ----
+
+/** Placeholder the API returns for stored secrets; sending it back keeps the stored value. */
+export const REDACTED = '********'
+
+export interface SFTPConfig {
+  host: string
+  port: number
+  user: string
+  password?: string
+  privateKey?: string
+  hostKey?: string
+  insecureIgnoreHostKey?: boolean
+}
+
+export interface S3Config {
+  endpoint: string
+  region?: string
+  bucket: string
+  accessKey: string
+  secretKey: string
+  insecure?: boolean
+  pathStyle?: boolean
+}
+
+export interface BackupTarget {
+  type: 'sftp' | 's3'
+  sftp?: SFTPConfig
+  s3?: S3Config
+  prefix?: string
+  recipient?: string
+}
+
+export type BackupTargetState = { configured: false } | { configured: true; target: BackupTarget }
+
+export interface RecoveryKey {
+  identity: string
+  recipient: string
 }
 
 // ---- canvas ----
@@ -371,4 +437,15 @@ export interface ImportResult {
   project: Project
   environment: Environment
   plan: ImportPlan
+}
+
+/** A backup of the control plane's own database (projects, settings, encrypted variables). */
+export interface ControlPlaneBackup {
+  location: string
+  offsiteKey?: string
+  offsite: 'none' | 'uploaded' | 'failed' | string
+  sizeBytes: number
+  sha256: string
+  createdAt: ISODate
+  error?: string
 }

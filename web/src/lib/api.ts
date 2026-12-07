@@ -2,6 +2,10 @@
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
 import type {
   Backup,
+  BackupAccepted,
+  BackupTarget,
+  BackupTargetState,
+  ControlPlaneBackup,
   Canvas,
   ClusterNode,
   CreateServiceInput,
@@ -17,6 +21,8 @@ import type {
   ProjectDetail,
   ProjectListItem,
   RailwayProject,
+  RecoveryInfo,
+  RecoveryKey,
   Service,
   ServiceConfig,
   ServiceVariables,
@@ -169,12 +175,30 @@ export const api = {
     request<Volume>('POST', `/services/${id}/volumes`, { query: env(environmentId), body: { mountPath } }),
   backups: (id: UUID, environmentId: UUID) =>
     request<Backup[]>('GET', `/services/${id}/backups`, { query: env(environmentId) }),
+  /** Starts a logical backup in the background (202); the backup list shows progress. */
   createBackup: (id: UUID, environmentId: UUID) =>
-    request<Backup>('POST', `/services/${id}/backups`, { query: env(environmentId) }),
+    request<BackupAccepted>('POST', `/services/${id}/backups`, { query: env(environmentId) }),
+  /** Starts a Postgres base backup (physical, for point-in-time recovery) in the background. */
+  createBaseBackup: (id: UUID, environmentId: UUID) =>
+    request<BackupAccepted>('POST', `/services/${id}/base-backups`, { query: env(environmentId) }),
+  recovery: (id: UUID, environmentId: UUID) =>
+    request<RecoveryInfo>('GET', `/services/${id}/recovery`, { query: env(environmentId) }),
+  /** Restores a Postgres service to a point in time into a NEW service; the source is untouched. */
+  pointInTimeRestore: (id: UUID, environmentId: UUID, targetTime: string) =>
+    request<Service>('POST', `/services/${id}/pitr`, { query: env(environmentId), body: { targetTime } }),
   restoreBackup: (backupId: UUID) => request<void>('POST', `/backups/${backupId}/restore`),
   /** Copies a whole Postgres/MongoDB database from a connection URL (a safety backup is taken first). */
   importData: (id: UUID, environmentId: UUID, sourceUrl: string) =>
     request<void>('POST', `/services/${id}/import-data`, { query: env(environmentId), body: { sourceUrl } }),
+
+  // instance settings (owners only)
+  backupTarget: () => request<BackupTargetState>('GET', '/settings/backup-target'),
+  putBackupTarget: (target: BackupTarget) =>
+    request<BackupTargetState>('PUT', '/settings/backup-target', { body: target }),
+  deleteBackupTarget: () => request<void>('DELETE', '/settings/backup-target'),
+  recoveryKey: () => request<RecoveryKey>('GET', '/settings/recovery-key'),
+  controlPlaneBackups: () => request<ControlPlaneBackup[]>('GET', '/settings/control-plane-backups'),
+  createControlPlaneBackup: () => request<ControlPlaneBackup>('POST', '/settings/control-plane-backups'),
 
   // Railway import. The token is sent with each call and never stored by the server.
   railwayProjects: (token: string) => request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } }),

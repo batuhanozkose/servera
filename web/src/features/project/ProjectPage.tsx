@@ -138,6 +138,7 @@ export function ProjectPage() {
           deploymentId={search.deployment}
           onDeploymentChange={(id) => setSearch({ deployment: id })}
           onClose={() => selectService(undefined)}
+          onSelectService={(id) => selectService(id, 'deployments')}
         />
       )}
 

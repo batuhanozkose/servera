@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, DatabaseZap } from 'lucide-react'
-import { useState } from 'react'
+import { Archive, ArchiveRestore, Cloud, CloudOff, DatabaseBackup, DatabaseZap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge, StatusBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -8,11 +8,13 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { api, errorMessage } from '@/lib/api'
 import { absoluteTime, bytes, relativeTime } from '@/lib/format'
-import { keys, useBackups } from '@/lib/queries'
-import { backupStatusInfo } from '@/lib/status'
+import { finishedBackup, keys, useBackups, useRecovery, type BackupWatch } from '@/lib/queries'
+import { backupStatusInfo, type Tone } from '@/lib/status'
 import type { Backup } from '@/lib/types'
+import { PitrCard } from './PitrCard'
 import type { ServicePanelContext } from './ServicePanel'
 
 const IMPORTABLE = new Set(['postgres', 'mongo'])
@@ -20,19 +22,36 @@ const IMPORTABLE = new Set(['postgres', 'mongo'])
 export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
   const { service, config } = ctx.node
   const envId = ctx.environment.id
-  const backups = useBackups(service.id, envId)
+  const isPostgres = service.template === 'postgres'
+  // When a backup was requested; polling continues until it shows up as finished.
+  const [requested, setRequested] = useState<BackupWatch | null>(null)
+  const backups = useBackups(service.id, envId, requested)
+  const done = finishedBackup(backups.data, requested)
+  const recovery = useRecovery(service.id, envId)
   const qc = useQueryClient()
   const [restoreTarget, setRestoreTarget] = useState<Backup | null>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: keys.backups(service.id, envId) })
+  const announced = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!done || announced.current.has(done.id)) return
+    announced.current.add(done.id)
+    const what = done.kind === 'base' ? 'Base backup' : 'Backup'
+    if (done.status === 'succeeded') toast.success(`${what} completed`)
+    else toast.error(`${what} failed: ${done.statusDetail || 'unknown error'}`)
+    void qc.invalidateQueries({ queryKey: keys.recovery(service.id, envId) })
+  }, [done, qc, service.id, envId])
 
   const create = useMutation({
-    mutationFn: () => api.createBackup(service.id, envId),
-    onSuccess: (b) => {
-      if (b.status === 'failed') toast.error(`Backup failed: ${b.statusDetail}`)
-      else toast.success('Backup completed')
+    mutationFn: (kind: 'logical' | 'base') =>
+      kind === 'base' ? api.createBaseBackup(service.id, envId) : api.createBackup(service.id, envId),
+    onSuccess: (_res, kind) => {
+      setRequested({ since: Date.now(), kind })
+      toast.message(kind === 'base' ? 'Base backup started' : 'Backup started', {
+        description: 'It runs in the background; this list updates when it finishes.',
+      })
       refresh()
     },
-    onError: refresh,
   })
   const restore = useMutation({
     mutationFn: (b: Backup) => api.restoreBackup(b.id),
@@ -43,6 +62,8 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
     },
     onError: refresh,
   })
+  const busy = (kind: 'logical' | 'base') =>
+    (create.isPending && create.variables === kind) || (requested?.kind === kind && !done)
 
   return (
     <div className="flex flex-col gap-6 p-5">
@@ -57,12 +78,28 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
               </>
             ) : (
               'No schedule configured. Set one in Settings to back up automatically.'
-            )}
+            )}{' '}
+            {recovery.data &&
+              (recovery.data.offsite
+                ? 'Copies are encrypted and uploaded off-site.'
+                : 'Off-site copies are off: an owner can set a target under Settings → Backups.')}
           </p>
         </div>
-        <Button variant="primary" icon={<Archive className="size-3.5" />} loading={create.isPending} onClick={() => create.mutate()}>
-          Back up now
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          {isPostgres && (
+            <Button
+              icon={<DatabaseBackup className="size-3.5" />}
+              loading={busy('base')}
+              onClick={() => create.mutate('base')}
+              title="Physical copy of the whole cluster; the starting point for point-in-time recovery"
+            >
+              Base backup
+            </Button>
+          )}
+          <Button variant="primary" icon={<Archive className="size-3.5" />} loading={busy('logical')} onClick={() => create.mutate('logical')}>
+            Back up now
+          </Button>
+        </div>
       </div>
 
       {backups.isPending ? (
@@ -87,22 +124,38 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
                   </time>
                   {b.sizeBytes > 0 && <span className="text-fg-muted"> · {bytes(b.sizeBytes)}</span>}
                 </p>
-                {b.statusDetail && <p className="truncate text-xs text-danger" title={b.statusDetail}>{b.statusDetail}</p>}
+                {b.statusDetail && (
+                  <p className="truncate text-xs text-danger" title={b.statusDetail}>
+                    {b.statusDetail}
+                  </p>
+                )}
               </div>
+              <OffsiteBadge backup={b} />
+              <Badge tone={b.kind === 'base' ? 'info' : 'neutral'}>{b.kind === 'base' ? 'base' : 'logical'}</Badge>
               <Badge>{b.trigger}</Badge>
-              <Button
-                size="sm"
-                variant="outline"
-                icon={<ArchiveRestore className="size-3.5" />}
-                disabled={b.status !== 'succeeded'}
-                onClick={() => setRestoreTarget(b)}
-              >
-                Restore
-              </Button>
+              {b.kind === 'base' ? (
+                <Tooltip content="Base backups are restored with point-in-time recovery below.">
+                  <span tabIndex={0} className="w-[86px] text-center text-xs text-fg-subtle">
+                    PITR only
+                  </span>
+                </Tooltip>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<ArchiveRestore className="size-3.5" />}
+                  disabled={b.status !== 'succeeded'}
+                  onClick={() => setRestoreTarget(b)}
+                >
+                  Restore
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
+
+      {isPostgres && <PitrCard ctx={ctx} recovery={recovery.data} recoveryError={recovery.error} />}
 
       {IMPORTABLE.has(service.template) && <ImportDataSection ctx={ctx} onDone={refresh} />}
 
@@ -121,6 +174,41 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
         onConfirm={() => restoreTarget && restore.mutate(restoreTarget)}
       />
     </div>
+  )
+}
+
+const offsiteInfo: Record<string, { label: string; tone: Tone }> = {
+  uploaded: { label: 'Off-site', tone: 'success' },
+  pending: { label: 'Uploading', tone: 'info' },
+  failed: { label: 'Off-site failed', tone: 'danger' },
+}
+
+function OffsiteBadge({ backup: b }: { backup: Backup }) {
+  const info = offsiteInfo[b.offsiteStatus ?? 'none']
+  if (!info) {
+    return (
+      <Tooltip content="Stored on this server only">
+        <span tabIndex={0} aria-label="Local only" className="inline-flex text-fg-subtle">
+          <CloudOff className="size-3.5" />
+        </span>
+      </Tooltip>
+    )
+  }
+  const tip =
+    b.offsiteStatus === 'uploaded'
+      ? `Encrypted copy stored off-site${b.offsiteAt ? ` ${relativeTime(b.offsiteAt)}` : ''}`
+      : b.offsiteStatus === 'failed'
+        ? b.offsiteDetail || 'The upload failed; it is retried automatically.'
+        : 'Waiting to upload the encrypted copy'
+  return (
+    <Tooltip content={tip}>
+      <span tabIndex={0} className="inline-flex rounded-md">
+        <Badge tone={info.tone}>
+          <Cloud className="size-3" />
+          {info.label}
+        </Badge>
+      </span>
+    </Tooltip>
   )
 }
 

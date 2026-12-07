@@ -18,6 +18,8 @@ const themeIcons: Record<ThemePreference, typeof Sun> = { dark: Moon, light: Sun
 export function AppShell() {
   const [slots, setSlots] = useState<HeaderSlots>({ left: null, right: null })
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const me = useQuery(meQuery)
+  const isOwner = me.data?.workspaces.some((w) => w.role === 'owner') ?? false
   // Stable callback refs: inline ones would re-run on every render and loop through setState.
   const leftRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.left === el ? s : { ...s, left: el })), [])
   const rightRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.right === el ? s : { ...s, right: el })), [])
@@ -55,6 +57,7 @@ export function AppShell() {
           <nav aria-label="Main" className="flex items-center gap-0.5 border-l border-border pl-2">
             <NavLink to="/">Projects</NavLink>
             <NavLink to="/nodes">Nodes</NavLink>
+            {isOwner && <NavLink to="/settings">Settings</NavLink>}
           </nav>
           <div className="flex items-center gap-1">
             <IconButton label="Keyboard shortcuts (?)" onClick={() => setShortcutsOpen(true)}>
@@ -73,7 +76,7 @@ export function AppShell() {
   )
 }
 
-function NavLink({ to, children }: { to: '/' | '/nodes'; children: React.ReactNode }) {
+function NavLink({ to, children }: { to: '/' | '/nodes' | '/settings'; children: React.ReactNode }) {
   return (
     <Link
       to={to}

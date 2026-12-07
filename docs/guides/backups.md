@@ -65,6 +65,11 @@ base backup and now, and click **Restore to new database**. Servera:
 4. starts Postgres, which replays the WAL up to the chosen time and then becomes a normal, writable
    database.
 
+If the source database is running, Servera first commits a marker transaction and closes the current WAL
+segment, so even a time a few seconds ago is reachable. If the chosen time is later than the newest
+archived transaction (for example when restoring from off-site storage after losing the server), the
+restore replays all archived WAL and you get the latest state that was saved.
+
 The original database is never modified. Check the restored data, then point your app at the new
 service (change its `DATABASE_URL` reference) or copy the rows you need back.
 

@@ -341,6 +341,9 @@ type PITRRequest struct {
 	WALOffsite       *offsite.Target `json:"walOffsite,omitempty"`
 	WALPrefix        string          `json:"walPrefix,omitempty"`
 	Identity         string          `json:"identity,omitempty"`
+	// ToEnd replays all available WAL instead of stopping at TargetTime (used when the
+	// target is later than the newest archived WAL).
+	ToEnd bool `json:"toEnd,omitempty"`
 }
 
 type PITRResult struct {

@@ -1,7 +1,7 @@
 // Query keys and TanStack Query hooks for every API resource.
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
-import type { Canvas, Service, ServiceConfig, UUID, VariablesPatch } from './types'
+import type { Backup, Canvas, Service, ServiceConfig, UUID, VariablesPatch } from './types'
 
 export const keys = {
   setup: ['setup'] as const,
@@ -20,6 +20,8 @@ export const keys = {
   domains: (id: UUID, envId: UUID) => ['service', id, envId, 'domains'] as const,
   volumes: (id: UUID, envId: UUID) => ['service', id, envId, 'volumes'] as const,
   backups: (id: UUID, envId: UUID) => ['service', id, envId, 'backups'] as const,
+  recovery: (id: UUID, envId: UUID) => ['service', id, envId, 'recovery'] as const,
+  backupTarget: ['settings', 'backup-target'] as const,
   deployment: (id: UUID) => ['deployment', id] as const,
 }
 
@@ -57,13 +59,50 @@ export const useDomains = (id: UUID, envId: UUID) =>
 export const useVolumes = (id: UUID, envId: UUID) =>
   useQuery({ queryKey: keys.volumes(id, envId), queryFn: () => api.volumes(id, envId) })
 
-export const useBackups = (id: UUID, envId: UUID, enabled = true) =>
+export interface BackupWatch {
+  /** When the backup was requested (ms since epoch). */
+  since: number
+  kind: string
+}
+
+/** The backup requested at `watch.since`, once it is listed with a final status. */
+export function finishedBackup(list: Backup[] | undefined, watch: BackupWatch | null): Backup | undefined {
+  if (!watch || !list) return undefined
+  return list.find(
+    (b) =>
+      b.kind === watch.kind &&
+      new Date(b.createdAt).getTime() >= watch.since - 5000 &&
+      (b.status === 'succeeded' || b.status === 'failed'),
+  )
+}
+
+/**
+ * Backups of a database. Polls while a backup runs, while an off-site upload is pending,
+ * and while a just-requested backup (`watch`) has not finished yet.
+ */
+export const useBackups = (id: UUID, envId: UUID, watch: BackupWatch | null = null) =>
   useQuery({
     queryKey: keys.backups(id, envId),
     queryFn: () => api.backups(id, envId),
-    enabled,
-    refetchInterval: (q) => (q.state.data?.some((b) => b.status === 'running' || b.status === 'pending') ? 2000 : false),
+    refetchInterval: (q) => {
+      const list = q.state.data ?? []
+      if (watch && !finishedBackup(list, watch)) return 2000
+      if (list.some((b) => b.status === 'running' || b.status === 'pending')) return 2000
+      if (list.some((b) => b.offsiteStatus === 'pending')) return 5000
+      return false
+    },
   })
+
+export const useRecovery = (id: UUID, envId: UUID, enabled = true) =>
+  useQuery({
+    queryKey: keys.recovery(id, envId),
+    queryFn: () => api.recovery(id, envId),
+    enabled,
+    refetchInterval: 15_000,
+  })
+
+export const useBackupTarget = () =>
+  useQuery({ queryKey: keys.backupTarget, queryFn: api.backupTarget, retry: false })
 
 // ---- mutations ----
 
