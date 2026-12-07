@@ -31,7 +31,7 @@ export function RecoveryKeyCard() {
     : ''
 
   return (
-    <div className="rounded-xl border border-warning/40 bg-warning-soft/40 p-5">
+    <div className="rounded-xl bg-warning-soft/40 p-5">
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
           <KeyRound className="size-4" />
@@ -55,7 +55,7 @@ export function RecoveryKeyCard() {
       {revealed && key.error && <ErrorState message={errorMessage(key.error)} />}
       {revealed && key.data && (
         <div className="mt-4 flex flex-col gap-3">
-          <div className="flex items-start gap-2 rounded-lg border border-border bg-bg-subtle p-3">
+          <div className="flex items-start gap-2 rounded-[12px] bg-surface-2/60 p-3">
             <code className="min-w-0 flex-1 font-mono text-[12px] break-all select-all">{key.data.identity}</code>
             <CopyButton value={key.data.identity} label="Copy recovery key" />
           </div>

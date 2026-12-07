@@ -87,7 +87,7 @@ export function CliLoginPage() {
         <p className="text-center text-[13px] text-fg-muted">This code was already approved.</p>
       ) : (
         <div className="flex flex-col gap-5">
-          <div className="flex items-start gap-3 rounded-lg border border-border bg-bg p-3">
+          <div className="flex items-start gap-3 rounded-[12px] bg-surface-2/60 p-3">
             <Terminal className="mt-0.5 size-4 shrink-0 text-fg-muted" />
             <div className="min-w-0 text-[13px]">
               <div className="font-medium">{info.data.client || 'servera CLI'}</div>

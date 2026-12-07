@@ -90,7 +90,7 @@ export function CommandPalette({
       <RD.Portal>
         <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
         <RD.Content
-          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-surface shadow-pop animate-fade-in focus:outline-none"
+          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[14px] bg-surface-2/60 shadow-pop animate-fade-in focus:outline-none"
           aria-describedby={undefined}
         >
           <RD.Title className="sr-only">Create a service</RD.Title>
@@ -367,7 +367,7 @@ function RepoSuggestions({ query, onPick }: { query: string; onPick: (r: GitHubR
   if (repos.isPending) return <p className="-mt-2 text-xs text-fg-subtle">Loading your repositories…</p>
   if (repos.isError || matches.length === 0) return null
   return (
-    <ul className="-mt-2 overflow-hidden rounded-lg border border-border" aria-label="Your repositories">
+    <ul className="-mt-2 overflow-hidden rounded-[12px] bg-surface-2/60" aria-label="Your repositories">
       {matches.map((r) => (
         <li key={r.fullName}>
           <button

@@ -70,7 +70,7 @@ export function PitrCard({
         : null
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-border p-4" aria-labelledby="pitr-title">
+    <section className="flex flex-col gap-4 rounded-[12px] bg-surface-2/60 p-4" aria-labelledby="pitr-title">
       <div className="flex items-start gap-3">
         <History className="mt-0.5 size-4 text-fg-muted" aria-hidden />
         <div className="min-w-0 flex-1">
@@ -88,7 +88,7 @@ export function PitrCard({
       </div>
 
       {!recovery.pitr ? (
-        <p className="rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-[13px] text-fg-muted">
+        <p className="rounded-[12px] bg-surface-2 px-3 py-2.5 text-[13px] text-fg-muted">
           This database was created before WAL archiving existed, so it cannot be restored to a point in time. To
           enable it, create a new PostgreSQL service and move the data into it from a backup (for example with
           “Import data from URL” below).
@@ -96,7 +96,7 @@ export function PitrCard({
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-3 text-[13px]">
-            <div className="rounded-lg border border-border bg-bg-subtle px-3 py-2.5">
+            <div className="rounded-[12px] bg-surface-2/60 px-3 py-2.5">
               <dt className="text-xs text-fg-muted">Restorable window</dt>
               <dd className="mt-0.5">
                 {earliest ? (
@@ -108,7 +108,7 @@ export function PitrCard({
                 )}
               </dd>
             </div>
-            <div className="rounded-lg border border-border bg-bg-subtle px-3 py-2.5">
+            <div className="rounded-[12px] bg-surface-2/60 px-3 py-2.5">
               <dt className="text-xs text-fg-muted">WAL shipping</dt>
               <dd className="mt-0.5">
                 {!recovery.offsite ? (

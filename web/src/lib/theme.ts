@@ -11,7 +11,7 @@ function readPreference(): ThemePreference {
   } catch {
     // storage unavailable
   }
-  return 'dark'
+  return 'system'
 }
 
 function apply(pref: ThemePreference) {

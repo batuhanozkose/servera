@@ -64,7 +64,7 @@ export function ApiTokensSection() {
         <ErrorState message={errorMessage(tokens.error)} />
       ) : (
         tokens.data.length > 0 && (
-          <ul className="divide-y divide-border rounded-lg border border-border">
+          <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
             {tokens.data.map((t) => (
               <li key={t.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
                 <KeyRound className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -86,7 +86,7 @@ export function ApiTokensSection() {
         )
       )}
       {created && (
-        <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-[13px]">
+        <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
           <p className="font-medium">New token (shown once)</p>
           <div className="mt-1 flex items-center gap-2">
             <code className="truncate">{created}</code>
@@ -96,7 +96,7 @@ export function ApiTokensSection() {
       )}
       {adding ? (
         <form
-          className="flex flex-col gap-3 rounded-lg border border-border p-3"
+          className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
           onSubmit={(e) => {
             e.preventDefault()
             create.mutate()

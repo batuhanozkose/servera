@@ -2,9 +2,10 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAt
 import { cn } from '@/lib/cn'
 
 const field =
-  'w-full rounded-lg border border-border bg-bg-subtle px-2.5 text-[13px] text-fg placeholder:text-fg-subtle ' +
-  'transition-colors hover:border-border-strong focus:border-ring focus:outline-none focus-visible:outline-none ' +
-  'focus:ring-2 focus:ring-ring/30 disabled:opacity-60 aria-[invalid=true]:border-danger'
+  'w-full rounded-[8px] border-0 bg-[var(--field)] px-3 text-[13px] text-fg placeholder:text-fg-subtle ' +
+  'shadow-[inset_0_0_0_1px_var(--border-strong)] transition-shadow focus:outline-none focus-visible:outline-none ' +
+  'focus:shadow-[inset_0_0_0_1px_var(--fg-subtle),0_0_0_4px_var(--accent-soft)] disabled:opacity-60 ' +
+  'aria-[invalid=true]:shadow-[0_0_0_1px_var(--danger)]'
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...rest },
@@ -47,7 +48,7 @@ export function Field({
 }) {
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-xs font-medium text-fg-muted">
+      <label htmlFor={htmlFor} className="text-[12px] font-medium text-fg">
         {label}
       </label>
       {children}
@@ -85,14 +86,14 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
-        checked ? 'border-accent bg-accent' : 'border-border-strong bg-surface-3',
+        'relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-50',
+        checked ? 'bg-success' : 'bg-surface-3',
       )}
     >
       <span
         className={cn(
-          'inline-block size-3.5 rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-[18px]' : 'translate-x-0.5',
+          'inline-block size-[18px] rounded-full bg-white shadow-[0_2px_4px_rgb(0_0_0/0.2)] transition-transform duration-200',
+          checked ? 'translate-x-[18px]' : 'translate-x-[2px]',
         )}
       />
     </button>

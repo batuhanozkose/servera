@@ -1,12 +1,12 @@
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronRight, Plus, Settings } from 'lucide-react'
+import { Ellipsis, Plus, Settings } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { HeaderSlot } from '@/app/headerSlot'
 import { projectRoute, type ServiceTab } from '@/app/router'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
-import { Kbd } from '@/components/ui/Kbd'
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/Menu'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { isTypingTarget, modKey } from '@/lib/platform'
@@ -70,24 +70,22 @@ export function ProjectPage() {
   return (
     <div className="absolute inset-0 flex">
       <HeaderSlot side="left">
-        <ChevronRight className="size-4 shrink-0 text-fg-subtle" aria-hidden />
         {project.data ? (
-          <span className="truncate px-1 text-[13px] font-medium" title={project.data.project.name}>
+          <h1 className="truncate text-[15px] font-semibold" title={project.data.project.name}>
             {project.data.project.name}
-          </span>
+          </h1>
         ) : (
           <Skeleton className="h-4 w-28" />
         )}
         {env && (
-          <>
-            <ChevronRight className="size-4 shrink-0 text-fg-subtle" aria-hidden />
+          <div className="ml-2">
             <EnvironmentSwitcher
               projectId={projectId}
               environments={environments}
               current={env}
               onSelect={(id) => setSearch({ env: id, deployment: undefined })}
             />
-          </>
+          </div>
         )}
       </HeaderSlot>
       <HeaderSlot side="right">
@@ -98,13 +96,22 @@ export function ProjectPage() {
           onClick={() => setPaletteOpen(true)}
           disabled={!env}
           aria-keyshortcuts="Meta+K Control+K"
+          title={`Add an app, database or bucket (${modKey}K)`}
         >
-          Create
-          <Kbd className="ml-1 h-4 border-white/25 bg-white/10 text-[10px] text-accent-fg">{modKey}K</Kbd>
+          Add
         </Button>
-        <IconButton label="Project settings" onClick={() => setSettingsOpen(true)} disabled={!project.data}>
-          <Settings className="size-4" />
-        </IconButton>
+        <MenuRoot>
+          <MenuTrigger asChild>
+            <IconButton label="More" tooltip={false} disabled={!project.data}>
+              <Ellipsis className="size-4" />
+            </IconButton>
+          </MenuTrigger>
+          <MenuContent>
+            <MenuItem icon={<Settings />} onSelect={() => setSettingsOpen(true)}>
+              Project Settings…
+            </MenuItem>
+          </MenuContent>
+        </MenuRoot>
       </HeaderSlot>
 
       <div className="relative min-w-0 flex-1">
@@ -133,12 +140,12 @@ export function ProjectPage() {
           environment={env}
           node={selected}
           allServices={services}
-          tab={search.tab ?? 'deployments'}
+          tab={search.tab ?? 'overview'}
           onTabChange={(tab) => setSearch({ tab, deployment: undefined })}
           deploymentId={search.deployment}
           onDeploymentChange={(id) => setSearch({ deployment: id })}
           onClose={() => selectService(undefined)}
-          onSelectService={(id) => selectService(id, 'deployments')}
+          onSelectService={(id) => selectService(id, 'overview')}
         />
       )}
 
@@ -149,7 +156,7 @@ export function ProjectPage() {
           projectId={projectId}
           environmentId={env.id}
           services={services}
-          onCreated={(id, kind) => selectService(id, kind === 'bucket' ? 'bucket' : 'deployments')}
+          onCreated={(id, kind) => selectService(id, kind === 'bucket' ? 'overview' : 'deployments')}
           onSelectService={(id) => selectService(id)}
         />
       )}

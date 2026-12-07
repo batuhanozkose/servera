@@ -52,7 +52,7 @@ export function MetricsTab({ ctx }: { ctx: ServicePanelContext }) {
 
 function Summary({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className="rounded-lg border border-border bg-bg-subtle px-3 py-2.5">
+    <div className="rounded-[12px] bg-surface-2/60 px-3 py-2.5">
       <p className="text-xs text-fg-muted">{label}</p>
       <p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p>
       <p className="text-[11px] text-fg-subtle">{hint}</p>
@@ -75,7 +75,7 @@ function ReplicaCard({
 }) {
   const tone = stateTone[r.state as keyof typeof stateTone] ?? 'neutral'
   return (
-    <li className="rounded-lg border border-border bg-surface p-3.5">
+    <li className="rounded-[12px] bg-surface-2/60 p-3.5">
       <div className="mb-3 flex items-center gap-2 text-[13px]">
         <span className="font-medium">Replica {index + 1}</span>
         <Badge tone={tone}>{r.state}</Badge>
@@ -178,7 +178,7 @@ function HTTPSection({ ctx }: { ctx: ServicePanelContext }) {
   const m = metrics.data
   const pts = m?.points ?? []
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3.5" aria-label="HTTP traffic">
+    <section className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3.5" aria-label="HTTP traffic">
       <div className="flex items-center gap-2">
         <h3 className="text-[13px] font-medium">HTTP traffic</h3>
         <span className="text-xs text-fg-subtle">from the edge proxy</span>
@@ -254,7 +254,7 @@ function ServiceHistory({ ctx }: { ctx: ServicePanelContext }) {
   const pts = history.data?.points ?? []
   const limit = pts.find((p) => p.memoryTotal > 0)?.memoryTotal
   return (
-    <section className="rounded-lg border border-border bg-surface p-3.5" aria-label="Resource history">
+    <section className="rounded-[12px] bg-surface-2/60 p-3.5" aria-label="Resource history">
       <div className="mb-3 flex items-center gap-2">
         <h3 className="text-[13px] font-medium">History</h3>
         <span className="text-xs text-fg-subtle">sampled every minute, kept 7 days</span>

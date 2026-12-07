@@ -36,7 +36,7 @@ export function ProjectSettingsDialog({
         <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
         <RD.Content
           aria-describedby={undefined}
-          className="fixed top-[6vh] left-1/2 z-50 flex max-h-[88vh] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 flex-col rounded-xl border border-border bg-surface shadow-pop animate-fade-in focus:outline-none"
+          className="fixed top-[6vh] left-1/2 z-50 flex max-h-[88vh] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 flex-col rounded-[14px] bg-surface-2/60 shadow-pop animate-fade-in focus:outline-none"
         >
           <div className="flex items-center justify-between px-5 pt-4">
             <RD.Title className="text-[15px] font-semibold tracking-tight">Project settings</RD.Title>
@@ -63,7 +63,7 @@ export function ProjectSettingsDialog({
                 <SharedVariablesSettings projectId={project.id} environment={environment} />
               </TabsContent>
               <TabsContent value="environments">
-                <ul className="divide-y divide-border rounded-lg border border-border">
+                <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
                   {environments.map((e) => (
                     <li key={e.id} className="flex items-center justify-between px-3 py-2.5 text-[13px]">
                       <span className="font-medium">
@@ -171,7 +171,7 @@ function DangerZone({ project, onDeleted }: { project: Project; onDeleted: () =>
     },
   })
   return (
-    <section className="rounded-lg border border-danger/40 p-4">
+    <section className="rounded-lg p-4">
       <h3 className="text-[13px] font-semibold text-danger">Delete project</h3>
       <p className="mt-1 text-[13px] text-fg-muted">
         Stops every service in every environment and removes the project. Each running database gets a final backup

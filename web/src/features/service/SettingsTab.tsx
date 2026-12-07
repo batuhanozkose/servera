@@ -140,7 +140,7 @@ function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
           : 'The service is redeployed on the target node; traffic switches once it is healthy.'
       }
     >
-      <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-[13px]">
+      <div className="flex items-center gap-2 rounded-[12px] bg-surface-2/60 px-3 py-2.5 text-[13px]">
         <Server className="size-3.5 text-fg-muted" />
         {current ? (
           <span>
@@ -321,7 +321,7 @@ function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: Servi
                   }
                 />
               </Field>
-              <div className="col-span-2 flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+              <div className="col-span-2 flex items-center justify-between rounded-[12px] bg-surface-2/60 px-3 py-2.5">
                 <div>
                   <p className="text-[13px] font-medium">Auto deploy</p>
                   <p className="text-xs text-fg-muted">Deploy automatically when the branch receives a push.</p>
@@ -476,7 +476,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {domains.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
               {domains.data.map((d) => (
                 <li key={d.id} className="flex items-center gap-2 px-3 py-2">
                   <Globe className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -504,7 +504,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="flex flex-col gap-3 rounded-lg border border-border p-3"
+              className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate({ hostname: hostname.trim(), targetPort: num(port) })
@@ -609,7 +609,7 @@ function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {proxies.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
               {proxies.data.map((p) => (
                 <li key={p.id} className="flex items-center gap-2 px-3 py-2">
                   <Network className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -629,7 +629,7 @@ function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="flex items-end gap-3 rounded-lg border border-border p-3"
+              className="flex items-end gap-3 rounded-[12px] bg-surface-2/60 p-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate(num(port))
@@ -699,7 +699,7 @@ function VolumeSection({ ctx }: { ctx: ServicePanelContext }) {
       {volumes.isPending ? (
         <Skeleton className="h-14 w-full" />
       ) : volume ? (
-        <div className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+        <div className="flex items-center gap-3 rounded-[12px] bg-surface-2/60 px-3 py-2.5">
           <HardDrive className="size-4 text-fg-muted" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="font-mono text-[13px]">{volume.mountPath}</p>
@@ -758,7 +758,7 @@ function DangerZone({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: (
     },
   })
   return (
-    <section className="rounded-lg border border-danger/40 p-4" aria-labelledby="settings-danger">
+    <section className="rounded-lg p-4" aria-labelledby="settings-danger">
       <h3 id="settings-danger" className="text-[14px] font-semibold text-danger">
         Delete service
       </h3>
@@ -817,7 +817,7 @@ function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
       description="Generate a new password, apply it inside the database, update the variables that hold it and redeploy the database and every service that uses it."
     >
       {r && (
-        <div className="rounded-lg border border-border p-3 text-[13px]">
+        <div className="rounded-[12px] bg-surface-2/60 p-3 text-[13px]">
           <div className="flex items-center gap-2">
             <span className="font-medium">Last rotation</span>
             <Badge tone={r.status === 'failed' ? 'danger' : r.status === 'running' ? 'info' : 'success'}>{r.status}</Badge>

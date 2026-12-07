@@ -36,6 +36,10 @@ export interface Project {
 
 export interface ProjectListItem extends Project {
   services: number
+  /** Services whose latest deployment is running, in progress, failed or crashed. */
+  running: number
+  deploying: number
+  failing: number
 }
 
 export interface Environment {

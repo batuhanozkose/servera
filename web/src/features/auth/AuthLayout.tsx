@@ -10,7 +10,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           <h1 className="mt-5 text-xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-1.5 text-[13px] text-fg-muted">{subtitle}</p>
         </div>
-        <div className="rounded-xl border border-border bg-surface p-6 shadow-card">{children}</div>
+        <div className="rounded-[14px] bg-surface-2/60 p-6 shadow-card">{children}</div>
         <p className="mt-6 text-center text-xs text-fg-subtle">Servera · self-hosted platform</p>
       </div>
     </main>

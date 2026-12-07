@@ -8,11 +8,13 @@ export const MenuTrigger = DM.Trigger
 export function MenuContent({
   children,
   align = 'end',
+  side = 'bottom',
   className,
   onCloseAutoFocus,
 }: {
   children: ReactNode
   align?: 'start' | 'center' | 'end'
+  side?: 'top' | 'bottom' | 'left' | 'right'
   className?: string
   /** Call preventDefault() to keep focus where it is, e.g. when an item opened a dialog. */
   onCloseAutoFocus?: (e: Event) => void
@@ -21,10 +23,11 @@ export function MenuContent({
     <DM.Portal>
       <DM.Content
         align={align}
+        side={side}
         sideOffset={6}
         onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
-          'z-50 min-w-44 rounded-lg border border-border bg-surface p-1 shadow-pop animate-fade-in',
+          'z-50 min-w-48 rounded-[12px] bg-material p-1.5 shadow-pop backdrop-blur-xl backdrop-saturate-150 animate-fade-in',
           className,
         )}
       >
@@ -52,21 +55,22 @@ export function MenuItem({
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none select-none',
-        'data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
-        danger ? 'text-danger' : 'text-fg',
+        'flex h-7 cursor-default items-center gap-2 rounded-[6px] px-2 text-[13px] outline-none select-none',
+        'data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-fg',
+        '[&[data-highlighted]_.menu-icon]:text-accent-fg',
+        danger ? 'text-danger data-[highlighted]:bg-danger-strong data-[highlighted]:text-white' : 'text-fg',
       )}
     >
-      {icon && <span className="text-fg-muted [&>svg]:size-4">{icon}</span>}
+      {icon && <span className="menu-icon text-fg-muted [&>svg]:size-4">{icon}</span>}
       {children}
     </DM.Item>
   )
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <DM.Label className="px-2 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{children}</DM.Label>
+  return <DM.Label className="px-2 pt-1.5 pb-1 text-[11px] font-semibold text-fg-subtle">{children}</DM.Label>
 }
 
 export function MenuSeparator() {
-  return <DM.Separator className="my-1 h-px bg-border" />
+  return <DM.Separator className="mx-2 my-1 h-px bg-border" />
 }

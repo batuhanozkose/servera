@@ -5,11 +5,17 @@ import { cn } from '@/lib/cn'
 export const TabsRoot = RT.Root
 export const TabsContent = RT.Content
 
+/** A segmented control: switches between views of the same thing (experience.md). */
 export function TabsList({ children, className, label }: { children: ReactNode; className?: string; label: string }) {
   return (
-    <RT.List aria-label={label} className={cn('flex items-center gap-1 overflow-x-auto border-b border-border', className)}>
-      {children}
-    </RT.List>
+    <div className={cn('pb-3', className)}>
+      <RT.List
+        aria-label={label}
+        className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[9px] bg-surface-2 p-0.5"
+      >
+        {children}
+      </RT.List>
+    </div>
   )
 }
 
@@ -18,8 +24,10 @@ export function TabsTrigger({ value, children }: { value: string; children: Reac
     <RT.Trigger
       value={value}
       className={cn(
-        'relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-[13px] font-medium whitespace-nowrap text-fg-muted',
-        'transition-colors hover:text-fg data-[state=active]:border-fg data-[state=active]:text-fg',
+        'inline-flex h-7 items-center gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium whitespace-nowrap text-fg-muted',
+        'transition-[background-color,color,box-shadow] duration-150 hover:text-fg',
+        'data-[state=active]:bg-[var(--segment)] data-[state=active]:text-fg',
+        'data-[state=active]:shadow-[0_1px_3px_rgb(0_0_0/0.12),0_0_0_0.5px_var(--border)]',
       )}
     >
       {children}

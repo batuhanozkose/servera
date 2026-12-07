@@ -29,7 +29,7 @@ export function DrillsCard({ ctx, intervalDays }: { ctx: ServicePanelContext; in
   const last = drills.data?.[0]
   const every = intervalDays === -1 ? 'off' : `every ${intervalDays && intervalDays > 0 ? intervalDays : 7} days`
   return (
-    <section className="rounded-lg border border-border p-3.5" aria-labelledby="drills-title">
+    <section className="rounded-[12px] bg-surface-2/60 p-3.5" aria-labelledby="drills-title">
       <div className="flex items-start gap-3">
         <FlaskConical className="mt-0.5 size-4 shrink-0 text-fg-muted" aria-hidden />
         <div className="min-w-0 flex-1">

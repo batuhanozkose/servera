@@ -77,7 +77,7 @@ export function WebhooksSettings({ projectId }: { projectId: string }) {
         <code>X-Servera-Signature</code>.
       </p>
       {hooks.data.webhooks.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
           {hooks.data.webhooks.map((h) => (
             <li key={h.id} className="flex items-center gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
@@ -110,7 +110,7 @@ export function WebhooksSettings({ projectId }: { projectId: string }) {
         </ul>
       )}
       {secret && (
-        <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-[13px]">
+        <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
           <p className="font-medium">Signing secret (shown once)</p>
           <div className="mt-1 flex items-center gap-2">
             <code className="truncate">{secret}</code>
@@ -122,7 +122,7 @@ export function WebhooksSettings({ projectId }: { projectId: string }) {
         </div>
       )}
       <form
-        className="flex flex-col gap-3 rounded-lg border border-border p-3"
+        className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
         onSubmit={(e) => {
           e.preventDefault()
           create.mutate()

@@ -364,6 +364,33 @@ func (s *Store) ListProjects(ctx context.Context, userID uuid.UUID) ([]Project, 
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 }
 
+// ProjectStates counts, per project, the services whose latest deployment is running, in
+// progress, or failed/crashed, across live environments.
+func (s *Store) ProjectStates(ctx context.Context) map[uuid.UUID][3]int {
+	out := map[uuid.UUID][3]int{}
+	rows, err := s.db.Query(ctx, `SELECT sv.project_id,
+		count(*) FILTER (WHERE d.status='active'),
+		count(*) FILTER (WHERE d.status IN ('queued','building','deploying')),
+		count(*) FILTER (WHERE d.status IN ('failed','crashed'))
+		FROM (SELECT DISTINCT ON (service_id, environment_id) service_id, environment_id, status FROM deployments
+			ORDER BY service_id, environment_id, created_at DESC) d
+		JOIN services sv ON sv.id=d.service_id AND sv.deleted_at IS NULL
+		JOIN environments e ON e.id=d.environment_id AND e.deleted_at IS NULL
+		GROUP BY sv.project_id`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var c [3]int
+		if rows.Scan(&id, &c[0], &c[1], &c[2]) == nil {
+			out[id] = c
+		}
+	}
+	return out
+}
+
 func (s *Store) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
 	return scanProject(s.db.QueryRow(ctx, `SELECT `+projectCols+` FROM projects WHERE id=$1 AND deleted_at IS NULL`, id))
 }

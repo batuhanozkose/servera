@@ -75,7 +75,7 @@ export function LogViewer({
         </div>
         {toolbar}
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-log-bg">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[12px] bg-log-bg">
         <div
           ref={scroller}
           role="log"

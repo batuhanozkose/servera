@@ -37,7 +37,7 @@ export function ReferencePicker({ sources, onPick }: { sources: ReferenceSource[
         <DM.Content
           align="start"
           sideOffset={6}
-          className="z-50 max-h-80 w-72 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-pop animate-fade-in"
+          className="z-50 max-h-80 w-72 overflow-y-auto rounded-[12px] bg-surface-2/60 p-1 shadow-pop animate-fade-in"
         >
           {!active ? (
             <>

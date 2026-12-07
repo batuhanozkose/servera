@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { bytes, megabytes, percent } from '@/lib/format'
 import { useNodes, useUpdateService } from '@/lib/queries'
-import { serviceStatusInfo, toneText } from '@/lib/status'
+import { serviceStatusInfo } from '@/lib/status'
 import type { CanvasService } from '@/lib/types'
 import { layoutPositions, NODE_WIDTH } from './canvasLayout'
 
@@ -110,13 +110,13 @@ export function ProjectCanvas({
       </ReactFlow>
       {services.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-          <div className="pointer-events-auto flex max-w-sm flex-col items-center rounded-xl border border-dashed border-border-strong bg-surface/80 px-8 py-10 text-center backdrop-blur">
-            <h2 className="text-[15px] font-medium">Add your first service</h2>
-            <p className="mt-1.5 text-[13px] text-fg-muted">
-              Deploy a GitHub repository, a Docker image, or a database from a template.
+          <div className="pointer-events-auto flex max-w-sm flex-col items-center px-8 py-10 text-center animate-rise">
+            <h2 className="text-[22px] font-semibold">This project is empty</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
+              Add an app from GitHub or a container image, a database, or a bucket. It deploys as soon as you add it.
             </p>
-            <Button variant="primary" className="mt-5" icon={<Plus className="size-4" />} onClick={onCreate}>
-              Create a service
+            <Button variant="primary" className="mt-6" icon={<Plus className="size-4" />} onClick={onCreate}>
+              Add to Project
             </Button>
           </div>
         </div>
@@ -167,20 +167,25 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
       aria-label={`${service.name}, ${status.label}`}
       aria-pressed={selected}
       className={cn(
-        'flex flex-col gap-3 rounded-[var(--radius-card)] border bg-surface p-3.5 shadow-card transition-[border-color,box-shadow]',
-        selected ? 'border-accent ring-2 ring-accent/30' : 'border-border hover:border-border-strong',
+        'flex flex-col gap-3 rounded-[16px] bg-surface p-4 transition-[box-shadow,transform] duration-200',
+        'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_4px_16px_-6px_rgb(0_0_0/0.12),0_0_0_0.5px_var(--border-strong)]',
+        selected
+          ? 'shadow-[0_0_0_2px_var(--accent),0_10px_30px_-10px_rgb(0_0_0/0.35)]'
+          : status.tone === 'danger'
+            ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--danger)_55%,transparent),0_4px_16px_-6px_rgb(0_0_0/0.12)]'
+            : 'hover:shadow-[0_2px_4px_rgb(0_0_0/0.06),0_10px_28px_-10px_rgb(0_0_0/0.22),0_0_0_0.5px_var(--border-strong)]',
       )}
       style={{ width: NODE_WIDTH }}
     >
       <div className="flex items-center gap-2.5">
         <ServiceIcon service={service} source={config.source} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-tight">{service.name}</p>
-          <p className="truncate text-[11px] text-fg-subtle">{serviceKindLabel(service, config.source)}</p>
+          <p className="truncate text-[14px] font-semibold leading-tight">{service.name}</p>
+          <p className="mt-0.5 truncate text-[12px] text-fg-subtle">{serviceKindLabel(service, config.source)}</p>
         </div>
         {volume && (
           <span
-            className="inline-flex h-5 items-center gap-1 rounded-md border border-border px-1.5 text-[10px] text-fg-muted"
+            className="inline-flex h-5 items-center gap-1 rounded-[6px] bg-surface-2 px-1.5 text-[10.5px] text-fg-muted"
             title={`Volume at ${volume.mountPath}`}
           >
             <HardDrive className="size-3" />
@@ -194,9 +199,9 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
           <span className="truncate">{domain.hostname}</span>
         </p>
       ) : null}
-      <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-[12px]">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn('inline-flex shrink-0 items-center gap-1.5 font-medium', toneText[status.tone])}>
+          <span className={cn('inline-flex shrink-0 items-center gap-1.5 font-medium', status.tone === 'danger' ? 'text-danger' : 'text-fg')}>
             <StatusDot info={status} />
             {status.label}
           </span>

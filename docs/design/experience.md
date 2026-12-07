@@ -1,0 +1,219 @@
+# Servera experience design
+
+This document is the source of truth for how Servera looks, reads and behaves. Every screen, control
+and sentence in the dashboard should be explainable from it. When the code and this document
+disagree, one of them is wrong.
+
+## What Servera is to the person using it
+
+A place where their software lives. They come here to do one of four things:
+
+1. **Ship**: put something new online (an app, a database, a bucket).
+2. **Check**: see that everything is fine, quickly, and move on.
+3. **Fix**: understand what broke and make it work again.
+4. **Change**: adjust a setting, a variable, a domain, a server.
+
+Most visits are *check*. The design is optimised so that a person who opens Servera and sees nothing
+wrong can close it within three seconds, sure that nothing is wrong. Everything else is one step
+away.
+
+## Principles
+
+**Clarity.** The state of everything is readable at a glance, in words, not only colours. A service
+says "Running", "Deploying", "Failed"; a project says "All running" or "1 needs attention". Numbers
+come with their unit and their meaning ("18 objects", "Deployed 2 hours ago").
+
+**Deference.** The person's apps are the content; Servera's interface is the frame. The palette is
+black and white, so the only colour on screen means something: green is healthy, red is broken,
+amber is in progress or needs a decision. Nothing is decorative.
+
+**Depth.** Each place shows the most important thing first and the rest on request: a project shows
+its services; a service shows its overview; advanced settings sit below the common ones. Nobody
+should scroll past things they do not need to reach things they do.
+
+**Direct feedback.** Every action answers immediately: a button shows its work, a deploy appears in
+the list the moment it starts, a copied value says "Copied". Nothing happens silently, nothing
+needs a refresh.
+
+**Forgiveness.** Destructive actions say exactly what they destroy and what survives ("Data is kept
+for 48 hours"), and ask for the name only when the loss is real. Everything that can be undone says
+so. Errors say what happened and what to do next.
+
+**One place for each thing.** A setting lives in one place. The same action has the same name
+everywhere ("Deploy", never "Ship" in one place and "Release" in another).
+
+## Information architecture
+
+```
+Window
+├── Sidebar                      what exists
+│   ├── Projects                 every project, with its state
+│   ├── Servers                  the machines Servera runs on
+│   └── Settings                 the installation
+├── Content                      the selected place
+└── Inspector (when relevant)    the selected thing inside it
+```
+
+The window follows the macOS three-column model (Mail, Xcode, Finder): a sidebar of places, the
+content of the selected place, and an inspector for the selected item. The sidebar never changes
+meaning; the inspector only appears when something is selected; closing it returns to the content
+without losing context.
+
+### Sidebar
+
+- **Projects**, each with a status dot: none when all is well (silence is the good state), amber
+  while something deploys, red when something failed. The list is the navigation; there is no
+  separate "Projects" page to visit first.
+- **Servers**: the nodes, with a warning dot when one is offline.
+- **Settings**: installation-wide configuration (owners only).
+- At the bottom: the signed-in person, with account and appearance options.
+- **+** at the top of the Projects list creates a project; the same menu imports from Railway.
+
+### Overview (home)
+
+When no project is open, the content area is the **Overview**: every project as a tile with its
+state sentence and its services' dots, newest activity first. It answers "is everything fine?" in
+one look. An empty installation shows the first step instead (see *First run*).
+
+### Project
+
+- **Toolbar**: project name, the environment pop-up (production · staging · …), then the actions:
+  **Add** (⌘K), and **…** for project settings.
+- **Canvas**: services as tiles, arranged freely. A tile shows the name, the kind, the state and
+  the address. Selecting a tile opens the inspector.
+- **Inspector**: the selected service. It slides in from the right edge and keeps the canvas visible,
+  so the context is never lost.
+
+### Inspector
+
+A segmented control at the top switches sections. The sections depend on what the service is, and
+the first one is always the answer to "is it OK?":
+
+| Service | Sections |
+|---|---|
+| App | **Overview** · Deployments · Logs · Variables · Settings |
+| Database | **Overview** · Backups · Logs · Variables · Settings |
+| Bucket | **Overview** · Settings |
+
+**Overview** is new: the state sentence ("Running since 2 hours ago"), the address, the source
+("main · a1b2c3d · Fix login redirect"), live CPU and memory, and the primary action (Deploy,
+Redeploy, Open). When something is wrong, Overview leads with it: the failure, the last log lines
+and the action that fixes it.
+
+### Settings
+
+macOS System Settings: a list of panes on the left, grouped rows on the right. Panes: General,
+Backups, GitHub, Notifications, API Tokens. Each pane starts with one sentence that says what it
+controls.
+
+## Flows
+
+### First run
+
+1. **Set up** (once): "Create your account". The setup token field explains itself ("printed by the
+   installer"). One button: **Create Account**.
+2. **Empty Overview**: one sentence, three choices, each a complete path:
+   - **Deploy from GitHub**: pick a repository; Servera creates the project and deploys.
+   - **Deploy an Image**: any container image.
+   - **Import from Railway**: everything, with data.
+   No step asks for something the person cannot answer yet.
+
+### Ship
+
+⌘K (or **Add**) opens one search field with everything that can be added: a repository, an image, a
+database, a bucket, an empty service. Choosing one creates it and deploys it; the inspector opens on
+its Deployments, where the build streams live.
+
+### Check
+
+Sidebar dots and the Overview answer it without opening anything. Opening a project shows tiles
+with state words; opening a service shows Overview.
+
+### Fix
+
+A failed deploy turns its tile red with "Failed". Its Overview leads with **What happened** (the
+error and the last lines of the log) and **What to do** (Redeploy, View Logs, Roll Back to the last
+working deployment). Crashes show the exit reason ("Out of memory") in words.
+
+### Change
+
+Settings are grouped by intent (Source, Build, Deploy, Networking, Danger Zone), with the common
+ones first. A change that needs a deploy says so in a bar at the top of the inspector: "Changes
+take effect on the next deploy. **Deploy Now**".
+
+### Destroy
+
+Deleting asks for the name only for things with data (projects, environments, databases, buckets),
+and says what happens to the data. Everything else asks once, plainly.
+
+## Language
+
+- **Buttons and menu items**: Title Case verbs that say what happens: "Deploy", "Add Domain",
+  "Reset Credentials", "Delete Project…" (an ellipsis means "asks for more before acting").
+- **Descriptions and messages**: sentence case, one sentence where possible, no jargon the person
+  did not bring. Say "address", not "upstream"; "server", not "node", except on Servers.
+- **States**: Running, Building, Deploying, Failed, Crashed, Stopped, Queued, Removed.
+- **Errors**: what happened, then what to do. "The build failed: npm could not find package.json.
+  Set the root directory in Settings → Source." Never only "Error".
+- **Empty states**: what this place is for, and the first action.
+- **Time**: relative for recent things ("2 hours ago"), absolute on hover.
+
+## Visual language
+
+### Colour
+
+Black and white. The accent is the opposite of the background: **black in light mode, white in
+dark mode**. Primary buttons, selection and focus use it; everything else is greys.
+
+| Role | Light | Dark |
+|---|---|---|
+| Background | #ffffff | #000000 |
+| Grouped background | #f5f5f7 | #0b0b0c |
+| Surface (cards, inspector) | #ffffff | #141415 |
+| Raised (rows, controls) | #f5f5f7 | #1c1c1e |
+| Separator | rgba(0,0,0,.08) | rgba(255,255,255,.09) |
+| Primary text | #1d1d1f | #f5f5f7 |
+| Secondary text | #6e6e73 | #a1a1a6 |
+| Tertiary text | #86868b | #6e6e73 |
+| Accent | #000000 | #ffffff |
+
+Meaningful colour, used only for state: green (#34c759 / #30d158) healthy, amber (#ff9f0a) in
+progress or attention, red (#ff3b30 / #ff453a) broken or destructive. Never as decoration.
+
+### Type
+
+The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for code and values.
+
+| Style | Size / weight | Use |
+|---|---|---|
+| Large Title | 28 / 700, tight | Page titles (Overview, Settings) |
+| Title | 20 / 600 | Inspector title, dialogs |
+| Headline | 15 / 600 | Section titles, tile names |
+| Body | 14 / 400 | Default |
+| Callout | 13 / 400 | Rows, descriptions |
+| Footnote | 12 / 400 | Secondary details |
+| Caption | 11 / 500 | Labels, counts |
+
+### Shape, depth, motion
+
+- Radius: 14 px for windows and cards, 10 px for controls, 6 px for small chips. Continuous corners.
+- Depth from layering, not borders: hairline separators, soft shadows only on things that float
+  (menus, dialogs, the inspector).
+- Materials: the sidebar and toolbars are translucent with a background blur.
+- Motion: short and physical (spring-like ease-out, 200–280 ms). Things move from where they come
+  from: the inspector from the right edge, dialogs scale up from 98 %. Reduced Motion turns it off.
+
+### Controls
+
+- **Primary button**: filled with the accent (black / white), one per view at most.
+- **Secondary button**: raised grey. **Plain button**: text only, for low-emphasis actions.
+- **Destructive**: red text, filled red only in the final confirmation.
+- **Segmented control** for switching views of the same thing (inspector sections).
+- **Pop-up button** for choosing one of a list (environment).
+- **Grouped rows** (label left, value or control right) for settings and details.
+
+## Accessibility
+
+Every state has a word, not only a colour. Every control has a label. Focus is always visible (a
+ring in the accent colour). Contrast meets WCAG AA in both modes. Everything works from the
+keyboard: ⌘K to add or find, ? for shortcuts, Esc to close, 1–5 to switch inspector sections.

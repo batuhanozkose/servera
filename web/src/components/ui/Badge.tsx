@@ -6,7 +6,7 @@ export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; 
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium whitespace-nowrap',
+        'inline-flex h-5 items-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium whitespace-nowrap',
         toneSoft[tone],
         className,
       )}
@@ -25,11 +25,12 @@ export function StatusDot({ info, className }: { info: StatusInfo; className?: s
   )
 }
 
+/** A state is a dot and a word: the word carries the meaning, the colour confirms it. */
 export function StatusBadge({ info, className }: { info: StatusInfo; className?: string }) {
   return (
-    <Badge tone={info.tone} className={className}>
-      <StatusDot info={info} className="size-1.5 [&>span]:size-1.5" />
+    <span className={cn('inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap text-fg-muted', className)}>
+      <StatusDot info={info} className="size-[7px] [&>span]:size-[7px]" />
       {info.label}
-    </Badge>
+    </span>
   )
 }

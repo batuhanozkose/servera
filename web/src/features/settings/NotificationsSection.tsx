@@ -106,7 +106,7 @@ export function NotificationsSection() {
       </div>
 
       {d.activeAlerts.length > 0 && (
-        <ul className="flex flex-col gap-1.5 rounded-lg border border-danger/40 bg-danger-soft p-3 text-[13px]">
+        <ul className="flex flex-col gap-1.5 rounded-lg bg-danger-soft p-3 text-[13px]">
           {d.activeAlerts.map((a) => (
             <li key={a.key} className="flex items-start gap-2">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden />
@@ -118,7 +118,7 @@ export function NotificationsSection() {
       )}
 
       {d.channels.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
           {d.channels.map((c) => (
             <li key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
               <BellRing className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -156,7 +156,7 @@ export function NotificationsSection() {
       )}
 
       {secret && (
-        <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-[13px]">
+        <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
           <p className="font-medium">Signing secret (shown once)</p>
           <div className="mt-1 flex items-center gap-2">
             <code className="truncate">{secret}</code>
@@ -166,7 +166,7 @@ export function NotificationsSection() {
       )}
 
       <form
-        className="flex flex-col gap-3 rounded-lg border border-border p-3"
+        className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
         onSubmit={(e) => {
           e.preventDefault()
           create.mutate()
@@ -221,7 +221,7 @@ export function NotificationsSection() {
       </form>
 
       <form
-        className="flex flex-col gap-3 rounded-lg border border-border p-3"
+        className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
         onSubmit={(e) => {
           e.preventDefault()
           saveSMTP.mutate()

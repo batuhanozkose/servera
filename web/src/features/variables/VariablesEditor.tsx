@@ -59,7 +59,7 @@ export function VariablesEditor({
   return (
     <div className="flex flex-col gap-3">
       {warnings && warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2" role="status">
+        <ul className="flex flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2" role="status">
           {warnings.map((w) => (
             <li key={w} className="flex items-start gap-1.5 text-xs text-warning">
               <TriangleAlert className="mt-0.5 size-3 shrink-0" />
@@ -118,7 +118,7 @@ export function VariablesEditor({
           }
         />
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        <ul className="divide-y divide-border overflow-hidden rounded-[12px] bg-surface-2/60">
           {visible.map((v) => (
             <VariableRow
               key={v.id}

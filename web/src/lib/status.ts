@@ -11,10 +11,10 @@ export interface StatusInfo {
 }
 
 const deploymentStatus: Record<DeploymentStatus, StatusInfo> = {
-  queued: { label: 'Queued', tone: 'neutral', busy: true },
-  building: { label: 'Building', tone: 'info', busy: true },
-  deploying: { label: 'Deploying', tone: 'info', busy: true },
-  active: { label: 'Active', tone: 'success', busy: false },
+  queued: { label: 'Queued', tone: 'warning', busy: true },
+  building: { label: 'Building', tone: 'warning', busy: true },
+  deploying: { label: 'Deploying', tone: 'warning', busy: true },
+  active: { label: 'Running', tone: 'success', busy: false },
   failed: { label: 'Failed', tone: 'danger', busy: false },
   crashed: { label: 'Crashed', tone: 'danger', busy: false },
   removed: { label: 'Removed', tone: 'neutral', busy: false },
@@ -29,7 +29,7 @@ export function deploymentStatusInfo(status: DeploymentStatus | string | undefin
 /** Canvas label: a removed latest deployment means the service is offline. */
 export function serviceStatusInfo(d: Deployment | null): StatusInfo {
   if (!d) return { label: 'Not deployed', tone: 'neutral', busy: false }
-  if (d.status === 'removed') return { label: 'Offline', tone: 'neutral', busy: false }
+  if (d.status === 'removed') return { label: 'Stopped', tone: 'neutral', busy: false }
   return deploymentStatusInfo(d.status)
 }
 

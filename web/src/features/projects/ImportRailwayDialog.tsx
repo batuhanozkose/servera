@@ -325,7 +325,7 @@ export function ImportPlanView({ plan }: { plan: ImportPlan }) {
       </ul>
 
       {plan.checklist.length > 0 && (
-        <section className="rounded-lg border border-border bg-surface-2 p-3">
+        <section className="rounded-[12px] bg-surface-2 p-3">
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted">
             <ListChecks className="size-3.5" /> After the import
           </h3>

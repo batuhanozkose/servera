@@ -133,7 +133,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
 
   return (
     <form
-      className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-5"
+      className="flex flex-col gap-5 rounded-[14px] bg-surface-2/60 p-5"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate(body())
@@ -141,7 +141,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
     >
       <div className="flex items-center justify-between">
         <h3 className="text-[14px] font-semibold">{current ? 'Change target' : 'Add a target'}</h3>
-        <div role="radiogroup" aria-label="Target type" className="flex rounded-lg border border-border p-0.5">
+        <div role="radiogroup" aria-label="Target type" className="flex rounded-[12px] bg-surface-2/60 p-0.5">
           {(['sftp', 's3'] as const).map((t) => (
             <button
               key={t}
@@ -223,7 +223,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
           <Field label="Secret key" htmlFor="s3-secret" hint={storedHint(s3.secretKey)}>
             <Input id="s3-secret" required type="password" autoComplete="new-password" value={s3.secretKey} onChange={(e) => set3({ secretKey: e.target.value })} />
           </Field>
-          <div className="col-span-2 flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+          <div className="col-span-2 flex items-center justify-between rounded-[12px] bg-surface-2/60 px-3 py-2.5">
             <div>
               <p className="text-[13px] font-medium">Path-style addressing</p>
               <p className="text-xs text-fg-muted">Needed by MinIO and some other S3-compatible services.</p>
@@ -248,7 +248,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
           Advanced (testing only)
         </button>
         {advanced && (
-          <div className="mt-3 flex flex-col gap-3 rounded-lg border border-danger/40 bg-danger-soft/50 p-3">
+          <div className="mt-3 flex flex-col gap-3 rounded-lg bg-danger-soft/50 p-3">
             <p className="flex items-start gap-1.5 text-xs text-danger">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
               These options turn off protections. Use them only with local test servers, never in production.

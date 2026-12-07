@@ -114,7 +114,7 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
           description="Take a manual backup now, or wait for the schedule to run."
         />
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
           {backups.data.map((b) => (
             <li key={b.id} className="flex items-center gap-3 px-3 py-2.5">
               <StatusBadge info={backupStatusInfo(b.status)} className="w-[92px] justify-start" />
@@ -237,7 +237,7 @@ function ImportDataSection({ ctx, onDone }: { ctx: ServicePanelContext; onDone: 
   })
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border p-4" aria-labelledby="import-data-title">
+    <section className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-4" aria-labelledby="import-data-title">
       <div className="flex items-start gap-3">
         <DatabaseZap className="mt-0.5 size-4 text-fg-muted" aria-hidden />
         <div>

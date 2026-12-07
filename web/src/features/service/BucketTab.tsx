@@ -85,7 +85,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
 
       <section className="flex flex-col gap-2">
         <h3 className="text-[14px] font-semibold tracking-tight">Connection</h3>
-        <dl className="divide-y divide-border rounded-lg border border-border text-[13px]">
+        <dl className="divide-y divide-border rounded-[12px] bg-surface-2/60 text-[13px]">
           <Row label="Bucket" value={b.bucket} copy />
           <Row label="Endpoint" value={b.endpoint} copy />
           <Row label="Region" value={b.region} copy />
@@ -114,7 +114,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
         <p className="text-[13px] text-fg-muted">
           Reference the bucket in another service's variables. Each environment resolves them to its own bucket and key.
         </p>
-        <pre className="overflow-x-auto rounded-lg border border-border bg-bg p-3 font-mono text-xs leading-relaxed">
+        <pre className="overflow-x-auto rounded-[12px] bg-surface-2/60 p-3 font-mono text-xs leading-relaxed">
           {['BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'ENDPOINT', 'REGION']
             .map((v) => `S3_${v}=${ref(v)}`)
             .join('\n')}
@@ -134,7 +134,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
             Every hour, new and changed objects are copied to the backup target, encrypted with the recovery key.
             Deleted objects stay in the copy for 30 days.
           </p>
-          <div className="rounded-lg border border-border p-3 text-[13px]">
+          <div className="rounded-[12px] bg-surface-2/60 p-3 text-[13px]">
             {b.backup.mirroredAt ? (
               <span>
                 Last copied {relativeTime(b.backup.mirroredAt)} · {b.backup.mirroredObjects.toLocaleString()} object(s)
@@ -203,7 +203,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border p-3">
+    <div className="rounded-[12px] bg-surface-2/60 p-3">
       <div className="text-xs text-fg-muted">{label}</div>
       <div className="mt-1 text-[18px] font-semibold tracking-tight">{value}</div>
     </div>

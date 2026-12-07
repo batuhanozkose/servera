@@ -86,9 +86,9 @@ function NodeCard({ node, canManage }: { node: ClusterNode; canManage: boolean }
   const diskPct = diskUsed != null && cap.diskBytes ? (diskUsed / cap.diskBytes) * 100 : undefined
   const online = node.online
   return (
-    <li className="rounded-xl border border-border bg-surface p-5 shadow-card">
+    <li className="rounded-[14px] bg-surface-2/60 p-5 shadow-card">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="flex size-9 items-center justify-center rounded-lg border border-border bg-surface-2 text-fg-muted">
+        <span className="flex size-9 items-center justify-center rounded-[12px] bg-surface-2 text-fg-muted">
           <Server className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -151,7 +151,7 @@ function NodeCard({ node, canManage }: { node: ClusterNode; canManage: boolean }
 
 function Stat({ icon, label, value, pct }: { icon: React.ReactNode; label: string; value: string; pct?: number }) {
   return (
-    <div className="rounded-lg border border-border bg-bg-subtle px-3 py-2.5">
+    <div className="rounded-[12px] bg-surface-2/60 px-3 py-2.5">
       <dt className="flex items-center gap-1.5 text-xs text-fg-muted">
         {icon}
         {label}
@@ -347,7 +347,7 @@ function DrainSummary({ result }: { result: DrainResult }) {
         )}
       </div>
       {result.needsVolumeMove.length > 0 && (
-        <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2.5">
+        <div className="rounded-lg bg-warning-soft px-3 py-2.5">
           <p className="flex items-center gap-1.5 font-medium text-warning">
             <TriangleAlert className="size-3.5" /> Still on this node (they have volumes)
           </p>

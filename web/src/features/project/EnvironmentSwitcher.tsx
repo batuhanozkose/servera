@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Layers, Plus } from 'lucide-react'
+import { Check, ChevronsUpDown, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
@@ -27,11 +27,10 @@ export function EnvironmentSwitcher({
       <MenuRoot>
         <MenuTrigger
           aria-label={`Environment: ${current.name}. Switch environment`}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] bg-surface-2 pr-1.5 pl-2.5 text-[13px] font-medium text-fg transition-colors hover:bg-surface-3 data-[state=open]:bg-surface-3"
         >
-          <Layers className="size-3.5" />
           <span className="max-w-40 truncate">{current.name}</span>
-          <ChevronDown className="size-3.5" />
+          <ChevronsUpDown className="size-3.5 text-fg-muted" />
         </MenuTrigger>
         <MenuContent
           align="start"
