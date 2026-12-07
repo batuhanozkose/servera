@@ -74,7 +74,7 @@ type Server struct {
 	// accountLimiter caps failed sign-ins per account, whatever address they come from.
 	accountLimiter *limiter
 	proxies        *trustedProxies
-	setupToken   string
+	setupToken     string
 	// outbound sends webhooks and notifications (no redirects); gitHTTP polls Git hosts. Both
 	// refuse private destinations unless the installation allows them.
 	outbound *http.Client
@@ -219,4 +219,3 @@ func (l *limiter) allow(key string) bool {
 	l.hits[key] = append(recent, now)
 	return true
 }
-
