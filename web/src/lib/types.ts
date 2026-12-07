@@ -618,6 +618,8 @@ export interface ImportRequest {
   environmentId?: string
   /** Deploy every imported service right away (default true). */
   deploy?: boolean
+  /** Copy Postgres/MongoDB data through a temporary Railway TCP proxy. */
+  copyData?: boolean
 }
 
 export interface ImportResult {
@@ -625,6 +627,7 @@ export interface ImportResult {
   environment: Environment
   plan: ImportPlan
   deployed: string[] | null
+  copyingData: string[] | null
 }
 
 /** A backup of the control plane's own database (projects, settings, encrypted variables). */

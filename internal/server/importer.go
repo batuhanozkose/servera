@@ -26,8 +26,10 @@ import (
 // variables, custom domains, volumes and databases (mapped to Servera's templates, keeping
 // their passwords so connection strings stay valid).
 //
-// It does not copy data or change anything on Railway. The report lists what needs a human:
-// database/volume data copy, DNS changes, and settings Servera does not support yet.
+// It only reads from Railway, unless the user opts in to copying database data (copyData): then a
+// temporary TCP proxy is added to each Railway database and removed after the copy
+// (importdata.go). The report lists what still needs a human: volume files, DNS changes, and
+// settings Servera does not support yet.
 
 const railwayAPI = "https://backboard.railway.com/graphql/v2"
 
@@ -157,6 +159,8 @@ type ImportPlan struct {
 	Services        []ImportServicePlan `json:"services"`
 	SharedVariables []string            `json:"sharedVariables"`
 	Checklist       []string            `json:"checklist"`
+
+	railwayEnvironmentID string
 }
 
 type ImportServicePlan struct {
@@ -241,7 +245,8 @@ func (s *Server) buildImportPlan(ctx context.Context, token, projectID, envID st
 	for _, e := range pr.Project.Services.Edges {
 		names[e.Node.ID] = e.Node.Name
 	}
-	plan := &ImportPlan{ProjectName: pr.Project.Name, EnvironmentName: envName, Services: []ImportServicePlan{}, SharedVariables: []string{}, Checklist: []string{}}
+	plan := &ImportPlan{ProjectName: pr.Project.Name, EnvironmentName: envName, Services: []ImportServicePlan{}, SharedVariables: []string{}, Checklist: []string{},
+		railwayEnvironmentID: envID}
 	shared := map[string]string{}
 	for k, v := range ec.Environment.Config.SharedVariables {
 		shared[k] = v.Value
@@ -436,6 +441,9 @@ type ImportResult struct {
 	Environment Environment `json:"environment"`
 	Plan        *ImportPlan `json:"plan"`
 	Deployed    []string    `json:"deployed"` // services queued for deployment
+	// CopyingData names the databases whose data is being copied from Railway in the
+	// background; progress is in each one's deployment log.
+	CopyingData []string `json:"copyingData"`
 }
 
 // deployImported queues a deployment of every imported service: databases and buckets first,
@@ -519,6 +527,10 @@ type importRequest struct {
 	EnvironmentID string `json:"environmentId"`
 	// Deploy deploys every imported service right away, databases first (default true).
 	Deploy *bool `json:"deploy,omitempty"`
+	// CopyData also copies Postgres and MongoDB data from Railway, through a temporary TCP
+	// proxy that Servera opens on Railway and removes afterwards (opt-in: it changes the
+	// Railway project for a few minutes).
+	CopyData bool `json:"copyData,omitempty"`
 }
 
 func (s *Server) importRailwayProjects(w http.ResponseWriter, r *http.Request) {
@@ -576,8 +588,11 @@ func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &res.Project.ID, "project.import.railway", "project", &res.Project.ID, map[string]string{"railwayProject": in.ProjectID})
-	if in.Deploy == nil || *in.Deploy {
+	if in.Deploy == nil || *in.Deploy || in.CopyData {
 		res.Deployed = s.deployImported(r.Context(), res.Project.ID, res.Environment.ID, uid)
+	}
+	if in.CopyData {
+		res.CopyingData = s.startImportDataCopy(in.Token, plan, res)
 	}
 	writeJSON(w, http.StatusCreated, res)
 }

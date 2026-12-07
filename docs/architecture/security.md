@@ -53,6 +53,9 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-tes
   loopback, private, link-local and CGNAT addresses at connection time, ignore proxy variables and
   report errors without the URL's path ([alerts](../guides/alerts.md#private-and-local-receivers)).
   Webhooks follow no redirects.
+- The Railway importer keeps the user's Railway token in memory only, for the import request and,
+  when data copying is chosen, until the copy ends. The temporary TCP proxy it adds to a Railway
+  database is removed whether the copy succeeds or not; the database URL is never stored or logged.
 - GitHub webhooks are accepted only with a configured secret and a valid signature, and only for a
   full commit id.
 

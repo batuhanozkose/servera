@@ -1626,27 +1626,10 @@ func (s *Server) importData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "sourceUrl must be a connection URL, e.g. postgresql://user:pass@host:port/db")
 		return
 	}
-	dep, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID)
-	if err != nil || dep.NodeID == nil {
-		writeError(w, http.StatusConflict, "the database is not running")
-		return
-	}
-	if _, err := s.runBackup(r.Context(), sv.ID, env.ID, "pre-restore"); err != nil {
-		writeError(w, http.StatusConflict, "safety backup failed, import aborted: "+err.Error())
-		return
-	}
-	denv, err := s.store.DeploymentEnv(r.Context(), dep.ID)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
 	s.audit(r, &sv.ProjectID, "database.import", "service", &sv.ID, nil) // the URL holds credentials: not logged
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Hour)
 	defer cancel()
-	err = s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestImportDB, protocol.ImportDBRequest{
-		Engine: engine, Container: workloadName(sv.Slug, dep.ID, 0), Env: denv, SourceURL: in.SourceURL,
-	}, nil, nil)
-	if err != nil {
+	if err := s.copyDatabase(ctx, sv, env.ID, in.SourceURL); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

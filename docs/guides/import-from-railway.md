@@ -2,7 +2,9 @@
 
 Servera can recreate a Railway project from Railway's public API: services, their source and
 settings, variables (with `${{…}}` references intact), shared variables, domains, volumes and
-databases. It **only reads** from Railway and never changes anything there.
+databases, and optionally their data. It **only reads** from Railway, with one opt-in exception:
+copying database data adds a temporary TCP proxy to the Railway database and removes it again
+(see below).
 
 ## What you need
 
@@ -19,11 +21,11 @@ In the dashboard: **Projects → Import from Railway**, paste the token, pick th
 1. **Preview.** `POST /api/v1/import/railway/projects {token}` lists your Railway projects and
    environments. `POST /api/v1/import/railway/plan {token, projectId, environmentId?}` shows exactly what
    will be created, with variable *names* only, warnings, and a checklist.
-2. **Import and deploy.** `POST /api/v1/import/railway {token, projectId, environmentId?, deploy?}`
+2. **Import and deploy.** `POST /api/v1/import/railway {token, projectId, environmentId?, deploy?, copyData?}`
    creates a new Servera project from one Railway environment (default: `production`) and deploys every
-   service, databases first (`"deploy": false` to only create them). Apps whose database is still empty
-   start against it: run their migrations as usual, or copy the data first (below) and redeploy.
-3. **Copy data** for databases and volumes (see below).
+   service, databases first (`"deploy": false` to only create them). With `"copyData": true` (the
+   "Copy the Postgres and MongoDB data too" option), the databases' data comes along too (below).
+3. **Copy data** for volumes by hand (see below); databases are copied by step 2 when you choose it.
 4. **Check** each service on its generated `*.<your base domain>` address.
 5. **Switch DNS** of your custom domains to the Servera server. Certificates are requested on the first
    HTTPS request after the switch.
@@ -39,6 +41,25 @@ services' generated domains (or their private `*.servera.internal` names) while 
 matters.
 
 ## Copying database data
+
+### During the import (recommended)
+
+With **Copy the Postgres and MongoDB data too**, for each Postgres and MongoDB database Servera:
+
+1. waits until its own copy of the database runs;
+2. adds a TCP proxy to the Railway database through Railway's API (an environment patch committed
+   without redeploying anything), unless one exists already;
+3. streams the database into Servera over TLS (`sslmode=require` for Postgres), after a safety backup
+   of the target, with the user, password and database name the import carried over;
+4. removes the TCP proxy it added, whether the copy worked or not (if that fails, the log says where to
+   remove it by hand);
+5. restarts the Servera services that reference the database, so they see the data.
+
+Progress is written to the database service's deployment log. The connection URL exists only in
+memory during the copy; it is never stored or logged. While the proxy exists (usually under a minute),
+the Railway database is reachable from the internet with its password.
+
+### By hand, from a connection URL
 
 For Postgres and MongoDB services, Servera can pull the whole database from a connection URL:
 

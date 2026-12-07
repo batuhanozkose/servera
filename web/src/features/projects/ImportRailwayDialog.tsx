@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, Check, ExternalLink, Globe, HardDrive, KeyRound, ListChecks, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -32,6 +33,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
   const [projects, setProjects] = useState<RailwayProject[]>([])
   const [projectId, setProjectId] = useState('')
   const [deploy, setDeploy] = useState(true)
+  const [copyData, setCopyData] = useState(false)
   const [environmentId, setEnvironmentId] = useState('')
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const qc = useQueryClient()
@@ -68,6 +70,17 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
     mutationFn: api.railwayImport,
     meta: { silent: true },
     onSuccess: (res) => {
+      // Problems found while creating (a taken domain, a port) were not in the reviewed plan.
+      const before = new Set(plan?.services.flatMap((sv) => sv.warnings.map((w) => `${sv.name}: ${w}`)) ?? [])
+      const added = res.plan.services
+        .flatMap((sv) => sv.warnings.map((w) => `${sv.name}: ${w}`))
+        .filter((w) => !before.has(w))
+      if (added.length) {
+        toast.warning(`Imported with ${pluralize(added.length, 'problem')}: ${added.join('; ')}`, { duration: 20000 })
+      }
+      if (res.copyingData?.length) {
+        toast.info(`Copying data of ${res.copyingData.join(', ')} from Railway: see the database's deployment log`)
+      }
       void qc.invalidateQueries({ queryKey: keys.projects })
       onOpenChange(false)
       reset()
@@ -87,7 +100,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
 
   const project = projects.find((p) => p.id === projectId)
   const request = { token, projectId, environmentId: environmentId || undefined }
-  const importRequest = { ...request, deploy }
+  const importRequest = { ...request, deploy: deploy || copyData, copyData }
   const error = listProjects.error ?? loadPlan.error ?? runImport.error
 
   return (
@@ -253,13 +266,32 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
               <input type="checkbox" checked={deploy} onChange={(e) => setDeploy(e.target.checked)} />
               Deploy every service after the import (databases first)
             </label>
+            {plan.services.some((s) => s.template === 'postgres' || s.template === 'mongo') && (
+              <label className="flex items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={copyData}
+                  onChange={(e) => setCopyData(e.target.checked)}
+                />
+                <span>
+                  Copy the Postgres and MongoDB data too
+                  <span className="block text-xs text-fg-muted">
+                    Servera opens a temporary TCP proxy on the Railway database, copies the data over an encrypted
+                    connection, and removes the proxy again. While it exists, the database is reachable from the
+                    internet (password protected). Progress shows in each database's deployment log.
+                  </span>
+                </span>
+              </label>
+            )}
             {error && <ErrorState message={errorMessage(error)} />}
             <DialogFooter>
               <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep('project')}>
                 Back
               </Button>
               <Button variant="primary" loading={runImport.isPending} onClick={() => runImport.mutate(importRequest)}>
-                {deploy ? 'Import and deploy' : 'Import'} {pluralize(plan.services.length, 'service')}
+                {copyData ? 'Import, deploy and copy data:' : deploy ? 'Import and deploy' : 'Import'}{' '}
+                {pluralize(plan.services.length, 'service')}
               </Button>
             </DialogFooter>
           </div>
