@@ -3,6 +3,7 @@ import { Activity } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Sparkline } from '@/components/ui/Sparkline'
 import { api } from '@/lib/api'
 import { bytes, megabytes, percent, relativeTime } from '@/lib/format'
 import type { WorkloadStatus } from '@/lib/types'
@@ -38,9 +39,8 @@ export function MetricsTab({ ctx }: { ctx: ServicePanelContext }) {
           hint={`${replicas.length} ${replicas.length === 1 ? 'replica' : 'replicas'}`}
         />
       </div>
-      <p className="text-xs text-fg-subtle">
-        History is collected in your browser while this panel is open (every 3 seconds).
-      </p>
+      <ServiceHistory ctx={ctx} />
+      <p className="text-xs text-fg-subtle">Live, per replica (sampled every 3 seconds while this panel is open):</p>
       <ul className="flex flex-col gap-3">
         {replicas.map((r, i) => (
           <ReplicaCard key={r.name} index={i} replica={r} samples={ctx.history[r.name] ?? []} limitMB={limitMB} />
@@ -234,6 +234,54 @@ function HTTPSection({ ctx }: { ctx: ServicePanelContext }) {
         Kept in memory on each server for 24 hours (the last 5,000 requests per service). Search them with{' '}
         <code>servera logs --http</code>.
       </p>
+    </section>
+  )
+}
+
+// ---- stored history ---------------------------------------------------------------------------
+
+const HISTORY_WINDOWS = ['1h', '6h', '24h', '7d'] as const
+
+function ServiceHistory({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const [since, setSince] = useState<string>('24h')
+  const history = useQuery({
+    queryKey: ['service', service.id, envId, 'metrics', since],
+    queryFn: () => api.serviceMetrics(service.id, envId, since === '7d' ? '168h' : since),
+    refetchInterval: 60_000,
+  })
+  const pts = history.data?.points ?? []
+  const limit = pts.find((p) => p.memoryTotal > 0)?.memoryTotal
+  return (
+    <section className="rounded-lg border border-border bg-surface p-3.5" aria-label="Resource history">
+      <div className="mb-3 flex items-center gap-2">
+        <h3 className="text-[13px] font-medium">History</h3>
+        <span className="text-xs text-fg-subtle">sampled every minute, kept 7 days</span>
+        <div className="ml-auto flex gap-1" role="group" aria-label="Time window">
+          {HISTORY_WINDOWS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              onClick={() => setSince(w)}
+              aria-pressed={since === w}
+              className={`rounded px-2 py-0.5 text-xs ${since === w ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg'}`}
+            >
+              {w}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Sparkline label="CPU (all replicas)" value={`per ${history.data?.step ?? '1m'}`} points={pts.map((p) => p.cpuPercent)} format={(v) => percent(v)} />
+        <Sparkline
+          label="Memory (all replicas)"
+          value={limit ? `limit ${bytes(limit)}` : 'no limit'}
+          points={pts.map((p) => p.memoryBytes / (1 << 20))}
+          max={limit ? limit / (1 << 20) : undefined}
+          format={(v) => megabytes(v)}
+        />
+      </div>
     </section>
   )
 }

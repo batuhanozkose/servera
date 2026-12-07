@@ -14,6 +14,7 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  MetricSeries,
   RestoreDrill,
   APIToken,
   Webhook,
@@ -229,6 +230,9 @@ export const api = {
     request<RestoreDrill[]>('GET', `/services/${id}/backups/drills`, { query: env(environmentId) }),
   runDrill: (id: UUID, environmentId: UUID) =>
     request<{ status: string }>('POST', `/services/${id}/backups/drills`, { query: env(environmentId) }),
+  serviceMetrics: (id: UUID, environmentId: UUID, since: string) =>
+    request<MetricSeries>('GET', `/services/${id}/metrics`, { query: { ...env(environmentId), since } }),
+  nodeMetrics: (id: UUID, since: string) => request<MetricSeries>('GET', `/nodes/${id}/metrics`, { query: { since } }),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

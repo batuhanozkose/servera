@@ -185,7 +185,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 ## M7: Observability and alerting
 
 - ✅ Logs: deploy, build, HTTP (in memory, 24 h) with search and filters; ⏳ retention/archiving
-- Metrics: CPU, memory, disk, network per service and per node; history (✅ HTTP metrics 24 h)
+- ✅ Metrics: CPU and memory per service, CPU/memory/disk/load per node, stored per minute for 7 days
+  (✅ HTTP metrics 24 h); ⏳ network throughput
 - ✅ Monitors and alerts through webhooks with Slack and Discord formats ([alerts](guides/alerts.md));
   ⏳ email and Telegram
 - ⏳ Alerts for full disks and node outages

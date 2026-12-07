@@ -1016,7 +1016,11 @@ func NewMCPServer() *mcp.Server {
 		return "started", tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/cron/run"+tg.envQ(), nil, nil)
 	})
 
-	tool(s, "get-service-metrics", "Current CPU and memory usage of a service and its replicas.", func(ctx context.Context, in serviceIn) (any, error) {
+	type metricsIn struct {
+		serviceIn
+		Since string `json:"since,omitempty" jsonschema:"Also return stored history for this window, e.g. 1h, 24h, 168h (kept 7 days)"`
+	}
+	tool(s, "get-service-metrics", "Current CPU and memory usage of a service and its replicas, and optionally its stored per-minute history.", func(ctx context.Context, in metricsIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), true)
 		if err != nil {
 			return nil, err
@@ -1034,7 +1038,15 @@ func NewMCPServer() *mcp.Server {
 		}
 		for _, sv := range canvas.Services {
 			if sv.Service.ID == tg.service.Service.ID {
-				return map[string]any{"service": sv.Service.Name, "cpuPercent": sv.CPU, "memoryMB": sv.MemoryMB, "replicas": sv.Replicas, "sampledAt": time.Now().UTC()}, nil
+				out := map[string]any{"service": sv.Service.Name, "cpuPercent": sv.CPU, "memoryMB": sv.MemoryMB, "replicas": sv.Replicas, "sampledAt": time.Now().UTC()}
+				if in.Since != "" {
+					var hist map[string]any
+					if err := tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/metrics"+q("environment", tg.env.ID, "since", in.Since), nil, &hist); err != nil {
+						return nil, err
+					}
+					out["history"] = hist
+				}
+				return out, nil
 			}
 		}
 		return nil, errors.New("service not found")

@@ -62,6 +62,7 @@ type Agent struct {
 	reqMu    sync.Mutex
 	requests map[string]context.CancelFunc
 
+	hostUsage               hostUsage
 	meshPrivate, meshPublic string
 	inputs                  map[string]chan protocol.Input
 }
@@ -467,6 +468,7 @@ func (a *Agent) capacity(ctx context.Context) protocol.Capacity {
 		c.DiskBytes = fs.Blocks * uint64(fs.Bsize)
 		c.DiskFree = fs.Bavail * uint64(fs.Bsize)
 	}
+	c.MemoryUsed, c.CPUPercent, c.Load1 = a.hostUsage.sample()
 	return c
 }
 

@@ -462,6 +462,26 @@ export interface NodeCapacity {
   arch?: string
   os?: string
   docker?: string
+  memoryUsed?: number
+  cpuPercent?: number
+  load1?: number
+}
+
+export interface MetricPoint {
+  ts: ISODate
+  cpuPercent: number
+  memoryBytes: number
+  memoryTotal: number
+  diskFree?: number
+  diskTotal?: number
+  load1?: number
+  replicas?: number
+}
+
+export interface MetricSeries {
+  since: ISODate
+  step: string
+  points: MetricPoint[]
 }
 
 export interface ClusterNode {

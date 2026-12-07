@@ -56,7 +56,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `connect [SERVICE]` | ✅ | client runs inside the database container, nothing to install |
 | `cron list`, `cron run` | ✅ | |
 | `templates search` | ✅ | plus `templates` to list all |
-| `metrics` | ≈ current CPU/memory | history is in the dashboard (browser-side); stored history ⏳ M7 |
+| `metrics` | ≈ current CPU/memory | 7-day per-minute history in the dashboard, the API (`/services/{id}/metrics`) and MCP `get-service-metrics` |
 | `postgres pitr status` | ✅ | plus ➕ `postgres pitr --to TIME` (restore into a new service) |
 | `postgres ha status`, `postgres pgbouncer status`, `postgres history` | ⏳ | HA and pooling are not offered yet |
 | `config init/pull/plan/apply` | ≈ | Servera's own typed `servera.ts` (or `servera.json`) instead of `.railway/railway.ts`, evaluated without Node; multi-environment, `secret()` from CI; `railway.json`/`railway.toml` honoured at build time ([guide](../guides/config-as-code.md), [ADR 0014](../adr/0014-servera-ts.md)) |
@@ -100,7 +100,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `upgrade-database-major-version`, `get-database-upgrade-status`, `revert-database-major-upgrade` | ⏳ | today: PITR/restore into a new service on the new image |
 | `enable-database-feature`, `disable-database-feature` | ⏳ | |
 | `run-cron` | ✅ | |
-| `get-service-metrics` | ≈ | current values; stored history ⏳ M7 |
+| `get-service-metrics` | ✅ | current values plus stored history with `since` (7 days) |
 | `search-templates`, `describe-template`, `deploy-template` | ✅ | |
 | `search-docs`, `fetch-docs` | ✅ | documentation embedded in the binary |
 | `create-tcp-proxy`, `list-tcp-proxies`, `delete-tcp-proxy` | ✅ | |

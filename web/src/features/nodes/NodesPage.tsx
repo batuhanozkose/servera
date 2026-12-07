@@ -1,5 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
   Ban,
   CircleCheck,
   Cpu,
@@ -24,6 +25,7 @@ import { EmptyState, ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { Sparkline } from '@/components/ui/Sparkline'
 import { api, errorMessage } from '@/lib/api'
 import { bytes, pluralize, relativeTime } from '@/lib/format'
 import { keys, useIsOwner, useNodes } from '@/lib/queries'
@@ -121,16 +123,28 @@ function NodeCard({ node, canManage }: { node: ClusterNode; canManage: boolean }
         </div>
         {canManage && <NodeActions node={node} />}
       </div>
-      <dl className="mt-4 grid grid-cols-3 gap-3">
-        <Stat icon={<Cpu className="size-3.5" />} label="CPU" value={cap.cpus != null ? `${cap.cpus} cores` : '—'} />
-        <Stat icon={<MemoryStick className="size-3.5" />} label="Memory" value={bytes(cap.memoryBytes)} />
+      <dl className="mt-4 grid grid-cols-4 gap-3">
+        <Stat
+          icon={<Cpu className="size-3.5" />}
+          label="CPU"
+          value={cap.cpus != null ? `${(cap.cpuPercent ?? 0).toFixed(0)}% of ${cap.cpus} cores` : '—'}
+          pct={cap.cpuPercent}
+        />
+        <Stat
+          icon={<MemoryStick className="size-3.5" />}
+          label="Memory"
+          value={cap.memoryUsed ? `${bytes(cap.memoryUsed)} of ${bytes(cap.memoryBytes)}` : bytes(cap.memoryBytes)}
+          pct={cap.memoryUsed && cap.memoryBytes ? (cap.memoryUsed / cap.memoryBytes) * 100 : undefined}
+        />
         <Stat
           icon={<HardDrive className="size-3.5" />}
           label="Disk"
           value={cap.diskBytes ? `${bytes(cap.diskFree)} free of ${bytes(cap.diskBytes)}` : '—'}
           pct={diskPct}
         />
+        <Stat icon={<Activity className="size-3.5" />} label="Load (1 min)" value={cap.load1 != null ? cap.load1.toFixed(2) : '—'} />
       </dl>
+      {node.status !== 'pending' && <NodeHistory nodeId={node.id} />}
     </li>
   )
 }
@@ -345,6 +359,31 @@ function DrainSummary({ result }: { result: DrainResult }) {
           <p className="mt-1.5 text-xs text-fg-muted">Open each service → Settings → Node → Move to… to copy its volume to another node.</p>
         </div>
       )}
+    </div>
+  )
+}
+
+function NodeHistory({ nodeId }: { nodeId: string }) {
+  const history = useQuery({ queryKey: ['node', nodeId, 'metrics', '24h'], queryFn: () => api.nodeMetrics(nodeId, '24h'), refetchInterval: 60_000 })
+  const pts = history.data?.points ?? []
+  const pct = (used: number, total: number) => (total ? (used / total) * 100 : 0)
+  return (
+    <div className="mt-4 grid grid-cols-3 gap-4">
+      <Sparkline label="CPU, last 24 h" value="%" points={pts.map((p) => p.cpuPercent)} max={100} format={(v) => `${v.toFixed(0)}%`} />
+      <Sparkline
+        label="Memory, last 24 h"
+        value="%"
+        points={pts.map((p) => pct(p.memoryBytes, p.memoryTotal))}
+        max={100}
+        format={(v) => `${v.toFixed(0)}%`}
+      />
+      <Sparkline
+        label="Disk used, last 24 h"
+        value="%"
+        points={pts.map((p) => (p.diskTotal ? pct(p.diskTotal - (p.diskFree ?? 0), p.diskTotal) : 0))}
+        max={100}
+        format={(v) => `${v.toFixed(0)}%`}
+      />
     </div>
   )
 }

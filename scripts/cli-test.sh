@@ -339,6 +339,15 @@ eventually "monitor triggers and notifies" received 'monitor.triggered'
 expect "monitor state is alerting" "alerting" "$("$CLI" monitor list -s web)"
 docker rm -f servera-hook-receiver >/dev/null
 
+step "Metrics history"
+WEB_ID=$("$CLI" status --json | json "[s for s in d['services'] if s['service']['name']=='web'][0]['service']['id']")
+ENV_ID=$("$CLI" status --json | json "d['environment']['id']")
+has_points() { [ "$("$CLI" api GET "$1" | json 'len(d["points"])')" -ge 1 ]; }
+eventually "service metrics history has samples" has_points "/services/$WEB_ID/metrics?environment=$ENV_ID&since=1h"
+NODE_ID=$("$CLI" node list --json | json 'd[0]["id"]')
+eventually "node metrics history has samples" has_points "/nodes/$NODE_ID/metrics?since=1h"
+expect "node reports host memory in use" "memoryUsed" "$("$CLI" node list --json)"
+
 step "MCP server"
 python3 - "$CLI" <<'PY'
 import json, subprocess, sys
@@ -398,6 +407,7 @@ expect("mcp http-response-time", "p95Ms", tool("http-response-time", service="we
 expect("mcp get-logs http", "GET", tool("get-logs", service="web", type="http", lines=10))
 expect("mcp list-webhooks", "servera-hook-receiver", tool("list-webhooks"))
 expect("mcp list-monitors", "traffic check", tool("list-monitors", service="web"))
+expect("mcp get-service-metrics history", '"history"', tool("get-service-metrics", service="web", since="1h"))
 expect("mcp get-service-config", '"deploy"', tool("get-service-config", service="web"))
 expect("mcp update-service", '"replicas": 1', tool("update-service", service="web", config={"deploy": {"replicas": 1}}))
 p.stdin.close(); p.wait(timeout=10)
