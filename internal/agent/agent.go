@@ -306,12 +306,25 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.InspectImage(ctx, p.Image, logf)
 		}
-	case "delete_backup":
-		var p struct {
-			Location string `json:"location"`
-		}
+	case protocol.RequestDeleteBackup:
+		var p protocol.DeleteBackupRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
-			err = a.runtime.DeleteBackup(a.cfg.DataDir+"/backups", p.Location)
+			err = a.runtime.DeleteBackup(ctx, a.cfg.DataDir+"/backups", p)
+		}
+	case protocol.RequestOffsiteUpload:
+		var p protocol.OffsiteUploadRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = uploadBackupFile(ctx, a.cfg.DataDir+"/backups", p.Location, p.Key, p.Target)
+		}
+	case protocol.RequestShipWAL:
+		var p protocol.ShipWALRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ShipWAL(ctx, p)
+		}
+	case protocol.RequestPITR:
+		var p protocol.PITRRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.PreparePITR(ctx, a.cfg.DataDir+"/backups", p, logf)
 		}
 	default:
 		err = fmt.Errorf("unknown request kind %q", req.Kind)

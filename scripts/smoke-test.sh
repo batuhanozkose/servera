@@ -62,8 +62,8 @@ api PUT "/services/$SID/config?environment=$ENV" '{"source":{"type":"image","ima
 HOST=$(api POST "/services/$SID/domains?environment=$ENV" '{}' | json 'd["hostname"]')
 api POST "/services/$SID/deployments?environment=$ENV" >/dev/null
 wait_deploy "$SID" "$ENV"
-for _ in $(seq 1 15); do curl -sf "http://$HOST/" | grep -q "Hostname" && break; sleep 1; done
-curl -sf "http://$HOST/" | grep -q "Hostname" || { echo "image service did not answer"; exit 1; }
+for _ in $(seq 1 15); do grep -q "Hostname" <<<"$(curl -sf "http://$HOST/" || true)" && break; sleep 1; done
+grep -q "Hostname" <<<"$(curl -sf "http://$HOST/" || true)" || { echo "image service did not answer"; exit 1; }
 ok "http://$HOST answers"
 
 step "2. PostgreSQL with backup and restore"

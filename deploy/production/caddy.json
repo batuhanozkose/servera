@@ -1,0 +1,15 @@
+{
+  "admin": { "listen": "unix//run/servera-edge/admin.sock", "config": { "persist": true } },
+  "apps": {
+    "http": {
+      "servers": {
+        "http": {
+          "listen": [":80"],
+          "routes": [
+            { "handle": [{ "handler": "static_response", "status_code": 503, "body": "Servera edge is starting.\n" }] }
+          ]
+        }
+      }
+    }
+  }
+}

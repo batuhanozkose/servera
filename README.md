@@ -29,6 +29,9 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Architecture overview](docs/architecture/overview.md)
 - [Local development](docs/guides/local-development.md)
 - [Import a project from Railway](docs/guides/import-from-railway.md)
+- [Installation](docs/guides/installation.md)
+- [Backups and point-in-time recovery](docs/guides/backups.md)
+- [Disaster recovery](docs/guides/disaster-recovery.md)
 - Research
   - [Competitive landscape](docs/research/competitive-landscape.md)
   - [Component evaluation](docs/research/component-evaluation.md)

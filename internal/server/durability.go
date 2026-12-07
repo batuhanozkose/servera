@@ -1,0 +1,782 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/offsite"
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// Durability: backups, off-site copies, WAL archiving and point-in-time recovery.
+// See docs/adr/0007-data-durability.md and docs/guides/backups.md.
+
+const (
+	settingBackupTarget   = "backup_target"   // sealed offsite.Target JSON
+	settingBackupIdentity = "backup_identity" // sealed age identity (recovery key)
+	walArchiveDir         = "/var/lib/postgresql/wal-archive"
+)
+
+type sealedSetting struct {
+	Sealed []byte `json:"sealed"`
+}
+
+func (s *Server) loadSealed(ctx context.Context, key string, v any) (bool, error) {
+	var ss sealedSetting
+	if err := s.store.GetSetting(ctx, key, &ss); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	raw, err := s.store.box.Open(ss.Sealed, []byte(key))
+	if err != nil {
+		return false, fmt.Errorf("decrypt setting %s: %w", key, err)
+	}
+	return true, json.Unmarshal(raw, v)
+}
+
+func (s *Server) saveSealed(ctx context.Context, key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.store.SetSetting(ctx, key, sealedSetting{Sealed: s.store.box.Seal(raw, []byte(key))})
+}
+
+// backupTarget returns the configured off-site target, or nil.
+func (s *Server) backupTarget(ctx context.Context) (*offsite.Target, error) {
+	var t offsite.Target
+	ok, err := s.loadSealed(ctx, settingBackupTarget, &t)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// backupIdentity returns the age identity, creating the key pair on first use.
+var identityMu sync.Mutex
+
+func (s *Server) backupIdentity(ctx context.Context) (identity, recipient string, err error) {
+	identityMu.Lock()
+	defer identityMu.Unlock()
+	var kp struct{ Identity, Recipient string }
+	ok, err := s.loadSealed(ctx, settingBackupIdentity, &kp)
+	if err != nil {
+		return "", "", err
+	}
+	if ok {
+		return kp.Identity, kp.Recipient, nil
+	}
+	kp.Identity, kp.Recipient, err = offsite.NewKeyPair()
+	if err != nil {
+		return "", "", err
+	}
+	if err := s.saveSealed(ctx, settingBackupIdentity, kp); err != nil {
+		return "", "", err
+	}
+	return kp.Identity, kp.Recipient, nil
+}
+
+func offsiteKey(b Backup) string {
+	return fmt.Sprintf("backups/%s/%s/%s.age", b.EnvironmentID, b.ServiceID, strings.TrimPrefix(b.Location[strings.LastIndex(b.Location, "/")+1:], "/"))
+}
+
+func walPrefix(serviceID, envID uuid.UUID) string {
+	return fmt.Sprintf("wal/%s/%s", envID, serviceID)
+}
+
+// ---- backups -----------------------------------------------------------------------------
+
+// runBackup takes a backup of a database service and records it. kind is "logical"
+// (a portable dump) or "base" (a physical Postgres backup for point-in-time recovery).
+// With an off-site target configured, an encrypted copy is uploaded right away.
+func (s *Server) runBackup(ctx context.Context, serviceID, envID uuid.UUID, trigger string) (Backup, error) {
+	return s.runBackupKind(ctx, serviceID, envID, "logical", trigger)
+}
+
+func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, kind, trigger string) (Backup, error) {
+	sv, err := s.store.GetService(ctx, serviceID)
+	if err != nil {
+		return Backup{}, err
+	}
+	engine := engineOf(sv.Template)
+	if engine == "" {
+		return Backup{}, errors.New("backups are available for database services")
+	}
+	if kind == "base" {
+		if engine != "postgres" {
+			return Backup{}, errors.New("base backups are available for Postgres")
+		}
+		engine = "postgres-base"
+	}
+	dep, err := s.store.ActiveDeployment(ctx, serviceID, envID)
+	if err != nil || dep.NodeID == nil {
+		return Backup{}, errors.New("the database is not running")
+	}
+	b, err := s.store.CreateBackup(ctx, serviceID, envID, kind, trigger)
+	if err != nil {
+		return b, err
+	}
+	_ = s.store.SetBackupRunning(ctx, b.ID)
+	env, err := s.store.DeploymentEnv(ctx, dep.ID)
+	if err != nil {
+		return b, err
+	}
+	ext := map[string]string{"postgres": "dump", "postgres-base": "base.tar.gz", "mysql": "sql.gz", "mongo": "archive.gz", "redis": "rdb"}[engine]
+	// The full backup id makes the name unique; a time prefix alone is not (UUIDv7 prefixes are timestamps).
+	target := fmt.Sprintf("%s/%s/%s-%s.%s", envID, serviceID, time.Now().UTC().Format("20060102T150405Z"), b.ID, ext)
+	b.Location = target
+	req := protocol.BackupRequest{BackupID: b.ID.String(), Engine: engine, Container: workloadName(sv.Slug, dep.ID, 0), Env: env, Target: target}
+	if t, err := s.backupTarget(ctx); err == nil && t != nil {
+		req.Offsite, req.OffsiteKey = t, offsiteKey(b)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	defer cancel()
+	var res protocol.BackupResult
+	if err := s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestBackup, req, nil, &res); err != nil {
+		_ = s.store.FinishBackup(context.Background(), b.ID, "failed", err.Error(), "", "", 0)
+		b.Status, b.StatusDetail = "failed", err.Error()
+		return b, err
+	}
+	_ = s.store.FinishBackup(context.Background(), b.ID, "succeeded", "", res.Location, res.SHA256, res.SizeBytes)
+	if req.Offsite != nil {
+		status, detail := "uploaded", ""
+		if res.OffsiteError != "" {
+			status, detail = "failed", res.OffsiteError
+			s.log.Warn("off-site copy failed, will retry", "backup", b.ID, "err", res.OffsiteError)
+		}
+		_ = s.store.SetBackupOffsite(context.Background(), b.ID, req.OffsiteKey, status, detail)
+	}
+	return s.store.GetBackup(context.Background(), b.ID)
+}
+
+// scheduledBackup runs a service's scheduled backups. Postgres gets a logical dump
+// (portable) and a base backup (the starting point for point-in-time recovery).
+func (s *Server) scheduledBackup(ctx context.Context, si ServiceInstance) {
+	if _, err := s.runBackupKind(ctx, si.ServiceID, si.EnvironmentID, "logical", "schedule"); err != nil {
+		s.log.Warn("scheduled backup failed", "service", si.ServiceID, "err", err)
+	}
+	if sv, err := s.store.GetService(ctx, si.ServiceID); err == nil && engineOf(sv.Template) == "postgres" {
+		if _, err := s.runBackupKind(ctx, si.ServiceID, si.EnvironmentID, "base", "schedule"); err != nil {
+			s.log.Warn("scheduled base backup failed", "service", si.ServiceID, "err", err)
+		}
+	}
+}
+
+// offsiteRef returns where an off-site copy of b lives, with the key to decrypt it.
+func (s *Server) offsiteRef(ctx context.Context, b Backup) *protocol.OffsiteRef {
+	if b.OffsiteStatus != "uploaded" || b.OffsiteKey == "" {
+		return nil
+	}
+	t, err := s.backupTarget(ctx)
+	if err != nil || t == nil {
+		return nil
+	}
+	identity, _, err := s.backupIdentity(ctx)
+	if err != nil {
+		return nil
+	}
+	return &protocol.OffsiteRef{Target: *t, Key: b.OffsiteKey, Identity: identity}
+}
+
+// restoreBackup takes a safety backup first, then restores the chosen one. The local
+// file is used when present; otherwise the off-site copy is downloaded and verified.
+func (s *Server) restoreBackup(ctx context.Context, b Backup) error {
+	if b.Status != "succeeded" || b.Kind != "logical" {
+		return errors.New("only successful logical backups can be restored in place; use point-in-time recovery for base backups")
+	}
+	sv, err := s.store.GetService(ctx, b.ServiceID)
+	if err != nil {
+		return err
+	}
+	if _, err := s.runBackup(ctx, b.ServiceID, b.EnvironmentID, "pre-restore"); err != nil {
+		return fmt.Errorf("safety backup before restore failed, restore aborted: %w", err)
+	}
+	dep, err := s.store.ActiveDeployment(ctx, b.ServiceID, b.EnvironmentID)
+	if err != nil || dep.NodeID == nil {
+		return errors.New("the database is not running")
+	}
+	env, err := s.store.DeploymentEnv(ctx, dep.ID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	defer cancel()
+	return s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestRestore, protocol.RestoreRequest{
+		BackupID: b.ID.String(), Engine: engineOf(sv.Template), Container: workloadName(sv.Slug, dep.ID, 0),
+		Env: env, Location: b.Location, SHA256: b.SHA256, Offsite: s.offsiteRef(ctx, b),
+	}, nil, nil)
+}
+
+// pruneBackups removes scheduled backups past their retention, locally and off-site.
+// Manual, pre-delete and pre-restore backups are never pruned automatically.
+func (s *Server) pruneBackups(ctx context.Context) {
+	expired, err := s.store.ExpiredBackups(ctx)
+	if err != nil {
+		return
+	}
+	target, _ := s.backupTarget(ctx)
+	for _, b := range expired {
+		node := s.anyNodeFor(ctx, b.ServiceID, b.EnvironmentID)
+		if node == uuid.Nil {
+			continue
+		}
+		req := protocol.DeleteBackupRequest{Location: b.Location}
+		if target != nil && b.OffsiteKey != "" {
+			req.Offsite, req.OffsiteKey = target, b.OffsiteKey
+		}
+		if err := s.hub.RequestOK(ctx, node, protocol.RequestDeleteBackup, req, nil, nil); err != nil {
+			continue
+		}
+		_ = s.store.DeleteBackupRow(ctx, b.ID)
+	}
+}
+
+// anyNodeFor returns the node of a service's active deployment, else any online node.
+func (s *Server) anyNodeFor(ctx context.Context, serviceID, envID uuid.UUID) uuid.UUID {
+	if dep, err := s.store.ActiveDeployment(ctx, serviceID, envID); err == nil && dep.NodeID != nil && s.hub.Online(*dep.NodeID) {
+		return *dep.NodeID
+	}
+	if on := s.hub.OnlineNodes(); len(on) > 0 {
+		return on[0]
+	}
+	return uuid.Nil
+}
+
+// ---- periodic: off-site retries and WAL shipping ------------------------------------------
+
+var durabilityRunning sync.Mutex
+
+func (s *Server) durabilityTick(ctx context.Context) {
+	if !durabilityRunning.TryLock() {
+		return // the previous tick is still working
+	}
+	defer durabilityRunning.Unlock()
+	target, err := s.backupTarget(ctx)
+	if err != nil {
+		s.log.Error("load backup target", "err", err)
+	}
+	if target != nil {
+		s.retryOffsite(ctx, *target)
+	}
+	s.shipWAL(ctx, target)
+}
+
+func (s *Server) retryOffsite(ctx context.Context, target offsite.Target) {
+	pending, err := s.store.PendingOffsite(ctx)
+	if err != nil {
+		return
+	}
+	for _, b := range pending {
+		node := s.anyNodeFor(ctx, b.ServiceID, b.EnvironmentID)
+		if node == uuid.Nil {
+			return
+		}
+		key := b.OffsiteKey
+		if key == "" {
+			key = offsiteKey(b)
+		}
+		err := s.hub.RequestOK(ctx, node, protocol.RequestOffsiteUpload, protocol.OffsiteUploadRequest{Location: b.Location, Key: key, Target: target}, nil, nil)
+		if err != nil {
+			_ = s.store.SetBackupOffsite(ctx, b.ID, key, "failed", err.Error())
+			continue
+		}
+		_ = s.store.SetBackupOffsite(ctx, b.ID, key, "uploaded", "")
+	}
+}
+
+// shipWAL asks every node running a Postgres service to copy new WAL segments off-site
+// and prune old ones.
+func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
+	deps, err := s.store.DeploymentsByStatus(ctx, "active")
+	if err != nil {
+		return
+	}
+	for _, d := range deps {
+		if d.NodeID == nil || !s.hub.Online(*d.NodeID) {
+			continue
+		}
+		sv, err := s.store.GetService(ctx, d.ServiceID)
+		if err != nil || engineOf(sv.Template) != "postgres" || !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") {
+			continue
+		}
+		retain := d.Config.Defaults().Backup.RetentionDays + 1
+		req := protocol.ShipWALRequest{Container: workloadName(sv.Slug, d.ID, 0), ArchiveDir: walArchiveDir,
+			Prefix: walPrefix(d.ServiceID, d.EnvironmentID), RetainDays: retain, Offsite: target}
+		var res protocol.ShipWALResult
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		err = s.hub.RequestOK(cctx, *d.NodeID, protocol.RequestShipWAL, req, nil, &res)
+		cancel()
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+			s.log.Warn("WAL shipping failed", "service", sv.Name, "err", err)
+		}
+		if target != nil || err != nil {
+			_ = s.store.SetWALShipping(ctx, d.ServiceID, d.EnvironmentID, res.LastShipped, msg)
+		}
+	}
+}
+
+// ---- point-in-time recovery ----------------------------------------------------------------
+
+// pointInTimeRestore creates a new Postgres service in the same environment whose data is
+// the source database as it was at target. The source is never modified.
+func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid.UUID, target time.Time, by *uuid.UUID) (Service, error) {
+	if engineOf(src.Template) != "postgres" {
+		return Service{}, validationError{errors.New("point-in-time recovery is available for Postgres")}
+	}
+	if target.After(time.Now()) {
+		return Service{}, validationError{errors.New("the target time is in the future")}
+	}
+	base, err := s.store.LatestBaseBackup(ctx, src.ID, envID, target)
+	if err != nil {
+		return Service{}, validationError{errors.New("no base backup exists before the target time; take one (Backups → Base backup) and try a later time")}
+	}
+	tpl, _ := templateByKey("postgres")
+
+	// The new service gets the source's variables (same credentials and database name).
+	vars, err := s.store.ListVariables(ctx, envID, &src.ID, false)
+	if err != nil {
+		return Service{}, err
+	}
+	values := map[string]string{}
+	for _, v := range vars {
+		values[v.Key] = v.Value
+	}
+	name := fmt.Sprintf("%s (restored %s)", src.Name, target.UTC().Format("2006-01-02 15:04"))
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	inst, err := s.store.GetInstance(ctx, src.ID, envID)
+	if err != nil {
+		return Service{}, err
+	}
+	cfg := inst.Config
+	cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: tpl.Image}
+	if !strings.Contains(cfg.Deploy.StartCommand, "archive_mode=on") {
+		cfg.Deploy.StartCommand = tpl.command
+	}
+	nsv, err := s.store.CreateService(ctx, NewService{ProjectID: src.ProjectID, Name: name, Kind: "database", Template: "postgres",
+		Icon: tpl.Icon, Config: cfg, Variables: nil, VolumeMount: tpl.MountPath, CanvasX: src.CanvasX + 340, CanvasY: src.CanvasY})
+	if err != nil {
+		return Service{}, err
+	}
+	// Variables only in this environment: references to the source's slug are rewritten.
+	for k, v := range values {
+		values[k] = strings.ReplaceAll(v, "${{"+src.Slug+".", "${{"+nsv.Slug+".")
+	}
+	if err := s.store.UpsertVariables(ctx, src.ProjectID, envID, &nsv.ID, values, nil); err != nil {
+		return nsv, err
+	}
+
+	// Restore on the source's node: the base backup file and the WAL archive are there.
+	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.NodeID != nil {
+		_ = s.store.SetInstanceNode(ctx, nsv.ID, envID, *dep.NodeID)
+	} else if inst.NodeID != nil {
+		_ = s.store.SetInstanceNode(ctx, nsv.ID, envID, *inst.NodeID)
+	}
+	node, err := s.placeService(ctx, nsv.ID, envID)
+	if err != nil {
+		return nsv, err
+	}
+	vols, err := s.store.ServiceVolumes(ctx, nsv.ID, envID)
+	if err != nil || len(vols) == 0 {
+		return nsv, errors.New("the restored service has no volume")
+	}
+	offTarget, _ := s.backupTarget(ctx)
+	identity, _, _ := s.backupIdentity(ctx)
+	req := protocol.PITRRequest{
+		Image: tpl.Image, Volume: vols[0].DockerName(), MountPath: tpl.MountPath, PGData: postgresPGData,
+		TargetTime: target.UTC().Format(time.RFC3339), BaseLocation: base.Location, BaseSHA256: base.SHA256,
+		BaseOffsite: s.offsiteRef(ctx, base), SourceArchiveDir: walArchiveDir, Identity: identity,
+	}
+	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.NodeID != nil && *dep.NodeID == node {
+		req.SourceContainer = workloadName(src.Slug, dep.ID, 0)
+	}
+	if offTarget != nil {
+		req.WALOffsite, req.WALPrefix = offTarget, walPrefix(src.ID, envID)
+	}
+	if req.SourceContainer == "" && req.WALOffsite == nil {
+		return nsv, errors.New("the WAL archive is not reachable: the source database is not running on this node and no off-site storage is configured")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	defer cancel()
+	var res protocol.PITRResult
+	if err := s.hub.RequestOK(cctx, node, protocol.RequestPITR, req, nil, &res); err != nil {
+		return nsv, fmt.Errorf("prepare recovery: %w", err)
+	}
+	if _, err := s.enqueueDeployment(ctx, nsv.ID, envID, "restore", by); err != nil {
+		return nsv, err
+	}
+	return nsv, nil
+}
+
+const postgresPGData = "/var/lib/postgresql/18/docker"
+
+// ---- API ---------------------------------------------------------------------------------
+
+// isInstanceAdmin: the owner of any workspace administers installation-wide settings.
+func (s *Server) isInstanceAdmin(r *http.Request) bool {
+	wss, err := s.store.UserWorkspaces(r.Context(), principal(r.Context()).UserID)
+	if err != nil {
+		return false
+	}
+	for _, w := range wss {
+		if w.Role == "owner" {
+			return true
+		}
+	}
+	return false
+}
+
+// redactedTarget hides secrets when a target is shown in the UI.
+func redactedTarget(t offsite.Target) offsite.Target {
+	if t.SFTP != nil {
+		c := *t.SFTP
+		if c.Password != "" {
+			c.Password = "********"
+		}
+		if c.PrivateKey != "" {
+			c.PrivateKey = "********"
+		}
+		t.SFTP = &c
+	}
+	if t.S3 != nil {
+		c := *t.S3
+		c.SecretKey = "********"
+		t.S3 = &c
+	}
+	return t
+}
+
+func (s *Server) getBackupTarget(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	t, err := s.backupTarget(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if t == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"configured": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "target": redactedTarget(*t)})
+}
+
+// putBackupTarget saves the target after proving it works (write, read back, delete).
+// Secrets left as "********" keep their stored value.
+func (s *Server) putBackupTarget(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	var in offsite.Target
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if cur, _ := s.backupTarget(r.Context()); cur != nil {
+		if in.SFTP != nil && cur.SFTP != nil {
+			if in.SFTP.Password == "********" {
+				in.SFTP.Password = cur.SFTP.Password
+			}
+			if in.SFTP.PrivateKey == "********" {
+				in.SFTP.PrivateKey = cur.SFTP.PrivateKey
+			}
+		}
+		if in.S3 != nil && cur.S3 != nil && in.S3.SecretKey == "********" {
+			in.S3.SecretKey = cur.S3.SecretKey
+		}
+	}
+	_, recipient, err := s.backupIdentity(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	in.Recipient = recipient
+	if err := in.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := s.testTarget(r.Context(), in); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "the target did not pass the write/read test: "+err.Error())
+		return
+	}
+	if err := s.saveSealed(r.Context(), settingBackupTarget, in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, nil, "settings.backup_target.update", "settings", nil, map[string]string{"type": in.Type})
+	// Existing local backups get uploaded by the retry loop.
+	_, _ = s.store.db.Exec(r.Context(), `UPDATE backups SET offsite_status='pending' WHERE status='succeeded' AND offsite_status='none' AND created_at > now() - interval '14 days'`)
+	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "target": redactedTarget(in)})
+}
+
+// testTarget writes, reads back and deletes a small encrypted object.
+func (s *Server) testTarget(ctx context.Context, t offsite.Target) error {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	st, err := offsite.Open(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	identity, _, err := s.backupIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	key := "servera-write-test/" + uuid.NewString()
+	want := "servera off-site test " + time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := offsite.Upload(ctx, st, t.Recipient, key, strings.NewReader(want)); err != nil {
+		return err
+	}
+	var got strings.Builder
+	if _, err := offsite.Download(ctx, st, identity, key, &got); err != nil {
+		return err
+	}
+	if got.String() != want {
+		return errors.New("read-back mismatch")
+	}
+	return st.Delete(ctx, key)
+}
+
+func (s *Server) deleteBackupTarget(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	if _, err := s.store.db.Exec(r.Context(), `DELETE FROM settings WHERE key=$1`, settingBackupTarget); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, nil, "settings.backup_target.delete", "settings", nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// getRecoveryKey reveals the age identity needed to decrypt off-site backups without
+// this installation (e.g. after losing the server). Owners only; audited.
+func (s *Server) getRecoveryKey(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	identity, recipient, err := s.backupIdentity(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, nil, "settings.recovery_key.reveal", "settings", nil, nil)
+	writeJSON(w, http.StatusOK, map[string]string{"identity": identity, "recipient": recipient})
+}
+
+func (s *Server) createBaseBackup(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if engineOf(sv.Template) != "postgres" {
+		writeError(w, http.StatusConflict, "base backups are available for Postgres")
+		return
+	}
+	s.audit(r, &sv.ProjectID, "backup.base.create", "service", &sv.ID, nil)
+	if r.URL.Query().Get("wait") != "true" {
+		go func() {
+			if _, err := s.runBackupKind(context.Background(), sv.ID, env.ID, "base", "manual"); err != nil {
+				s.log.Warn("base backup failed", "service", sv.ID, "err", err)
+			}
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
+		return
+	}
+	b, err := s.runBackupKind(r.Context(), sv.ID, env.ID, "base", "manual")
+	if err != nil && b.ID == uuid.Nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, b)
+}
+
+func (s *Server) pitr(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "admin", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in struct {
+		TargetTime time.Time `json:"targetTime"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	uid := principal(r.Context()).UserID
+	s.audit(r, &sv.ProjectID, "database.pitr", "service", &sv.ID, map[string]string{"targetTime": in.TargetTime.UTC().Format(time.RFC3339)})
+	nsv, err := s.pointInTimeRestore(r.Context(), sv, env.ID, in.TargetTime, &uid)
+	if err != nil {
+		var ve validationError
+		if errors.As(err, &ve) {
+			s.fail(w, err)
+			return
+		}
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, nsv)
+}
+
+// recoveryInfo tells the UI how far back a Postgres service can be restored.
+func (s *Server) recoveryInfo(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := map[string]any{"pitr": false}
+	if engineOf(sv.Template) == "postgres" {
+		inst, _ := s.store.GetInstance(r.Context(), sv.ID, env.ID)
+		out["pitr"] = strings.Contains(inst.Config.Deploy.StartCommand, "archive_mode=on")
+		var earliest *time.Time
+		_ = s.store.db.QueryRow(r.Context(), `SELECT min(created_at) FROM backups WHERE service_id=$1 AND environment_id=$2 AND kind='base' AND status='succeeded'`,
+			sv.ID, env.ID).Scan(&earliest)
+		out["earliest"] = earliest
+		wal, _ := s.store.GetWALShipping(r.Context(), sv.ID, env.ID)
+		out["walShipping"] = wal
+	}
+	t, _ := s.backupTarget(r.Context())
+	out["offsite"] = t != nil
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- control-plane backups -----------------------------------------------------------------
+
+// The control plane's own database (projects, configuration, encrypted variables) is backed
+// up daily like a user database: dumped on the node that runs it, kept 14 days, and copied
+// off-site. Restoring it on a new server also needs SERVERA_SECRET_KEY from the old .env.
+
+const settingControlPlaneBackups = "control_plane_backups"
+
+type controlPlaneBackup struct {
+	Location   string    `json:"location"`
+	OffsiteKey string    `json:"offsiteKey,omitempty"`
+	Offsite    string    `json:"offsite"` // none | uploaded | failed
+	SizeBytes  int64     `json:"sizeBytes"`
+	SHA256     string    `json:"sha256"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Error      string    `json:"error,omitempty"`
+}
+
+func (s *Server) controlPlaneBackup(ctx context.Context) (*controlPlaneBackup, error) {
+	nodes := s.hub.OnlineNodes()
+	if len(nodes) == 0 {
+		return nil, errors.New("no node online")
+	}
+	node := nodes[0]
+	if n, err := s.store.NodeByName(ctx, s.cfg.BootstrapNodeName); err == nil && s.hub.Online(n.ID) {
+		node = n.ID // the node that runs the control plane
+	}
+	now := time.Now().UTC()
+	name := now.Format("20060102T150405Z") + "-" + uuid.NewString() + ".dump"
+	req := protocol.BackupRequest{Engine: "postgres", Container: s.cfg.ControlPlaneDBContainer, Target: "control-plane/" + name}
+	if t, err := s.backupTarget(ctx); err == nil && t != nil {
+		req.Offsite, req.OffsiteKey = t, "control-plane/"+name+".age"
+	}
+	var res protocol.BackupResult
+	cctx, cancel := context.WithTimeout(ctx, time.Hour)
+	defer cancel()
+	b := &controlPlaneBackup{CreatedAt: now, Location: req.Target, Offsite: "none"}
+	if err := s.hub.RequestOK(cctx, node, protocol.RequestBackup, req, nil, &res); err != nil {
+		b.Error = err.Error()
+		s.recordControlPlaneBackup(ctx, b, node)
+		return b, err
+	}
+	b.SizeBytes, b.SHA256 = res.SizeBytes, res.SHA256
+	if req.Offsite != nil {
+		b.OffsiteKey, b.Offsite = req.OffsiteKey, "uploaded"
+		if res.OffsiteError != "" {
+			b.Offsite, b.Error = "failed", res.OffsiteError
+		}
+	}
+	s.recordControlPlaneBackup(ctx, b, node)
+	return b, nil
+}
+
+// recordControlPlaneBackup keeps the newest 14 records and deletes older backup files.
+func (s *Server) recordControlPlaneBackup(ctx context.Context, b *controlPlaneBackup, node uuid.UUID) {
+	var list []controlPlaneBackup
+	_ = s.store.GetSetting(ctx, settingControlPlaneBackups, &list)
+	list = append([]controlPlaneBackup{*b}, list...)
+	if len(list) > 14 {
+		target, _ := s.backupTarget(ctx)
+		for _, old := range list[14:] {
+			req := protocol.DeleteBackupRequest{Location: old.Location}
+			if target != nil && old.OffsiteKey != "" {
+				req.Offsite, req.OffsiteKey = target, old.OffsiteKey
+			}
+			_ = s.hub.RequestOK(ctx, node, protocol.RequestDeleteBackup, req, nil, nil)
+		}
+		list = list[:14]
+	}
+	_ = s.store.SetSetting(ctx, settingControlPlaneBackups, list)
+}
+
+func (s *Server) runControlPlaneBackups(ctx context.Context) {
+	for {
+		// Daily at 03:47 UTC, plus once shortly after startup if the last one is older than a day.
+		var list []controlPlaneBackup
+		_ = s.store.GetSetting(ctx, settingControlPlaneBackups, &list)
+		next := time.Now().UTC().Truncate(24 * time.Hour).Add(3*time.Hour + 47*time.Minute)
+		if !next.After(time.Now()) {
+			next = next.Add(24 * time.Hour)
+		}
+		if len(list) == 0 || time.Since(list[0].CreatedAt) > 25*time.Hour {
+			next = time.Now().Add(2 * time.Minute)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(next)):
+		}
+		if _, err := s.controlPlaneBackup(ctx); err != nil {
+			s.log.Error("control-plane backup failed", "err", err)
+		}
+	}
+}
+
+func (s *Server) listControlPlaneBackups(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	list := []controlPlaneBackup{}
+	_ = s.store.GetSetting(r.Context(), settingControlPlaneBackups, &list)
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) createControlPlaneBackup(w http.ResponseWriter, r *http.Request) {
+	if !s.isInstanceAdmin(r) {
+		s.fail(w, errForbidden)
+		return
+	}
+	s.audit(r, nil, "control_plane.backup", "settings", nil, nil)
+	b, err := s.controlPlaneBackup(r.Context())
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, b)
+}

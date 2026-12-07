@@ -41,8 +41,15 @@ func password(n int) string {
 var templates = []Template{
 	{
 		Key: "postgres", Name: "PostgreSQL", Icon: "postgres", Image: "postgres:18-alpine", License: "PostgreSQL",
-		Description: "Relational database. Daily backups are enabled by default.",
+		Description: "Relational database with continuous WAL archiving for point-in-time recovery and daily backups.",
 		Port:        5432, MountPath: "/var/lib/postgresql",
+		// Continuous WAL archiving for point-in-time recovery: every completed segment (and at
+		// least one per minute, archive_timeout) is copied to a local archive that the agent
+		// ships off-site. The archive lives on the same volume as the data; the off-site copy
+		// is what protects against losing the disk.
+		command: `mkdir -p ` + walArchiveDir + ` && chown postgres:postgres ` + walArchiveDir + ` && exec docker-entrypoint.sh postgres` +
+			` -c wal_level=replica -c archive_mode=on -c archive_timeout=60` +
+			` -c 'archive_command=test ! -f ` + walArchiveDir + `/%f && cp %p ` + walArchiveDir + `/%f'`,
 		variables: func(slug string) map[string]string {
 			pw := password(32)
 			return map[string]string{

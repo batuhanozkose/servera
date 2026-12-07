@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# End-to-end durability test against the local dev stack:
+#   1. configures an off-site SFTP target (a throwaway SFTP container on the system network)
+#   2. creates Postgres, takes a base backup, writes row A, notes the time, writes row B
+#   3. waits until the WAL is shipped off-site
+#   4. point-in-time restores to between A and B into a new service: A present, B absent
+#   5. deletes the local copy of a logical backup and restores it from the off-site copy
+#   6. simulates losing the database and the node's backup files, then restores to the same
+#      point in time from off-site storage only
+#
+# Usage: SERVERA_URL=http://servera.localhost scripts/durability-test.sh
+set -euo pipefail
+
+URL=${SERVERA_URL:-http://servera.localhost}
+EMAIL=${SERVERA_EMAIL:-admin@example.com}
+PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
+JAR=$(mktemp)
+cleanup() { rm -f "$JAR"; docker rm -f servera-test-sftp >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+api() {
+  local method=$1 path=$2 body=${3:-}
+  curl -sS --fail-with-body -b "$JAR" -c "$JAR" -X "$method" "$URL/api/v1$path" \
+    -H "Content-Type: application/json" -H "Origin: $URL" ${body:+-d "$body"}
+}
+json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
+ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
+fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
+
+wait_active() {
+  local sid=$1 env=$2 status=""
+  for _ in $(seq 1 120); do
+    status=$(api GET "/services/$sid/deployments?environment=$env&limit=1" | json 'd[0]["status"] if d else "none"')
+    case $status in active) return 0 ;; failed|crashed|cancelled) fail "deployment $status";; esac
+    sleep 2
+  done
+  fail "deployment did not become active ($status)"
+}
+psql_in() { # service-id sql
+  local ct
+  ct=$(docker ps --filter "label=dev.servera.service=$1" --format '{{.Names}}' | head -1)
+  docker exec "$ct" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$2\""
+}
+
+api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
+
+step "Off-site target (SFTP)"
+docker rm -f servera-test-sftp >/dev/null 2>&1 || true
+docker run -d --name servera-test-sftp --network servera-system atmoz/sftp:alpine servera:servera:::backups >/dev/null
+sleep 3
+api PUT /settings/backup-target '{"type":"sftp","prefix":"backups/servera","sftp":{"host":"servera-test-sftp","port":22,"user":"servera","password":"servera","insecureIgnoreHostKey":true}}' >/dev/null
+ok "target saved after a write/read/delete test"
+[ "$(api GET /settings/recovery-key | json 'd["identity"][:17]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available"
+
+step "Postgres with WAL archiving"
+P=$(api POST /projects "{\"name\":\"durability $(date +%H%M%S)\"}")
+PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environment"]["id"]')
+DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
+wait_active "$DB" "$ENV"
+for _ in $(seq 1 30); do psql_in "$DB" "select 1" >/dev/null 2>&1 && break; sleep 1; done
+[ "$(psql_in "$DB" 'show archive_mode')" = "on" ] && ok "archive_mode=on"
+
+step "Base backup, then writes A and B"
+B=$(api POST "/services/$DB/base-backups?environment=$ENV&wait=true")
+[ "$(echo "$B" | json 'd["status"]')" = "succeeded" ] || fail "base backup: $B"
+ok "base backup $(echo "$B" | json 'd["sizeBytes"]') bytes, off-site: $(echo "$B" | json 'd["offsiteStatus"]')"
+psql_in "$DB" "create table events(name text, at timestamptz default now()); insert into events(name) values ('A')" >/dev/null
+sleep 2
+TARGET=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 2
+psql_in "$DB" "insert into events(name) values ('B')" >/dev/null
+psql_in "$DB" "select pg_switch_wal()" >/dev/null
+ok "A written, target time $TARGET, B written, WAL segment switched"
+
+step "Wait for WAL shipping"
+for _ in $(seq 1 50); do
+  LAST=$(api GET "/services/$DB/recovery?environment=$ENV" | json '(d.get("walShipping") or {}).get("lastShipped","")')
+  [ -n "$LAST" ] && break
+  sleep 3
+done
+[ -n "$LAST" ] && ok "WAL shipped off-site (last segment $LAST)" || fail "WAL was not shipped"
+
+step "Point-in-time restore to $TARGET"
+NEW=$(api POST "/services/$DB/pitr?environment=$ENV" "{\"targetTime\":\"$TARGET\"}" | json 'd["id"]')
+wait_active "$NEW" "$ENV"
+for _ in $(seq 1 30); do psql_in "$NEW" "select 1" >/dev/null 2>&1 && break; sleep 1; done
+ROWS=$(psql_in "$NEW" "select string_agg(name, ',' order by name) from events")
+[ "$ROWS" = "A" ] && ok "restored database has A and not B" || fail "restored rows: '$ROWS' (want A)"
+[ "$(psql_in "$NEW" 'select pg_is_in_recovery()')" = "f" ] && ok "restored database is promoted and writable"
+[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "source database untouched (A,B)"
+
+step "Restore a logical backup from the off-site copy only"
+L=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
+LOC=$(echo "$L" | json 'd["location"]'); LID=$(echo "$L" | json 'd["id"]')
+[ "$(echo "$L" | json 'd["offsiteStatus"]')" = "uploaded" ] && ok "logical backup uploaded off-site"
+docker exec servera-agent rm "/var/lib/servera/backups/$LOC"
+psql_in "$DB" "delete from events" >/dev/null
+api POST "/backups/$LID/restore" >/dev/null
+[ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B" ] && ok "restored from off-site after the local file was deleted"
+
+step "Disaster: database and local backup files lost, recover from off-site only"
+SRC_DEP=$(api GET "/services/$DB/deployments?environment=$ENV&limit=1" | json 'd[0]["id"]')
+api POST "/deployments/$SRC_DEP/cancel" >/dev/null
+for _ in $(seq 1 30); do [ -z "$(docker ps -q --filter "label=dev.servera.service=$DB")" ] && break; sleep 1; done
+docker exec servera-agent sh -c "rm -rf /var/lib/servera/backups/$ENV/$DB"
+ok "source database stopped and its local backups deleted"
+NEW2=$(api POST "/services/$DB/pitr?environment=$ENV" "{\"targetTime\":\"$TARGET\"}" | json 'd["id"]')
+wait_active "$NEW2" "$ENV"
+for _ in $(seq 1 30); do psql_in "$NEW2" "select 1" >/dev/null 2>&1 && break; sleep 1; done
+ROWS=$(psql_in "$NEW2" "select string_agg(name, ',' order by name) from events")
+[ "$ROWS" = "A" ] && ok "recovered from off-site storage only: A and not B" || fail "recovered rows: '$ROWS' (want A)"
+
+api DELETE /settings/backup-target >/dev/null
+printf '\n\033[1;32mDurability test passed.\033[0m\n'

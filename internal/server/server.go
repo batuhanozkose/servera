@@ -31,6 +31,9 @@ type Config struct {
 	// BootstrapNode registers a node with this name and token at startup (single-node installs).
 	BootstrapNodeName  string
 	BootstrapNodeToken string
+	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
+	// up daily by the agent on its node.
+	ControlPlaneDBContainer string
 }
 
 type Server struct {
@@ -58,6 +61,9 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.deployer.run(ctx)
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
+	if s.cfg.ControlPlaneDBContainer != "" {
+		go s.runControlPlaneBackups(ctx)
+	}
 	go func() {
 		// Periodic full push: repairs drift and expires drain windows.
 		t := time.NewTicker(15 * time.Second)

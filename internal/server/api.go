@@ -160,6 +160,12 @@ func (s *Server) routes() http.Handler {
 			r.Post("/import/railway/projects", s.importRailwayProjects)
 			r.Post("/import/railway/plan", s.importRailwayPlan)
 			r.Post("/import/railway", s.importRailway)
+			r.Get("/settings/backup-target", s.getBackupTarget)
+			r.Put("/settings/backup-target", s.putBackupTarget)
+			r.Delete("/settings/backup-target", s.deleteBackupTarget)
+			r.Get("/settings/recovery-key", s.getRecoveryKey)
+			r.Get("/settings/control-plane-backups", s.listControlPlaneBackups)
+			r.Post("/settings/control-plane-backups", s.createControlPlaneBackup)
 
 			r.Get("/projects", s.listProjects)
 			r.Post("/projects", s.createProject)
@@ -189,6 +195,9 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/backups", s.createBackup)
 			r.Get("/services/{serviceID}/logs", s.runtimeLogs)
 			r.Post("/services/{serviceID}/import-data", s.importData)
+			r.Post("/services/{serviceID}/base-backups", s.createBaseBackup)
+			r.Post("/services/{serviceID}/pitr", s.pitr)
+			r.Get("/services/{serviceID}/recovery", s.recoveryInfo)
 
 			r.Get("/deployments/{deploymentID}", s.getDeployment)
 			r.Get("/deployments/{deploymentID}/logs", s.deploymentLogs)

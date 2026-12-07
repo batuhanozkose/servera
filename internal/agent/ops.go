@@ -21,6 +21,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
+	"github.com/tayfunerbilen/servera/internal/offsite"
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
@@ -190,6 +191,10 @@ func dumpCommand(engine string) ([]string, error) {
 	case "postgres":
 		// Custom format: compressed, supports selective and parallel restore.
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges`}, nil
+	case "postgres-base":
+		// Physical base backup for point-in-time recovery; includes the WAL needed to make
+		// it consistent (-X fetch), as one gzipped tar on stdout.
+		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup -h 127.0.0.1 -U "$POSTGRES_USER" -D - -Ft -X fetch -z --checkpoint=fast`}, nil
 	case "mysql":
 		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --databases "$MYSQL_DATABASE" | gzip`}, nil
 	case "mongo":
@@ -264,7 +269,13 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 		_ = d.Sync() // persist the directory entry
 		d.Close()
 	}
-	return &protocol.BackupResult{Location: req.Target, SizeBytes: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+	res := &protocol.BackupResult{Location: req.Target, SizeBytes: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil))}
+	if req.Offsite != nil && req.OffsiteKey != "" {
+		if err := uploadBackupFile(ctx, backupDir, req.Target, req.OffsiteKey, *req.Offsite); err != nil {
+			res.OffsiteError = err.Error()
+		}
+	}
+	return res, nil
 }
 
 // Restore verifies a backup's checksum and streams it into the database.
@@ -273,10 +284,11 @@ func (r *Runtime) Restore(ctx context.Context, backupDir string, req protocol.Re
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(backupDir, filepath.Clean("/"+req.Location))
-	if err := verifyChecksum(path, req.SHA256); err != nil {
+	path, cleanup, err := localOrOffsite(ctx, backupDir, req.Location, req.SHA256, req.Offsite)
+	if err != nil {
 		return err
 	}
+	defer cleanup()
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -338,12 +350,24 @@ func (r *Runtime) execIn(ctx context.Context, containerName string, cmd []string
 	return insp.ExitCode, nil
 }
 
-// DeleteBackup removes a backup file. Paths are confined to the backup directory.
-func (r *Runtime) DeleteBackup(backupDir, location string) error {
-	if location == "" {
+// DeleteBackup removes a backup file and its off-site copy. Paths are confined to the
+// backup directory.
+func (r *Runtime) DeleteBackup(ctx context.Context, backupDir string, req protocol.DeleteBackupRequest) error {
+	if req.Offsite != nil && req.OffsiteKey != "" {
+		st, err := offsite.Open(ctx, *req.Offsite)
+		if err != nil {
+			return err
+		}
+		err = st.Delete(ctx, req.OffsiteKey)
+		st.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if req.Location == "" {
 		return nil
 	}
-	err := os.Remove(filepath.Join(backupDir, filepath.Clean("/"+location)))
+	err := os.Remove(filepath.Join(backupDir, filepath.Clean("/"+req.Location)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

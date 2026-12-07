@@ -182,7 +182,7 @@ type Backup struct {
 	ID            uuid.UUID  `json:"id"`
 	ServiceID     uuid.UUID  `json:"serviceId"`
 	EnvironmentID uuid.UUID  `json:"environmentId"`
-	Kind          string     `json:"kind"`
+	Kind          string     `json:"kind"` // logical | base
 	Trigger       string     `json:"trigger"`
 	Status        string     `json:"status"`
 	StatusDetail  string     `json:"statusDetail"`
@@ -191,6 +191,10 @@ type Backup struct {
 	SHA256        string     `json:"sha256"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	FinishedAt    *time.Time `json:"finishedAt"`
+	OffsiteKey    string     `json:"offsiteKey"`
+	OffsiteStatus string     `json:"offsiteStatus"` // none | pending | uploaded | failed
+	OffsiteDetail string     `json:"offsiteDetail"`
+	OffsiteAt     *time.Time `json:"offsiteAt"`
 }
 
 type LogLine struct {
@@ -914,7 +918,8 @@ func (s *Store) ScheduledInstances(ctx context.Context) ([]ServiceInstance, erro
 
 // ExpiredBackups returns successful backups older than their service's retention.
 func (s *Store) ExpiredBackups(ctx context.Context) ([]Backup, error) {
-	rows, err := s.db.Query(ctx, `SELECT b.id,b.service_id,b.environment_id,b.kind,b.trigger,b.status,b.status_detail,b.location,b.size_bytes,b.sha256,b.created_at,b.finished_at
+	rows, err := s.db.Query(ctx, `SELECT b.id,b.service_id,b.environment_id,b.kind,b.trigger,b.status,b.status_detail,b.location,b.size_bytes,b.sha256,b.created_at,b.finished_at,
+		b.offsite_key,b.offsite_status,b.offsite_detail,b.offsite_at
 		FROM backups b JOIN service_instances si ON si.service_id=b.service_id AND si.environment_id=b.environment_id
 		WHERE b.status IN ('succeeded','failed') AND b.trigger='schedule'
 		AND b.created_at < now() - make_interval(days => coalesce((si.config->'backup'->>'retentionDays')::int, 14))`)
@@ -1037,17 +1042,71 @@ func (s *Store) NodeSeen(ctx context.Context, id uuid.UUID, status, version, add
 
 // ---- backups --------------------------------------------------------------------------
 
-const backupCols = `id,service_id,environment_id,kind,trigger,status,status_detail,location,size_bytes,sha256,created_at,finished_at`
+const backupCols = `id,service_id,environment_id,kind,trigger,status,status_detail,location,size_bytes,sha256,created_at,finished_at,
+	offsite_key,offsite_status,offsite_detail,offsite_at`
 
 func scanBackup(r pgx.Row) (Backup, error) {
 	var b Backup
-	err := r.Scan(&b.ID, &b.ServiceID, &b.EnvironmentID, &b.Kind, &b.Trigger, &b.Status, &b.StatusDetail, &b.Location, &b.SizeBytes, &b.SHA256, &b.CreatedAt, &b.FinishedAt)
+	err := r.Scan(&b.ID, &b.ServiceID, &b.EnvironmentID, &b.Kind, &b.Trigger, &b.Status, &b.StatusDetail, &b.Location, &b.SizeBytes, &b.SHA256, &b.CreatedAt, &b.FinishedAt,
+		&b.OffsiteKey, &b.OffsiteStatus, &b.OffsiteDetail, &b.OffsiteAt)
 	return b, mapErr(err)
 }
 
-func (s *Store) CreateBackup(ctx context.Context, serviceID, envID uuid.UUID, trigger string) (Backup, error) {
-	return scanBackup(s.db.QueryRow(ctx, `INSERT INTO backups (id,service_id,environment_id,kind,trigger) VALUES ($1,$2,$3,'logical',$4) RETURNING `+backupCols,
-		ids.New(), serviceID, envID, trigger))
+func (s *Store) CreateBackup(ctx context.Context, serviceID, envID uuid.UUID, kind, trigger string) (Backup, error) {
+	return scanBackup(s.db.QueryRow(ctx, `INSERT INTO backups (id,service_id,environment_id,kind,trigger) VALUES ($1,$2,$3,$4,$5) RETURNING `+backupCols,
+		ids.New(), serviceID, envID, kind, trigger))
+}
+
+func (s *Store) SetBackupOffsite(ctx context.Context, id uuid.UUID, key, status, detail string) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET offsite_key=$2, offsite_status=$3, offsite_detail=$4,
+		offsite_at=CASE WHEN $3='uploaded' THEN now() ELSE offsite_at END WHERE id=$1`, id, key, status, detail)
+	return err
+}
+
+// PendingOffsite returns successful backups whose off-site copy is missing.
+func (s *Store) PendingOffsite(ctx context.Context) ([]Backup, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+backupCols+` FROM backups WHERE status='succeeded'
+		AND offsite_status IN ('pending','failed') AND created_at > now() - interval '14 days' ORDER BY created_at LIMIT 20`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Backup, error) { return scanBackup(r) })
+}
+
+// LatestBaseBackup returns the newest successful base backup that started before t.
+func (s *Store) LatestBaseBackup(ctx context.Context, serviceID, envID uuid.UUID, t time.Time) (Backup, error) {
+	return scanBackup(s.db.QueryRow(ctx, `SELECT `+backupCols+` FROM backups WHERE service_id=$1 AND environment_id=$2
+		AND kind='base' AND status='succeeded' AND created_at < $3 ORDER BY created_at DESC LIMIT 1`, serviceID, envID, t))
+}
+
+func (s *Store) SetWALShipping(ctx context.Context, serviceID, envID uuid.UUID, last, errMsg string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO wal_shipping (service_id,environment_id,last_shipped,last_shipped_at,last_error)
+		VALUES ($1,$2,$3,CASE WHEN $3<>'' THEN now() END,$4)
+		ON CONFLICT (service_id,environment_id) DO UPDATE SET
+		  last_shipped=CASE WHEN $3<>'' THEN $3 ELSE wal_shipping.last_shipped END,
+		  last_shipped_at=CASE WHEN $3<>'' THEN now() ELSE wal_shipping.last_shipped_at END,
+		  last_error=$4, updated_at=now()`, serviceID, envID, last, errMsg)
+	return err
+}
+
+type WALStatus struct {
+	LastShipped   string     `json:"lastShipped"`
+	LastShippedAt *time.Time `json:"lastShippedAt"`
+	LastError     string     `json:"lastError"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+}
+
+func (s *Store) GetWALShipping(ctx context.Context, serviceID, envID uuid.UUID) (*WALStatus, error) {
+	var w WALStatus
+	err := s.db.QueryRow(ctx, `SELECT last_shipped,last_shipped_at,last_error,updated_at FROM wal_shipping WHERE service_id=$1 AND environment_id=$2`,
+		serviceID, envID).Scan(&w.LastShipped, &w.LastShippedAt, &w.LastError, &w.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &w, nil
 }
 
 func (s *Store) FinishBackup(ctx context.Context, id uuid.UUID, status, detail, location, sha string, size int64) error {

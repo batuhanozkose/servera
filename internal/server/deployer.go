@@ -318,6 +318,14 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 			switch w.State {
 			case protocol.StateHealthy:
 				healthy++
+			case protocol.StateStarting:
+				// A container that keeps crashing while it starts will not become healthy.
+				if w.Restarts >= 3 {
+					failed = true
+					detail = fmt.Sprintf("the container crashed %d times while starting; check the deploy logs", w.Restarts)
+				} else {
+					detail = w.Detail
+				}
 			case protocol.StateFailed, protocol.StateExited:
 				failed = true
 				detail = firstNonEmpty(w.Detail, fmt.Sprintf("container exited with code %d", w.ExitCode))
@@ -500,17 +508,14 @@ func (s *Server) runScheduler(ctx context.Context) {
 				return err == nil && !sch.Next(prev).After(now)
 			}
 			if si.Config.Backup.Schedule != "" && due(si.Config.Backup.Schedule) {
-				go func() {
-					if _, err := s.runBackup(context.Background(), si.ServiceID, si.EnvironmentID, "schedule"); err != nil {
-						s.log.Warn("scheduled backup failed", "service", si.ServiceID, "err", err)
-					}
-				}()
+				go s.scheduledBackup(context.Background(), si)
 			}
 			if si.Config.Deploy.CronSchedule != "" && due(si.Config.Deploy.CronSchedule) {
 				go s.runCron(context.Background(), si)
 			}
 		}
 		go s.pruneBackups(context.Background())
+		go s.durabilityTick(context.Background())
 	}
 }
 
@@ -542,94 +547,4 @@ func (s *Server) runCron(ctx context.Context, si ServiceInstance) {
 		msg = "Cron run failed: " + err.Error()
 	}
 	_ = s.store.AppendLogs(ctx, dep.ID, "deploy", []LogLine{{TS: time.Now(), Stream: "deploy", Line: msg}})
-}
-
-// runBackup takes a logical backup of a database service and records it.
-func (s *Server) runBackup(ctx context.Context, serviceID, envID uuid.UUID, trigger string) (Backup, error) {
-	sv, err := s.store.GetService(ctx, serviceID)
-	if err != nil {
-		return Backup{}, err
-	}
-	engine := engineOf(sv.Template)
-	if engine == "" {
-		return Backup{}, errors.New("backups are available for database services")
-	}
-	dep, err := s.store.ActiveDeployment(ctx, serviceID, envID)
-	if err != nil || dep.NodeID == nil {
-		return Backup{}, errors.New("the database is not running")
-	}
-	b, err := s.store.CreateBackup(ctx, serviceID, envID, trigger)
-	if err != nil {
-		return b, err
-	}
-	_ = s.store.SetBackupRunning(ctx, b.ID)
-	env, err := s.store.DeploymentEnv(ctx, dep.ID)
-	if err != nil {
-		return b, err
-	}
-	ext := map[string]string{"postgres": "dump", "mysql": "sql.gz", "mongo": "archive.gz", "redis": "rdb"}[engine]
-	// The full backup id makes the name unique; a time prefix alone is not (UUIDv7 prefixes are timestamps).
-	target := fmt.Sprintf("%s/%s/%s-%s.%s", envID, serviceID, time.Now().UTC().Format("20060102T150405Z"), b.ID, ext)
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
-	defer cancel()
-	var res protocol.BackupResult
-	err = s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestBackup, protocol.BackupRequest{
-		BackupID: b.ID.String(), Engine: engine, Container: workloadName(sv.Slug, dep.ID, 0), Env: env, Target: target,
-	}, nil, &res)
-	if err != nil {
-		_ = s.store.FinishBackup(context.Background(), b.ID, "failed", err.Error(), "", "", 0)
-		b.Status, b.StatusDetail = "failed", err.Error()
-		return b, err
-	}
-	_ = s.store.FinishBackup(context.Background(), b.ID, "succeeded", "", res.Location, res.SHA256, res.SizeBytes)
-	return s.store.GetBackup(context.Background(), b.ID)
-}
-
-// restoreBackup takes a safety backup first, then restores the chosen one.
-func (s *Server) restoreBackup(ctx context.Context, b Backup) error {
-	if b.Status != "succeeded" {
-		return errors.New("only successful backups can be restored")
-	}
-	sv, err := s.store.GetService(ctx, b.ServiceID)
-	if err != nil {
-		return err
-	}
-	if _, err := s.runBackup(ctx, b.ServiceID, b.EnvironmentID, "pre-restore"); err != nil {
-		return fmt.Errorf("safety backup before restore failed, restore aborted: %w", err)
-	}
-	dep, err := s.store.ActiveDeployment(ctx, b.ServiceID, b.EnvironmentID)
-	if err != nil || dep.NodeID == nil {
-		return errors.New("the database is not running")
-	}
-	env, err := s.store.DeploymentEnv(ctx, dep.ID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
-	defer cancel()
-	return s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestRestore, protocol.RestoreRequest{
-		BackupID: b.ID.String(), Engine: engineOf(sv.Template), Container: workloadName(sv.Slug, dep.ID, 0),
-		Env: env, Location: b.Location, SHA256: b.SHA256,
-	}, nil, nil)
-}
-
-// pruneBackups removes scheduled backups past their retention. Manual, pre-delete and
-// pre-restore backups are never pruned automatically.
-func (s *Server) pruneBackups(ctx context.Context) {
-	expired, err := s.store.ExpiredBackups(ctx)
-	if err != nil {
-		return
-	}
-	for _, b := range expired {
-		dep, err := s.store.ActiveDeployment(ctx, b.ServiceID, b.EnvironmentID)
-		if err != nil || dep.NodeID == nil {
-			continue
-		}
-		if b.Location != "" {
-			if err := s.hub.RequestOK(ctx, *dep.NodeID, "delete_backup", map[string]string{"location": b.Location}, nil, nil); err != nil {
-				continue
-			}
-		}
-		_ = s.store.DeleteBackupRow(ctx, b.ID)
-	}
 }

@@ -53,16 +53,17 @@ func run(log *slog.Logger) error {
 	}
 
 	cfg := server.Config{
-		Version:            version,
-		Listen:             env.String("SERVERA_LISTEN", ":8080"),
-		BaseDomain:         env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
-		PanelDomain:        env.String("SERVERA_PANEL_DOMAIN", ""),
-		PanelUpstream:      env.String("SERVERA_PANEL_UPSTREAM", ""),
-		DisableTLS:         env.Bool("SERVERA_DISABLE_TLS", false),
-		DevOrigin:          env.String("SERVERA_DEV_ORIGIN", ""),
-		GitHubToken:        env.String("SERVERA_GITHUB_TOKEN", ""),
-		BootstrapNodeName:  env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),
-		BootstrapNodeToken: env.String("SERVERA_BOOTSTRAP_NODE_TOKEN", ""),
+		Version:                 version,
+		Listen:                  env.String("SERVERA_LISTEN", ":8080"),
+		BaseDomain:              env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
+		PanelDomain:             env.String("SERVERA_PANEL_DOMAIN", ""),
+		PanelUpstream:           env.String("SERVERA_PANEL_UPSTREAM", ""),
+		DisableTLS:              env.Bool("SERVERA_DISABLE_TLS", false),
+		DevOrigin:               env.String("SERVERA_DEV_ORIGIN", ""),
+		GitHubToken:             env.String("SERVERA_GITHUB_TOKEN", ""),
+		BootstrapNodeName:       env.String("SERVERA_BOOTSTRAP_NODE_NAME", ""),
+		BootstrapNodeToken:      env.String("SERVERA_BOOTSTRAP_NODE_TOKEN", ""),
+		ControlPlaneDBContainer: env.String("SERVERA_CONTROL_PLANE_DB_CONTAINER", "servera-db"),
 	}
 	return server.New(cfg, pool, box, web.Handler(), log).Run(ctx)
 }

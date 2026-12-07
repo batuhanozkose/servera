@@ -62,8 +62,13 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,
   variables with reference picker, metrics, settings, domains, volumes, backups, data import),
   environments, shared variables, nodes, ⌘K palette, Railway import wizard, dark/light themes
-- ⏳ Next: off-site backups + PITR, GitHub App (webhooks, private repos), multi-node mesh,
-  installer for Ubuntu servers, CLI/MCP; see the milestones below
+- ✅ Off-site backups (SFTP / S3, age-encrypted) with recovery key, continuous WAL archiving and
+  point-in-time recovery for Postgres into a new service ([backups guide](guides/backups.md))
+- ✅ Daily control-plane database backups and a tested disaster-recovery runbook
+  ([disaster recovery](guides/disaster-recovery.md))
+- ✅ Installer for Ubuntu 24.04/26.04 ([installation guide](guides/installation.md)); tested by lint and
+  config validation, a full run on a real server happens at M12
+- ⏳ Next: GitHub App (webhooks, private repos), automated restore drills, multi-node mesh, CLI/MCP
 
 ---
 

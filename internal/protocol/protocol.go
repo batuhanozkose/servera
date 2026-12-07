@@ -15,6 +15,8 @@ package protocol
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/tayfunerbilen/servera/internal/offsite"
 )
 
 // Version is bumped on incompatible changes. The control plane accepts agents
@@ -175,7 +177,11 @@ const (
 	RequestExec     = "exec" // one-off command in a new container (pre-deploy, cron)
 	RequestImportDB = "import_db"
 	// RequestInspectImage pulls an image if needed and reports its exposed ports.
-	RequestInspectImage = "inspect_image"
+	RequestInspectImage  = "inspect_image"
+	RequestOffsiteUpload = "offsite_upload"
+	RequestDeleteBackup  = "delete_backup"
+	RequestShipWAL       = "ship_wal"
+	RequestPITR          = "pitr_prepare"
 )
 
 // ImportDBRequest copies a whole database from a source URL (e.g. a Railway public
@@ -247,19 +253,40 @@ type ExecResult struct {
 	ExitCode int `json:"exitCode"`
 }
 
-// BackupRequest takes a logical backup of a database service.
+// BackupRequest takes a backup of a database service: a logical dump (engine postgres,
+// mysql, redis, mongo) or a physical base backup for PITR (engine postgres-base).
 type BackupRequest struct {
 	BackupID  string            `json:"backupId"`
-	Engine    string            `json:"engine"`    // postgres, mysql, redis, mongo
+	Engine    string            `json:"engine"`
 	Container string            `json:"container"` // running database container
 	Env       map[string]string `json:"env"`
 	Target    string            `json:"target"` // path under the node's backup directory
+	// Offsite, when set, receives an encrypted copy right after the local backup.
+	Offsite    *offsite.Target `json:"offsite,omitempty"`
+	OffsiteKey string          `json:"offsiteKey,omitempty"`
 }
 
 type BackupResult struct {
 	Location  string `json:"location"`
 	SizeBytes int64  `json:"sizeBytes"`
 	SHA256    string `json:"sha256"`
+	// OffsiteError is set when the local backup succeeded but the off-site copy did not;
+	// the control plane retries the upload.
+	OffsiteError string `json:"offsiteError,omitempty"`
+}
+
+// OffsiteUploadRequest (re)uploads an existing local backup file.
+type OffsiteUploadRequest struct {
+	Location string         `json:"location"`
+	Key      string         `json:"key"`
+	Target   offsite.Target `json:"target"`
+}
+
+// OffsiteRef points at an off-site copy and carries the key needed to decrypt it.
+type OffsiteRef struct {
+	Target   offsite.Target `json:"target"`
+	Key      string         `json:"key"`
+	Identity string         `json:"identity"`
 }
 
 type RestoreRequest struct {
@@ -269,6 +296,55 @@ type RestoreRequest struct {
 	Env       map[string]string `json:"env"`
 	Location  string            `json:"location"`
 	SHA256    string            `json:"sha256"`
+	// Offsite is used when the local file is missing (e.g. the node was replaced).
+	Offsite *OffsiteRef `json:"offsite,omitempty"`
+}
+
+// DeleteBackupRequest removes a backup locally and off-site.
+type DeleteBackupRequest struct {
+	Location   string          `json:"location"`
+	Offsite    *offsite.Target `json:"offsite,omitempty"`
+	OffsiteKey string          `json:"offsiteKey,omitempty"`
+}
+
+// ShipWALRequest copies archived WAL segments of a Postgres container off-site and
+// prunes local segments older than RetainDays.
+type ShipWALRequest struct {
+	Container  string          `json:"container"`
+	ArchiveDir string          `json:"archiveDir"`
+	Offsite    *offsite.Target `json:"offsite,omitempty"`
+	Prefix     string          `json:"prefix"` // off-site key prefix, e.g. wal/<env>/<service>
+	RetainDays int             `json:"retainDays"`
+}
+
+type ShipWALResult struct {
+	Shipped     int    `json:"shipped"`
+	LastShipped string `json:"lastShipped"`
+	Pruned      int    `json:"pruned"`
+}
+
+// PITRRequest prepares a new, empty Postgres volume so that the database starts by
+// recovering a base backup up to TargetTime and then promotes.
+type PITRRequest struct {
+	Image      string `json:"image"`  // Postgres image of the new service
+	Volume     string `json:"volume"` // docker volume of the new service
+	MountPath  string `json:"mountPath"`
+	PGData     string `json:"pgdata"`
+	TargetTime string `json:"targetTime"` // RFC 3339
+	// Base backup: local file, or off-site copy when missing locally.
+	BaseLocation string      `json:"baseLocation"`
+	BaseSHA256   string      `json:"baseSha256"`
+	BaseOffsite  *OffsiteRef `json:"baseOffsite,omitempty"`
+	// WAL: from the source container's archive if it is running, plus off-site segments.
+	SourceContainer  string          `json:"sourceContainer,omitempty"`
+	SourceArchiveDir string          `json:"sourceArchiveDir"`
+	WALOffsite       *offsite.Target `json:"walOffsite,omitempty"`
+	WALPrefix        string          `json:"walPrefix,omitempty"`
+	Identity         string          `json:"identity,omitempty"`
+}
+
+type PITRResult struct {
+	WALSegments int `json:"walSegments"`
 }
 
 // Result ends a request.
