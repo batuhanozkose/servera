@@ -9,7 +9,7 @@ import {
   type NodeProps,
   type NodeTypes,
 } from '@xyflow/react'
-import { Globe, HardDrive, Plus } from 'lucide-react'
+import { Globe, HardDrive, Plus, Server } from 'lucide-react'
 import { memo, useEffect, useMemo } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { serviceKindLabel } from '@/lib/serviceKind'
@@ -17,12 +17,13 @@ import { StatusDot } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { bytes, megabytes, percent } from '@/lib/format'
-import { useUpdateService } from '@/lib/queries'
+import { useNodes, useUpdateService } from '@/lib/queries'
 import { serviceStatusInfo, toneText } from '@/lib/status'
 import type { CanvasService } from '@/lib/types'
 import { layoutPositions, NODE_WIDTH } from './canvasLayout'
 
-type ServiceNodeData = { item: CanvasService }
+/** nodeName is set only when the installation has more than one node. */
+type ServiceNodeData = { item: CanvasService; nodeName?: string }
 type ServiceNodeType = Node<ServiceNodeData, 'service'>
 
 export function ProjectCanvas({
@@ -42,6 +43,11 @@ export function ProjectCanvas({
   const [nodes, setNodes, onNodesChange] = useNodesState<ServiceNodeType>([])
   const update = useUpdateService(projectId)
   const positions = useMemo(() => layoutPositions(services), [services])
+  const clusterNodes = useNodes(10_000)
+  const nodeNames = useMemo(() => {
+    const list = clusterNodes.data ?? []
+    return list.length > 1 ? new Map(list.map((n) => [n.id, n.name])) : null
+  }, [clusterNodes.data])
 
   // Merge fresh server data into the controlled nodes without disturbing a drag in progress.
   useEffect(() => {
@@ -56,7 +62,7 @@ export function ProjectCanvas({
           id,
           type: 'service' as const,
           position: keepLocal ? existing.position : serverPos,
-          data: { item },
+          data: { item, nodeName: item.deployment?.nodeId ? nodeNames?.get(item.deployment.nodeId) : undefined },
           selected: id === selectedId,
           width: NODE_WIDTH,
           dragging: existing?.dragging,
@@ -65,7 +71,7 @@ export function ProjectCanvas({
     })
     // update.isPending intentionally omitted: it only guards against snapping back mid-save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [services, positions, selectedId, setNodes])
+  }, [services, positions, selectedId, nodeNames, setNodes])
 
   return (
     <div className="h-full w-full" aria-label="Project canvas">
@@ -149,7 +155,7 @@ function KeepSelectedVisible({ selectedId }: { selectedId: string | undefined })
 }
 
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
-  const { item } = data
+  const { item, nodeName } = data
   const { service, config, deployment, domains, volumes } = item
   const status = serviceStatusInfo(deployment)
   const domain = domains[0]
@@ -189,9 +195,17 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
         </p>
       ) : null}
       <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px]">
-        <span className={cn('inline-flex items-center gap-1.5 font-medium', toneText[status.tone])}>
-          <StatusDot info={status} />
-          {status.label}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={cn('inline-flex shrink-0 items-center gap-1.5 font-medium', toneText[status.tone])}>
+            <StatusDot info={status} />
+            {status.label}
+          </span>
+          {nodeName && (
+            <span className="inline-flex min-w-0 items-center gap-1 text-fg-subtle" title={`Runs on ${nodeName}`}>
+              <Server className="size-3 shrink-0" />
+              <span className="truncate">{nodeName}</span>
+            </span>
+          )}
         </span>
         {running && (
           <span className="flex items-center gap-2 font-mono text-[10.5px] text-fg-muted tabular-nums">

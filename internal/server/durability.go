@@ -127,7 +127,7 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 	if err != nil {
 		return b, err
 	}
-	_ = s.store.SetBackupRunning(ctx, b.ID)
+	_ = s.store.SetBackupRunning(ctx, b.ID, *dep.NodeID)
 	env, err := s.store.DeploymentEnv(ctx, dep.ID)
 	if err != nil {
 		return b, err
@@ -227,7 +227,7 @@ func (s *Server) pruneBackups(ctx context.Context) {
 	}
 	target, _ := s.backupTarget(ctx)
 	for _, b := range expired {
-		node := s.anyNodeFor(ctx, b.ServiceID, b.EnvironmentID)
+		node := s.backupNode(ctx, b)
 		if node == uuid.Nil {
 			continue
 		}
@@ -240,6 +240,14 @@ func (s *Server) pruneBackups(ctx context.Context) {
 		}
 		_ = s.store.DeleteBackupRow(ctx, b.ID)
 	}
+}
+
+// backupNode is the node holding a backup's local file (older backups: the service's node).
+func (s *Server) backupNode(ctx context.Context, b Backup) uuid.UUID {
+	if b.NodeID != nil {
+		return *b.NodeID
+	}
+	return s.anyNodeFor(ctx, b.ServiceID, b.EnvironmentID)
 }
 
 // anyNodeFor returns the node of a service's active deployment, else any online node.
@@ -278,9 +286,9 @@ func (s *Server) retryOffsite(ctx context.Context, target offsite.Target) {
 		return
 	}
 	for _, b := range pending {
-		node := s.anyNodeFor(ctx, b.ServiceID, b.EnvironmentID)
-		if node == uuid.Nil {
-			return
+		node := s.backupNode(ctx, b)
+		if node == uuid.Nil || !s.hub.Online(node) {
+			continue // the node holding the file is offline; retry later
 		}
 		key := b.OffsiteKey
 		if key == "" {
@@ -400,6 +408,12 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 		Image: tpl.Image, Volume: vols[0].DockerName(), MountPath: tpl.MountPath, PGData: postgresPGData,
 		TargetTime: target.UTC().Format(time.RFC3339), BaseLocation: base.Location, BaseSHA256: base.SHA256,
 		BaseOffsite: s.offsiteRef(ctx, base), SourceArchiveDir: walArchiveDir, Identity: identity,
+	}
+	if base.NodeID != nil && *base.NodeID != node {
+		req.BaseLocation = "" // the local file is on another node: use the off-site copy
+		if req.BaseOffsite == nil {
+			return nsv, errors.New("the base backup is on another node and has no off-site copy; configure off-site storage or restore on that node")
+		}
 	}
 	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.NodeID != nil && *dep.NodeID == node {
 		req.SourceContainer = workloadName(src.Slug, dep.ID, 0)

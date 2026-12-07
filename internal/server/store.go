@@ -150,6 +150,7 @@ type Volume struct {
 	NodeID        *uuid.UUID `json:"nodeId"`
 	UsedBytes     int64      `json:"usedBytes"`
 	CreatedAt     time.Time  `json:"createdAt"`
+	MovedFromNode *uuid.UUID `json:"movedFromNode"`
 }
 
 // DockerName is the name of the Docker volume backing this volume.
@@ -168,14 +169,18 @@ type Domain struct {
 }
 
 type Node struct {
-	ID         uuid.UUID       `json:"id"`
-	Name       string          `json:"name"`
-	Status     string          `json:"status"`
-	Address    string          `json:"address"`
-	Version    string          `json:"version"`
-	Capacity   json.RawMessage `json:"capacity"`
-	LastSeenAt *time.Time      `json:"lastSeenAt"`
-	CreatedAt  time.Time       `json:"createdAt"`
+	ID           uuid.UUID       `json:"id"`
+	Name         string          `json:"name"`
+	Status       string          `json:"status"`
+	Address      string          `json:"address"`
+	Version      string          `json:"version"`
+	Capacity     json.RawMessage `json:"capacity"`
+	LastSeenAt   *time.Time      `json:"lastSeenAt"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	MeshIndex    *int            `json:"meshIndex"`
+	WGPublicKey  string          `json:"-"`
+	MeshEndpoint string          `json:"meshEndpoint"`
+	Schedulable  bool            `json:"schedulable"`
 }
 
 type Backup struct {
@@ -195,6 +200,7 @@ type Backup struct {
 	OffsiteStatus string     `json:"offsiteStatus"` // none | pending | uploaded | failed
 	OffsiteDetail string     `json:"offsiteDetail"`
 	OffsiteAt     *time.Time `json:"offsiteAt"`
+	NodeID        *uuid.UUID `json:"nodeId"` // where the local file is
 }
 
 type LogLine struct {
@@ -687,11 +693,11 @@ func (s *Store) UpsertVariables(ctx context.Context, projectID, envID uuid.UUID,
 
 // ---- volumes ------------------------------------------------------------------------
 
-const volumeCols = `id,project_id,environment_id,service_id,name,mount_path,node_id,used_bytes,created_at`
+const volumeCols = `id,project_id,environment_id,service_id,name,mount_path,node_id,used_bytes,created_at,moved_from_node`
 
 func scanVolume(r pgx.Row) (Volume, error) {
 	var v Volume
-	err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &v.ServiceID, &v.Name, &v.MountPath, &v.NodeID, &v.UsedBytes, &v.CreatedAt)
+	err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &v.ServiceID, &v.Name, &v.MountPath, &v.NodeID, &v.UsedBytes, &v.CreatedAt, &v.MovedFromNode)
 	return v, mapErr(err)
 }
 
@@ -919,7 +925,7 @@ func (s *Store) ScheduledInstances(ctx context.Context) ([]ServiceInstance, erro
 // ExpiredBackups returns successful backups older than their service's retention.
 func (s *Store) ExpiredBackups(ctx context.Context) ([]Backup, error) {
 	rows, err := s.db.Query(ctx, `SELECT b.id,b.service_id,b.environment_id,b.kind,b.trigger,b.status,b.status_detail,b.location,b.size_bytes,b.sha256,b.created_at,b.finished_at,
-		b.offsite_key,b.offsite_status,b.offsite_detail,b.offsite_at
+		b.offsite_key,b.offsite_status,b.offsite_detail,b.offsite_at,b.node_id
 		FROM backups b JOIN service_instances si ON si.service_id=b.service_id AND si.environment_id=b.environment_id
 		WHERE b.status IN ('succeeded','failed') AND b.trigger='schedule'
 		AND b.created_at < now() - make_interval(days => coalesce((si.config->'backup'->>'retentionDays')::int, 14))`)
@@ -1000,12 +1006,94 @@ func (s *Store) DeploymentLogs(ctx context.Context, deploymentID uuid.UUID, afte
 
 // ---- nodes ----------------------------------------------------------------------------
 
-const nodeCols = `id,name,status,address,version,capacity,last_seen_at,created_at`
+const nodeCols = `id,name,status,address,version,capacity,last_seen_at,created_at,mesh_index,wg_public_key,mesh_endpoint,schedulable`
 
 func scanNode(r pgx.Row) (Node, error) {
 	var n Node
-	err := r.Scan(&n.ID, &n.Name, &n.Status, &n.Address, &n.Version, &n.Capacity, &n.LastSeenAt, &n.CreatedAt)
+	err := r.Scan(&n.ID, &n.Name, &n.Status, &n.Address, &n.Version, &n.Capacity, &n.LastSeenAt, &n.CreatedAt,
+		&n.MeshIndex, &n.WGPublicKey, &n.MeshEndpoint, &n.Schedulable)
 	return n, mapErr(err)
+}
+
+func (s *Store) GetNode(ctx context.Context, id uuid.UUID) (Node, error) {
+	return scanNode(s.db.QueryRow(ctx, `SELECT `+nodeCols+` FROM nodes WHERE id=$1`, id))
+}
+
+// SetNodeMesh records a node's WireGuard key and endpoint and gives it a mesh index
+// (the smallest free one) if it has none.
+func (s *Store) SetNodeMesh(ctx context.Context, id uuid.UUID, publicKey, endpoint string) (int, error) {
+	var idx int
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `LOCK TABLE nodes IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE nodes SET wg_public_key=$2, mesh_endpoint=coalesce(nullif($3,''),mesh_endpoint) WHERE id=$1`, id, publicKey, endpoint); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE nodes SET mesh_index = coalesce(mesh_index, (
+			SELECT min(i) FROM generate_series(1,126) i WHERE i NOT IN (SELECT mesh_index FROM nodes WHERE mesh_index IS NOT NULL)))
+			WHERE id=$1 RETURNING mesh_index`, id).Scan(&idx)
+	})
+	return idx, err
+}
+
+func (s *Store) SetNodeSchedulable(ctx context.Context, id uuid.UUID, v bool) error {
+	_, err := s.db.Exec(ctx, `UPDATE nodes SET schedulable=$2, updated_at=now() WHERE id=$1`, id, v)
+	return err
+}
+
+func (s *Store) DeleteNode(ctx context.Context, id uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM nodes WHERE id=$1`, id)
+	return err
+}
+
+// EnsureNodeNetwork returns the routable subnet of an environment's network on a node,
+// allocating the next free /24 in 10.(128+index).0.0/16 on first use.
+func (s *Store) EnsureNodeNetwork(ctx context.Context, nodeID uuid.UUID, meshIndex int, envID uuid.UUID) (string, error) {
+	var subnet string
+	err := s.db.QueryRow(ctx, `SELECT subnet::text FROM node_networks WHERE node_id=$1 AND environment_id=$2`, nodeID, envID).Scan(&subnet)
+	if err == nil {
+		return subnet, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	err = s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `LOCK TABLE node_networks IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT subnet::text FROM node_networks WHERE node_id=$1 AND environment_id=$2`, nodeID, envID).Scan(&subnet); err == nil {
+			return nil
+		}
+		var k int
+		if err := tx.QueryRow(ctx, `SELECT min(k) FROM generate_series(0,255) k WHERE NOT EXISTS (
+			SELECT 1 FROM node_networks WHERE node_id=$1 AND subnet = format('10.%s.%s.0/24', 128+$2::int, k)::cidr)`, nodeID, meshIndex).Scan(&k); err != nil {
+			return fmt.Errorf("no free subnet on node: %w", err)
+		}
+		subnet = fmt.Sprintf("10.%d.%d.0/24", 128+meshIndex, k)
+		_, err := tx.Exec(ctx, `INSERT INTO node_networks (node_id, environment_id, subnet) VALUES ($1,$2,$3)`, nodeID, envID, subnet)
+		return err
+	})
+	return subnet, err
+}
+
+// EnvironmentSubnets returns every node's subnet of an environment.
+func (s *Store) EnvironmentSubnets(ctx context.Context, envID uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT node_id, subnet::text FROM node_networks WHERE environment_id=$1`, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var sn string
+		if err := rows.Scan(&id, &sn); err != nil {
+			return nil, err
+		}
+		out[id] = sn
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
@@ -1043,12 +1131,12 @@ func (s *Store) NodeSeen(ctx context.Context, id uuid.UUID, status, version, add
 // ---- backups --------------------------------------------------------------------------
 
 const backupCols = `id,service_id,environment_id,kind,trigger,status,status_detail,location,size_bytes,sha256,created_at,finished_at,
-	offsite_key,offsite_status,offsite_detail,offsite_at`
+	offsite_key,offsite_status,offsite_detail,offsite_at,node_id`
 
 func scanBackup(r pgx.Row) (Backup, error) {
 	var b Backup
 	err := r.Scan(&b.ID, &b.ServiceID, &b.EnvironmentID, &b.Kind, &b.Trigger, &b.Status, &b.StatusDetail, &b.Location, &b.SizeBytes, &b.SHA256, &b.CreatedAt, &b.FinishedAt,
-		&b.OffsiteKey, &b.OffsiteStatus, &b.OffsiteDetail, &b.OffsiteAt)
+		&b.OffsiteKey, &b.OffsiteStatus, &b.OffsiteDetail, &b.OffsiteAt, &b.NodeID)
 	return b, mapErr(err)
 }
 
@@ -1115,8 +1203,8 @@ func (s *Store) FinishBackup(ctx context.Context, id uuid.UUID, status, detail, 
 	return err
 }
 
-func (s *Store) SetBackupRunning(ctx context.Context, id uuid.UUID) error {
-	_, err := s.db.Exec(ctx, `UPDATE backups SET status='running' WHERE id=$1`, id)
+func (s *Store) SetBackupRunning(ctx context.Context, id, nodeID uuid.UUID) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET status='running', node_id=$2 WHERE id=$1`, id, nodeID)
 	return err
 }
 

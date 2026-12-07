@@ -6,6 +6,7 @@ import type {
   BackupTarget,
   BackupTargetState,
   ControlPlaneBackup,
+  DrainResult,
   Canvas,
   ClusterNode,
   CreateServiceInput,
@@ -17,6 +18,8 @@ import type {
   ImportRequest,
   ImportResult,
   Me,
+  MoveResult,
+  NodeJoin,
   Project,
   ProjectDetail,
   ProjectListItem,
@@ -128,6 +131,13 @@ export const api = {
   // catalog
   templates: () => request<Template[]>('GET', '/templates'),
   nodes: () => request<ClusterNode[]>('GET', '/nodes'),
+  createNode: (name: string) => request<NodeJoin>('POST', '/nodes', { body: { name } }),
+  updateNode: (id: UUID, input: { schedulable: boolean }) =>
+    request<ClusterNode>('PATCH', `/nodes/${id}`, { body: input }),
+  /** Cordons the node and redeploys its stateless services elsewhere. */
+  drainNode: (id: UUID) => request<DrainResult>('POST', `/nodes/${id}/drain`),
+  rotateNodeToken: (id: UUID) => request<NodeJoin>('POST', `/nodes/${id}/token`),
+  deleteNode: (id: UUID) => request<void>('DELETE', `/nodes/${id}`),
 
   // projects
   projects: () => request<ProjectListItem[]>('GET', '/projects'),
@@ -214,6 +224,10 @@ export const api = {
   railwayProjects: (token: string) => request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } }),
   railwayPlan: (input: ImportRequest) => request<ImportPlan>('POST', '/import/railway/plan', { body: input }),
   railwayImport: (input: ImportRequest) => request<ImportResult>('POST', '/import/railway', { body: input }),
+
+  /** Moves a service (and its volume) to another node; returns after a volume copy completes. */
+  moveService: (id: UUID, environmentId: UUID, nodeId: UUID) =>
+    request<MoveResult>('POST', `/services/${id}/move`, { query: env(environmentId), body: { nodeId } }),
 
   // deployments
   deployment: (id: UUID) => request<DeploymentDetail>('GET', `/deployments/${id}`),

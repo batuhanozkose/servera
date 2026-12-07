@@ -33,6 +33,7 @@ ENTRYPOINT ["/usr/local/bin/servera-server"]
 # The agent talks to the Docker socket and runs git for checkouts, so it runs as root
 # inside its container; it is the only Servera component with host-level access.
 FROM alpine:3.23 AS agent
-RUN apk add --no-cache ca-certificates tzdata git openssh-client
+# wireguard-tools, iproute2 and iptables are used by the mesh helper (same image).
+RUN apk add --no-cache ca-certificates tzdata git openssh-client wireguard-tools iproute2 iptables ip6tables
 COPY --from=build /out/servera-agent /usr/local/bin/servera-agent
 ENTRYPOINT ["/usr/local/bin/servera-agent"]

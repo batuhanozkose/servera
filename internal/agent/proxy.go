@@ -1,0 +1,233 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// ---- TCP proxy for services on other nodes ---------------------------------------------------
+
+// RunProxy forwards TCP connections from listen to target until ctx is done. It runs as the
+// entrypoint of proxy containers ("servera-agent proxy").
+func RunProxy(ctx context.Context, listen, target string, log *slog.Logger) error {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	log.Info("proxy listening", "listen", listen, "target", target)
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		go func() {
+			defer c.Close()
+			d := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+			up, err := d.DialContext(ctx, "tcp", target)
+			if err != nil {
+				log.Warn("proxy dial", "target", target, "err", err)
+				return
+			}
+			defer up.Close()
+			var wg sync.WaitGroup
+			wg.Add(2)
+			pipe := func(dst, src net.Conn) {
+				defer wg.Done()
+				_, _ = io.Copy(dst, src)
+				if tc, ok := dst.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+				}
+			}
+			go pipe(up, c)
+			go pipe(c, up)
+			wg.Wait()
+		}()
+	}
+}
+
+func proxyHash(p protocol.Proxy) string {
+	raw, _ := json.Marshal(p)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:12])
+}
+
+// applyProxies converges proxy containers to the desired list.
+func (r *Runtime) applyProxies(ctx context.Context, image string, proxies []protocol.Proxy) error {
+	res, err := r.docker.ContainerList(ctx, client.ContainerListOptions{
+		All:     true,
+		Filters: client.Filters{}.Add("label", LabelManaged+"=true").Add("label", LabelKind+"=proxy"),
+	})
+	if err != nil {
+		return err
+	}
+	existing := map[string]container.Summary{}
+	for _, c := range res.Items {
+		existing[strings.TrimPrefix(c.Names[0], "/")] = c
+	}
+	imageID := ""
+	if len(proxies) > 0 {
+		if err := r.ensureImage(ctx, image); err != nil {
+			return err
+		}
+		if img, err := r.docker.ImageInspect(ctx, image); err == nil {
+			imageID = img.ID
+		}
+	}
+	var errs []error
+	want := map[string]bool{}
+	for _, p := range proxies {
+		want[p.Name] = true
+		hash := proxyHash(p) + "-" + strings.TrimPrefix(imageID, "sha256:")[:min(12, len(strings.TrimPrefix(imageID, "sha256:")))]
+		if cur, ok := existing[p.Name]; ok {
+			if cur.Labels[LabelConfigHash] == hash && cur.State == container.StateRunning {
+				continue
+			}
+			_ = r.removeContainer(ctx, cur.ID, 1)
+		}
+		created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Name:  p.Name,
+			Image: image,
+			Config: &container.Config{
+				Entrypoint: []string{"servera-agent", "proxy", "--listen", ":" + strconv.Itoa(p.Port), "--target", p.Target},
+				Labels:     map[string]string{LabelManaged: "true", LabelKind: "proxy", LabelConfigHash: hash},
+			},
+			HostConfig: &container.HostConfig{
+				RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyAlways},
+				SecurityOpt:    []string{"no-new-privileges:true"},
+				ReadonlyRootfs: true,
+			},
+			NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
+				p.Network: {Aliases: p.Aliases},
+			}},
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("proxy %s: %w", p.Name, err))
+			continue
+		}
+		if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for name, c := range existing {
+		if !want[name] {
+			_ = r.removeContainer(ctx, c.ID, 1)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ---- volume transfer between nodes -------------------------------------------------------------
+
+// runHostOneOff runs the agent image with the host network and a volume mounted at /data,
+// waits for it to exit and returns its output (the JSON result on the last line).
+func (r *Runtime) runHostOneOff(ctx context.Context, image, name, volume string, args []string, timeout time.Duration) (string, error) {
+	if err := r.ensureImage(ctx, image); err != nil {
+		return "", err
+	}
+	_, _ = r.docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name:  name,
+		Image: image,
+		Config: &container.Config{
+			Entrypoint: append([]string{"servera-agent"}, args...),
+			Labels:     map[string]string{LabelManaged: "true", LabelKind: "exec"},
+		},
+		HostConfig: &container.HostConfig{
+			NetworkMode: "host",
+			Binds:       []string{volume + ":/data"},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true})
+	}()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	wait := r.docker.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
+	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		return "", err
+	}
+	var code int64
+	select {
+	case res := <-wait.Result:
+		code = res.StatusCode
+	case err := <-wait.Error:
+		return "", err
+	case <-ctx.Done():
+		return "", fmt.Errorf("transfer timed out after %s", timeout)
+	}
+	var out strings.Builder
+	_ = r.StreamLogsByID(context.Background(), created.ID, name, func(l protocol.LogLine) { out.WriteString(l.Line + "\n") })
+	if code != 0 {
+		return "", fmt.Errorf("transfer failed (exit %d): %s", code, lastLines(out.String(), 5))
+	}
+	return out.String(), nil
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+func parseTransferResult(out string) (*protocol.VolumeTransferResult, error) {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var res protocol.VolumeTransferResult
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &res); err != nil {
+		return nil, fmt.Errorf("unexpected transfer output: %s", lastLines(out, 3))
+	}
+	return &res, nil
+}
+
+func (r *Runtime) VolumeReceive(ctx context.Context, image string, req protocol.VolumeReceiveRequest) (*protocol.VolumeTransferResult, error) {
+	if err := r.ensureVolume(ctx, req.Volume); err != nil {
+		return nil, err
+	}
+	args := []string{"volume-receive", "--listen", req.Listen, "--token", req.Token, "--dir", "/data"}
+	if req.Replace {
+		args = append(args, "--replace")
+	}
+	out, err := r.runHostOneOff(ctx, image, "srv-receive-"+strings.TrimPrefix(req.Volume, "servera-vol-"), req.Volume, args, 6*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	return parseTransferResult(out)
+}
+
+func (r *Runtime) VolumeSend(ctx context.Context, image string, req protocol.VolumeSendRequest) (*protocol.VolumeTransferResult, error) {
+	out, err := r.runHostOneOff(ctx, image, "srv-send-"+strings.TrimPrefix(req.Volume, "servera-vol-"), req.Volume,
+		[]string{"volume-send", "--to", req.Target, "--token", req.Token, "--dir", "/data"}, 6*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	return parseTransferResult(out)
+}

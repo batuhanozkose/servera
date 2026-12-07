@@ -1,0 +1,66 @@
+# Servera worker node: agent, edge proxy and builder. Installed by
+# `install.sh --join <url> --node-token <token>` to /opt/servera.
+
+name: servera
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  servera-agent:
+    <<: [*restart, *logging]
+    image: ${SERVERA_AGENT_IMAGE:-servera/agent:local}
+    container_name: servera-agent
+    depends_on: [servera-buildkit, servera-edge]
+    environment:
+      SERVERA_SERVER_URL: ${SERVERA_SERVER_URL:?}
+      SERVERA_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?}
+      SERVERA_BUILDKIT_ADDR: tcp://servera-buildkit:1234
+      SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
+      SERVERA_ASK_URL: http://servera-agent:9090/ask
+      SERVERA_ACME_EMAIL: ${SERVERA_ACME_EMAIL:-}
+      SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:-servera/agent:local}
+      SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:?}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/servera:/var/lib/servera
+      - servera-edge-admin:/run/servera-edge
+    networks: [servera-system]
+
+  servera-edge:
+    <<: [*restart, *logging]
+    image: caddy:2.11-alpine
+    container_name: servera-edge
+    command: ["caddy", "run", "--config", "/etc/servera/caddy.json", "--resume"]
+    volumes:
+      - ./caddy.json:/etc/servera/caddy.json:ro
+      - servera-edge-data:/data
+      - servera-edge-config:/config
+      - servera-edge-admin:/run/servera-edge
+    ports: ["80:80", "443:443", "443:443/udp"]
+    networks: [servera-system]
+
+  servera-buildkit:
+    <<: [*restart, *logging]
+    image: moby/buildkit:v0.35.1
+    container_name: servera-buildkit
+    privileged: true
+    command: ["--addr", "tcp://0.0.0.0:1234"]
+    volumes:
+      - servera-buildkit:/var/lib/buildkit
+    networks: [servera-system]
+
+networks:
+  servera-system:
+    name: servera-system
+
+volumes:
+  servera-edge-data:
+  servera-edge-config:
+  servera-edge-admin:
+  servera-buildkit:

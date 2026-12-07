@@ -14,8 +14,9 @@ record supersedes an earlier one.
 | [0006](0006-builds.md) | Builds: BuildKit with Railpack or Dockerfile | Accepted |
 | [0007](0007-data-durability.md) | Data durability | Accepted (staged rollout) |
 | [0008](0008-control-plane-state.md) | Control-plane state in PostgreSQL | Accepted |
-| [0009](0009-networking.md) | Private networking | Accepted / Proposed (multi-node) |
+| [0009](0009-networking.md) | Private networking | Accepted (refined by 0011) |
 | [0010](0010-license.md) | License | Proposed |
+| [0011](0011-multi-node.md) | Multi-node: WireGuard mesh, routed subnets, proxies | Accepted |
 
 ## Template
 

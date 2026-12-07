@@ -16,6 +16,7 @@ import (
 
 	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/protocol"
+	"github.com/tayfunerbilen/servera/scripts"
 )
 
 // ---- helpers --------------------------------------------------------------------------
@@ -145,6 +146,10 @@ func (s *Server) routes() http.Handler {
 	})
 	r.Get("/api/agent/connect", s.hub.handleConnect)
 	r.Post("/api/github/webhook", s.githubWebhook)
+	r.Get("/install.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		_, _ = w.Write(scripts.Installer)
+	})
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.getSetup)
@@ -158,6 +163,11 @@ func (s *Server) routes() http.Handler {
 			r.Post("/tokens", s.createToken)
 			r.Get("/templates", s.listTemplates)
 			r.Get("/nodes", s.listNodes)
+			r.Post("/nodes", s.createNode)
+			r.Patch("/nodes/{nodeID}", s.updateNode)
+			r.Post("/nodes/{nodeID}/drain", s.drainNode)
+			r.Post("/nodes/{nodeID}/token", s.rotateNodeToken)
+			r.Delete("/nodes/{nodeID}", s.deleteNode)
 			r.Post("/import/railway/projects", s.importRailwayProjects)
 			r.Post("/import/railway/plan", s.importRailwayPlan)
 			r.Post("/import/railway", s.importRailway)
@@ -204,6 +214,7 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/import-data", s.importData)
 			r.Post("/services/{serviceID}/base-backups", s.createBaseBackup)
 			r.Post("/services/{serviceID}/pitr", s.pitr)
+			r.Post("/services/{serviceID}/move", s.moveService)
 			r.Get("/services/{serviceID}/recovery", s.recoveryInfo)
 
 			r.Get("/deployments/{deploymentID}", s.getDeployment)

@@ -57,6 +57,8 @@ services:
       SERVERA_BUILDKIT_ADDR: tcp://servera-buildkit:1234
       SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
       SERVERA_ASK_URL: http://servera-agent:9090/ask
+      SERVERA_AGENT_IMAGE: servera/agent:dev
+      SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - servera-data:/var/lib/servera

@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -18,6 +20,15 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// Subcommands run inside helper containers started by the agent.
+	if len(os.Args) > 1 {
+		if err := subcommand(ctx, log, os.Args[1], os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	token, err := env.Required("SERVERA_NODE_TOKEN")
 	if err != nil {
@@ -35,6 +46,8 @@ func main() {
 		AskURL:           env.String("SERVERA_ASK_URL", "http://servera-agent:9090/ask"),
 		DataDir:          env.String("SERVERA_DATA_DIR", "/var/lib/servera"),
 		SystemContainers: env.List("SERVERA_SYSTEM_CONTAINERS", []string{"servera-edge", "servera-agent"}),
+		AgentImage:       env.String("SERVERA_AGENT_IMAGE", "servera/agent:dev"),
+		MeshEndpoint:     env.String("SERVERA_MESH_ENDPOINT", ""),
 	}
 	a, err := agent.New(cfg, log)
 	if err != nil {
@@ -45,4 +58,31 @@ func main() {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
+}
+
+func subcommand(ctx context.Context, log *slog.Logger, name string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	switch name {
+	case "proxy":
+		listen := fs.String("listen", "", "address to listen on")
+		target := fs.String("target", "", "ip:port to forward to")
+		_ = fs.Parse(args)
+		return agent.RunProxy(ctx, *listen, *target, log)
+	case "mesh-apply":
+		return agent.MeshApply(os.Stdin)
+	case "volume-receive":
+		listen := fs.String("listen", "", "mesh address to listen on")
+		token := fs.String("token", "", "one-time transfer token")
+		dir := fs.String("dir", "/data", "target directory")
+		replace := fs.Bool("replace", false, "overwrite a stale copy")
+		_ = fs.Parse(args)
+		return agent.VolumeReceiveMain(ctx, *listen, *token, *dir, *replace)
+	case "volume-send":
+		to := fs.String("to", "", "receiver address")
+		token := fs.String("token", "", "one-time transfer token")
+		dir := fs.String("dir", "/data", "source directory")
+		_ = fs.Parse(args)
+		return agent.VolumeSendMain(ctx, *to, *token, *dir)
+	}
+	return fmt.Errorf("unknown command %q", name)
 }

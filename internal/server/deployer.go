@@ -456,13 +456,12 @@ func (s *Server) placeService(ctx context.Context, serviceID, envID uuid.UUID) (
 	}
 	var node uuid.UUID
 	if inst.NodeID != nil && s.hub.Online(*inst.NodeID) {
-		node = *inst.NodeID
+		node = *inst.NodeID // stays where it is, even on a cordoned node
 	} else {
-		online := s.hub.OnlineNodes()
-		if len(online) == 0 {
-			return uuid.Nil, errors.New("no node is online to run this deployment")
+		var err error
+		if node, err = s.pickNode(ctx, uuid.Nil); err != nil {
+			return uuid.Nil, errors.New("no schedulable node is online to run this deployment")
 		}
-		node = s.leastLoaded(online)
 	}
 	if err := s.store.SetInstanceNode(ctx, serviceID, envID, node); err != nil {
 		return uuid.Nil, err

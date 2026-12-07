@@ -71,7 +71,10 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ GitHub App via one-click manifest flow: private repositories, verified webhooks with watch paths,
   commit statuses, repository listing ([GitHub guide](guides/github.md))
 - ✅ Repository picker in the create dialog (repositories the GitHub App can read)
-- ⏳ Next: multi-node (join, WireGuard mesh, placement, moving services and volumes), restore drills, CLI/MCP
+- ✅ Multi-node: join command, WireGuard mesh with routed subnets and cross-node isolation, proxies for
+  private names across nodes, edge routing to any node, placement, cordon/drain, moving services and
+  volumes with checksummed transfer ([multi-node guide](guides/multi-node.md), [ADR 0011](adr/0011-multi-node.md))
+- ⏳ Next: automated restore drills, CLI and MCP server, shared certificate storage across nodes
 
 ---
 

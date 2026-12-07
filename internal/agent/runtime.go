@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,7 +65,7 @@ func NewRuntime(docker *client.Client, log *slog.Logger, systemContainers []stri
 func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	var errs []error
 	for _, n := range ds.Networks {
-		if err := r.ensureNetwork(ctx, n.Name); err != nil {
+		if err := r.ensureNetwork(ctx, n.Name, n.Subnet); err != nil {
 			errs = append(errs, fmt.Errorf("network %s: %w", n.Name, err))
 		}
 	}
@@ -139,18 +140,84 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	return errors.Join(errs...)
 }
 
-func (r *Runtime) ensureNetwork(ctx context.Context, name string) error {
-	if _, err := r.docker.NetworkInspect(ctx, name, client.NetworkInspectOptions{}); err == nil {
-		return nil
+// ensureNetwork creates an environment network with the given subnet (mesh-routable when
+// set). A network that exists with a different subnet is recreated in place: its containers
+// are disconnected and reconnected with the same aliases.
+func (r *Runtime) ensureNetwork(ctx context.Context, name, subnet string) error {
+	insp, err := r.docker.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	if err == nil {
+		if subnet == "" || networkHasSubnet(insp.Network, subnet) {
+			return nil
+		}
+		return r.recreateNetwork(ctx, name, subnet, insp.Network)
 	}
-	_, err := r.docker.NetworkCreate(ctx, name, client.NetworkCreateOptions{
-		Driver: "bridge",
-		Labels: map[string]string{LabelManaged: "true"},
-	})
+	return r.createNetwork(ctx, name, subnet)
+}
+
+func networkHasSubnet(n network.Inspect, subnet string) bool {
+	for _, c := range n.IPAM.Config {
+		if c.Subnet.String() == subnet {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runtime) createNetwork(ctx context.Context, name, subnet string) error {
+	opts := client.NetworkCreateOptions{Driver: "bridge", Labels: map[string]string{LabelManaged: "true"}}
+	if subnet != "" {
+		prefix, err := netip.ParsePrefix(subnet)
+		if err != nil {
+			return err
+		}
+		opts.IPAM = &network.IPAM{Config: []network.IPAMConfig{{Subnet: prefix, Gateway: prefix.Addr().Next()}}}
+		// Containers must be reachable from the mesh; the SERVERA-MESH firewall chain decides
+		// who may reach them (see ADR 0011).
+		opts.Options = map[string]string{"com.docker.network.bridge.gateway_mode_ipv4": "nat-unprotected"}
+	}
+	_, err := r.docker.NetworkCreate(ctx, name, opts)
 	if err != nil && strings.Contains(err.Error(), "already exists") {
 		return nil
 	}
 	return err
+}
+
+func (r *Runtime) recreateNetwork(ctx context.Context, name, subnet string, cur network.Inspect) error {
+	r.log.Warn("recreating network with its mesh subnet", "network", name, "subnet", subnet)
+	type member struct {
+		id      string
+		aliases []string
+	}
+	var members []member
+	for id := range cur.Containers {
+		ci, err := r.docker.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if err != nil {
+			continue
+		}
+		var aliases []string
+		if ci.Container.NetworkSettings != nil {
+			if ep, ok := ci.Container.NetworkSettings.Networks[name]; ok && ep != nil {
+				aliases = ep.Aliases
+			}
+		}
+		members = append(members, member{id: id, aliases: aliases})
+		if _, err := r.docker.NetworkDisconnect(ctx, name, client.NetworkDisconnectOptions{Container: id, Force: true}); err != nil {
+			return fmt.Errorf("disconnect %s: %w", id[:12], err)
+		}
+	}
+	if _, err := r.docker.NetworkRemove(ctx, cur.ID, client.NetworkRemoveOptions{}); err != nil {
+		return err
+	}
+	if err := r.createNetwork(ctx, name, subnet); err != nil {
+		return err
+	}
+	var errs []error
+	for _, m := range members {
+		if err := r.connect(ctx, name, m.id, m.aliases); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (r *Runtime) ensureVolume(ctx context.Context, name string) error {
@@ -165,9 +232,17 @@ func (r *Runtime) ensureVolume(ctx context.Context, name string) error {
 }
 
 func (r *Runtime) connect(ctx context.Context, networkName, containerName string, aliases []string) error {
+	ep := &network.EndpointSettings{Aliases: aliases}
+	for _, sc := range r.systemContainers {
+		if sc == containerName {
+			// System containers keep their default route on their own network; environment
+			// networks are only for reaching workloads.
+			ep.GwPriority = -1
+		}
+	}
 	_, err := r.docker.NetworkConnect(ctx, networkName, client.NetworkConnectOptions{
 		Container:      containerName,
-		EndpointConfig: &network.EndpointSettings{Aliases: aliases},
+		EndpointConfig: ep,
 	})
 	if err != nil && (strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "already attached")) {
 		return nil
@@ -389,7 +464,7 @@ func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
 					} else {
 						lastErr = fmt.Errorf("health check %s: %w", w.Healthcheck.Path, err)
 					}
-				case w.Port > 0:
+				case w.Port > 0 && w.WaitForPort:
 					conn, err := net.DialTimeout("tcp", net.JoinHostPort(w.Name, strconv.Itoa(w.Port)), 3*time.Second)
 					if err == nil {
 						conn.Close()
@@ -397,7 +472,8 @@ func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
 					}
 					lastErr = fmt.Errorf("port %d is not accepting connections", w.Port)
 				default:
-					if started, err := time.Parse(time.RFC3339Nano, st.StartedAt); err == nil && time.Since(started) > 3*time.Second {
+					// No traffic to wait for: healthy once it keeps running for a few seconds.
+					if started, err := time.Parse(time.RFC3339Nano, st.StartedAt); err == nil && time.Since(started) > 5*time.Second {
 						return nil
 					}
 				}
@@ -427,6 +503,13 @@ func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error)
 		ws := protocol.WorkloadStatus{Name: name, DeploymentID: c.Labels[LabelDeployment]}
 		insp, err := r.docker.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
 		if err == nil {
+			if ns := insp.Container.NetworkSettings; ns != nil {
+				for netName, ep := range ns.Networks {
+					if strings.HasPrefix(netName, "servera-env-") && ep != nil && ep.IPAddress.IsValid() {
+						ws.IP = ep.IPAddress.String()
+					}
+				}
+			}
 			st := insp.Container.State
 			ws.Restarts = insp.Container.RestartCount
 			if st != nil {

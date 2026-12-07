@@ -27,6 +27,25 @@ api() { # method path [json]
     -H "Content-Type: application/json" -H "Origin: $URL" ${body:+-d "$body"}
 }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+# svc_exec <service-id> <cmd...>: runs a command in the service's container on whichever
+# node runs it (the host, or the simulated node 2 from scripts/dev-node.sh).
+svc_exec() {
+  local sid=$1 ct
+  shift
+  ct=$(docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
+  if [ -n "$ct" ]; then docker exec "$ct" "$@"; return; fi
+  if [ -n "$(docker ps -q -f name='^servera-node2$')" ]; then
+    ct=$(docker exec servera-node2 docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
+    if [ -n "$ct" ]; then docker exec servera-node2 docker exec "$ct" "$@"; return; fi
+  fi
+  echo "no running container for service $sid" >&2
+  return 1
+}
+# on_agents <cmd...>: runs a shell command in every node's agent container.
+on_agents() {
+  docker exec servera-agent sh -c "$1"
+  if [ -n "$(docker ps -q -f name='^servera-node2$')" ]; then docker exec servera-node2 docker exec servera-agent sh -c "$1"; fi
+}
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
 
@@ -69,8 +88,7 @@ ok "http://$HOST answers"
 step "2. PostgreSQL with backup and restore"
 DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
 wait_deploy "$DB" "$ENV"
-CT=$(docker ps --filter "label=dev.servera.service=$DB" --format '{{.Names}}' | head -1)
-psql() { docker exec "$CT" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$1\""; }
+psql() { svc_exec "$DB" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$1\""; }
 for _ in $(seq 1 30); do psql "select 1" >/dev/null 2>&1 && break; sleep 1; done
 psql "create table smoke(v text); insert into smoke values ('kept')" >/dev/null
 B=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")

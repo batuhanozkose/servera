@@ -42,6 +42,7 @@ services:
       SERVERA_PANEL_DOMAIN: ${SERVERA_PANEL_DOMAIN:?}
       SERVERA_PANEL_UPSTREAM: servera-server:8080
       SERVERA_GITHUB_TOKEN: ${SERVERA_GITHUB_TOKEN:-}
+      SERVERA_PUBLIC_URL: https://${SERVERA_PANEL_DOMAIN}
       SERVERA_BOOTSTRAP_NODE_NAME: ${SERVERA_NODE_NAME:-local}
       SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?}
     # Reachable only from this machine; public traffic goes through the edge.
@@ -60,6 +61,8 @@ services:
       SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
       SERVERA_ASK_URL: http://servera-agent:9090/ask
       SERVERA_ACME_EMAIL: ${SERVERA_ACME_EMAIL:-}
+      SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:-servera/agent:local}
+      SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/servera:/var/lib/servera

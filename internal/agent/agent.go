@@ -37,6 +37,11 @@ type Config struct {
 	DataDir      string // /var/lib/servera
 	// SystemContainers are joined to every environment network (the edge proxy and the agent).
 	SystemContainers []string
+	// AgentImage is this agent's own image; it also runs the mesh helper, proxies and
+	// volume transfers.
+	AgentImage string
+	// MeshEndpoint is how other nodes reach this node's WireGuard port (host:port).
+	MeshEndpoint string
 }
 
 type Agent struct {
@@ -55,6 +60,8 @@ type Agent struct {
 
 	reqMu    sync.Mutex
 	requests map[string]context.CancelFunc
+
+	meshPrivate, meshPublic string
 }
 
 func New(cfg Config, log *slog.Logger) (*Agent, error) {
@@ -67,15 +74,21 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 			return nil, err
 		}
 	}
+	priv, pub, err := meshKeys(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("mesh keys: %w", err)
+	}
 	return &Agent{
-		cfg:      cfg,
-		log:      log,
-		docker:   docker,
-		runtime:  NewRuntime(docker, log, cfg.SystemContainers),
-		edge:     NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
-		builder:  &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker},
-		kick:     make(chan struct{}, 1),
-		requests: map[string]context.CancelFunc{},
+		meshPrivate: priv,
+		meshPublic:  pub,
+		cfg:         cfg,
+		log:         log,
+		docker:      docker,
+		runtime:     NewRuntime(docker, log, cfg.SystemContainers),
+		edge:        NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
+		builder:     &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker},
+		kick:        make(chan struct{}, 1),
+		requests:    map[string]context.CancelFunc{},
 	}, nil
 }
 
@@ -121,6 +134,8 @@ func (a *Agent) session(ctx context.Context) error {
 		AgentVersion:    a.cfg.Version,
 		Hostname:        hostname(),
 		Capacity:        a.capacity(ctx),
+		WGPublicKey:     a.meshPublic,
+		MeshEndpoint:    a.cfg.MeshEndpoint,
 	}); err != nil {
 		return err
 	}
@@ -212,6 +227,14 @@ func (a *Agent) reconcileLoop(ctx context.Context) {
 		}
 		actx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		err := a.runtime.Apply(actx, *ds)
+		if ds.Mesh != nil {
+			if merr := a.runtime.applyMesh(actx, a.cfg.AgentImage, a.meshPrivate, *ds.Mesh, ds.Networks); merr != nil {
+				err = errors.Join(err, fmt.Errorf("mesh: %w", merr))
+			}
+		}
+		if perr := a.runtime.applyProxies(actx, a.cfg.AgentImage, ds.Proxies); perr != nil {
+			err = errors.Join(err, perr)
+		}
 		if eerr := a.edge.Apply(actx, ds.Routes); eerr != nil {
 			err = errors.Join(err, eerr)
 		}
@@ -305,6 +328,16 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.InspectImageRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.InspectImage(ctx, p.Image, logf)
+		}
+	case protocol.RequestVolumeReceive:
+		var p protocol.VolumeReceiveRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.VolumeReceive(ctx, a.cfg.AgentImage, p)
+		}
+	case protocol.RequestVolumeSend:
+		var p protocol.VolumeSendRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.VolumeSend(ctx, a.cfg.AgentImage, p)
 		}
 	case protocol.RequestDeleteBackup:
 		var p protocol.DeleteBackupRequest

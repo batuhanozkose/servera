@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Globe, HardDrive, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ExternalLink, Globe, HardDrive, Plus, Server, Sparkles, Trash2, Truck } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
@@ -12,7 +12,7 @@ import { Field, Input, Select, Switch } from '@/components/ui/Input'
 import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { bytes, relativeTime } from '@/lib/format'
-import { keys, usePutConfig, useServiceConfig, useUpdateService, useDomains, useVolumes } from '@/lib/queries'
+import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig, SourceType } from '@/lib/types'
 import type { ServicePanelContext } from './ServicePanel'
 
@@ -22,6 +22,7 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
   return (
     <div className="flex flex-col gap-8 p-5 pb-24">
       <ServiceNameSection ctx={ctx} />
+      <NodeSection ctx={ctx} />
       {config.isPending ? (
         <SkeletonRows rows={6} />
       ) : config.isError ? (
@@ -71,6 +72,115 @@ function ServiceNameSection({ ctx }: { ctx: ServicePanelContext }) {
           Rename
         </Button>
       </form>
+    </Section>
+  )
+}
+
+// ---- node ---------------------------------------------------------------------------------
+
+function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
+  const { service, deployment, volumes } = ctx.node
+  const nodes = useNodes(10_000)
+  const qc = useQueryClient()
+  const [target, setTarget] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const move = useMutation({
+    mutationFn: (nodeId: string) => api.moveService(service.id, ctx.environment.id, nodeId),
+    meta: { silent: true },
+    onSuccess: (res) => {
+      setConfirm(false)
+      setTarget('')
+      toast.success(`Moving ${service.name} to ${res.node}`, { description: 'A new deployment starts there.' })
+      void qc.invalidateQueries({ queryKey: keys.canvas(ctx.projectId, ctx.environment.id) })
+      void qc.invalidateQueries({ queryKey: keys.serviceScoped(service.id, ctx.environment.id) })
+      void qc.invalidateQueries({ queryKey: keys.nodes })
+    },
+    onError: (err) => {
+      setConfirm(false)
+      toast.error(errorMessage(err))
+    },
+  })
+
+  const list = nodes.data ?? []
+  const current = list.find((n) => n.id === deployment?.nodeId)
+  const candidates = list.filter((n) => n.id !== current?.id && n.online && n.schedulable)
+  const hasVolume = volumes.length > 0
+  const isDatabase = service.kind === 'database'
+  const targetNode = list.find((n) => n.id === target)
+  if (nodes.isPending) return <Skeleton className="h-16 w-full" />
+  if (list.length < 2 && current) {
+    return (
+      <Section title="Node" id="settings-node">
+        <p className="flex items-center gap-2 text-[13px] text-fg-muted">
+          <Server className="size-3.5" /> Runs on <span className="font-medium text-fg">{current.name}</span>, the only node.
+        </p>
+      </Section>
+    )
+  }
+
+  return (
+    <Section
+      title="Node"
+      id="settings-node"
+      description={
+        hasVolume
+          ? 'The service stops, its volume is copied to the target node over the encrypted mesh and verified, then it starts there. A backup is taken first for databases. The old copy stays on the previous node.'
+          : 'The service is redeployed on the target node; traffic switches once it is healthy.'
+      }
+    >
+      <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-[13px]">
+        <Server className="size-3.5 text-fg-muted" />
+        {current ? (
+          <span>
+            Runs on <span className="font-medium">{current.name}</span>
+            {current.meshIndex != null && <span className="font-mono text-xs text-fg-muted"> · 10.127.0.{current.meshIndex}</span>}
+            {!current.online && <span className="text-danger"> · offline</span>}
+          </span>
+        ) : (
+          <span className="text-fg-muted">Not running on any node</span>
+        )}
+      </div>
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (target) setConfirm(true)
+        }}
+      >
+        <Field label="Move to" htmlFor="move-node" className="flex-1" hint={candidates.length ? undefined : 'No other online, schedulable node.'}>
+          <Select id="move-node" value={target} disabled={!candidates.length || move.isPending} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Choose a node…</option>
+            {candidates.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name} ({n.workloads} workloads)
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Button type="submit" icon={<Truck className="size-3.5" />} disabled={!target} loading={move.isPending} className={candidates.length ? undefined : 'mb-[22px]'}>
+          Move
+        </Button>
+      </form>
+      {move.isPending && (
+        <p className="text-xs text-fg-muted" role="status">
+          {hasVolume
+            ? 'Moving… The volume is being copied and verified. This can take a while for large databases; keep this panel open.'
+            : 'Moving…'}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={(o) => !move.isPending && setConfirm(o)}
+        title={`Move ${service.name} to ${targetNode?.name ?? 'another node'}?`}
+        description={
+          hasVolume
+            ? `${service.name} stops while its volume is copied${isDatabase ? ' (after a backup)' : ''}, then starts on ${targetNode?.name}. The old copy stays on ${current?.name ?? 'the previous node'}.`
+            : `${service.name} is redeployed on ${targetNode?.name}.`
+        }
+        confirmLabel="Move service"
+        loading={move.isPending}
+        onConfirm={() => target && move.mutate(target)}
+      />
     </Section>
   )
 }

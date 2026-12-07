@@ -1,0 +1,345 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
+	"golang.org/x/crypto/curve25519"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// The node mesh: a WireGuard interface (servera0), routes to every peer node's container
+// range, and firewall rules that keep environments isolated across nodes. The agent itself
+// is unprivileged; a helper container ("servera-mesh", host network, NET_ADMIN) runs the
+// same binary in mesh-apply mode to change the host's network configuration.
+
+const (
+	MeshInterface     = "servera0"
+	meshContainerName = "servera-mesh"
+	meshChain         = "SERVERA-MESH"
+	// ContainerRange holds every node's environment subnets: 10.(128+N).k.0/24.
+	ContainerRange = "10.128.0.0/9"
+	// MeshRange holds node addresses on the WireGuard interface: 10.127.0.N.
+	MeshRange = "10.127.0.0/16"
+)
+
+// meshKeys loads or creates the node's WireGuard key pair.
+func meshKeys(dataDir string) (private, public string, err error) {
+	path := filepath.Join(dataDir, "mesh", "private.key")
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return "", "", err
+		}
+		// Clamp as WireGuard does.
+		key[0] &= 248
+		key[31] = (key[31] & 127) | 64
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return "", "", err
+		}
+		raw = []byte(base64.StdEncoding.EncodeToString(key))
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			return "", "", err
+		}
+	} else if err != nil {
+		return "", "", err
+	}
+	priv, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(priv) != 32 {
+		return "", "", errors.New("invalid mesh private key")
+	}
+	pub, err := curve25519.X25519(priv, curve25519.Basepoint)
+	if err != nil {
+		return "", "", err
+	}
+	return strings.TrimSpace(string(raw)), base64.StdEncoding.EncodeToString(pub), nil
+}
+
+// meshApplyInput is what the agent sends to the helper's mesh-apply on stdin.
+type meshApplyInput struct {
+	PrivateKey string         `json:"privateKey"`
+	Mesh       protocol.Mesh  `json:"mesh"`
+	Bridges    []bridgeSubnet `json:"bridges"`
+}
+
+type bridgeSubnet struct {
+	Interface string `json:"interface"` // br-<network id prefix>
+	Subnet    string `json:"subnet"`
+}
+
+// ensureMeshContainer starts the privileged helper if it is not running.
+func (r *Runtime) ensureMeshContainer(ctx context.Context, image string) error {
+	if err := r.ensureImage(ctx, image); err != nil {
+		return err
+	}
+	img, err := r.docker.ImageInspect(ctx, image)
+	if err != nil {
+		return err
+	}
+	// Compare image ids, not tags: an upgraded agent image keeps its tag.
+	insp, err := r.docker.ContainerInspect(ctx, meshContainerName, client.ContainerInspectOptions{})
+	if err == nil && insp.Container.State != nil && insp.Container.State.Running && insp.Container.Image == img.ID {
+		return nil
+	}
+	if err == nil {
+		_, _ = r.docker.ContainerRemove(ctx, meshContainerName, client.ContainerRemoveOptions{Force: true})
+	}
+	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name:  meshContainerName,
+		Image: image,
+		Config: &container.Config{
+			Entrypoint: []string{"sh", "-c", "trap 'exit 0' TERM; while :; do sleep 3600 & wait $!; done"},
+			Labels:     map[string]string{LabelManaged: "true", LabelKind: "system"},
+		},
+		HostConfig: &container.HostConfig{
+			NetworkMode:   "host",
+			CapAdd:        []string{"NET_ADMIN", "NET_RAW"},
+			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyAlways},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{})
+	return err
+}
+
+// applyMesh pushes the mesh configuration into the host through the helper container.
+func (r *Runtime) applyMesh(ctx context.Context, image, privateKey string, mesh protocol.Mesh, networks []protocol.Network) error {
+	if err := r.ensureMeshContainer(ctx, image); err != nil {
+		return fmt.Errorf("mesh helper: %w", err)
+	}
+	in := meshApplyInput{PrivateKey: privateKey, Mesh: mesh}
+	for _, n := range networks {
+		if n.Subnet == "" {
+			continue
+		}
+		insp, err := r.docker.NetworkInspect(ctx, n.Name, client.NetworkInspectOptions{})
+		if err != nil {
+			continue
+		}
+		in.Bridges = append(in.Bridges, bridgeSubnet{Interface: "br-" + insp.Network.ID[:12], Subnet: n.Subnet})
+	}
+	raw, _ := json.Marshal(in)
+	var stderr strings.Builder
+	code, err := r.execIn(ctx, meshContainerName, []string{"servera-agent", "mesh-apply"}, bytes.NewReader(raw), io.Discard, &stderr)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+	}
+	return err
+}
+
+// ---- mesh-apply (runs inside the helper, in the host network namespace) ---------------------
+
+// MeshApply configures WireGuard, routes and firewall rules from JSON on r. It is
+// idempotent: every run converges to the given state.
+func MeshApply(r io.Reader) error {
+	var in meshApplyInput
+	if err := json.NewDecoder(r).Decode(&in); err != nil {
+		return err
+	}
+	m := in.Mesh
+	run := func(name string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		err := cmd.Run()
+		if err != nil {
+			return out.String(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(out.String()))
+		}
+		return out.String(), nil
+	}
+
+	// 1. Interface and address.
+	if _, err := run("ip", "link", "show", MeshInterface); err != nil {
+		if _, err := run("ip", "link", "add", MeshInterface, "type", "wireguard"); err != nil {
+			return err
+		}
+	}
+	keyFile, err := os.CreateTemp("", "wgkey")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(keyFile.Name())
+	_, _ = keyFile.WriteString(in.PrivateKey)
+	keyFile.Close()
+	if _, err := run("wg", "set", MeshInterface, "listen-port", fmt.Sprint(m.ListenPort), "private-key", keyFile.Name()); err != nil {
+		return err
+	}
+	out, _ := run("ip", "-4", "-o", "addr", "show", "dev", MeshInterface)
+	if !strings.Contains(out, " "+m.Address+" ") {
+		_, _ = run("ip", "addr", "flush", "dev", MeshInterface)
+		if _, err := run("ip", "addr", "add", m.Address, "dev", MeshInterface); err != nil {
+			return err
+		}
+	}
+	if _, err := run("ip", "link", "set", MeshInterface, "up", "mtu", "1420"); err != nil {
+		return err
+	}
+
+	// 2. Peers: add/update desired ones, remove the rest.
+	want := map[string]protocol.MeshPeer{}
+	for _, p := range m.Peers {
+		want[p.PublicKey] = p
+		args := []string{"set", MeshInterface, "peer", p.PublicKey, "allowed-ips", strings.Join(p.AllowedIPs, ","), "persistent-keepalive", "25"}
+		if p.Endpoint != "" {
+			args = append(args, "endpoint", p.Endpoint)
+		}
+		if _, err := run("wg", args...); err != nil {
+			return err
+		}
+	}
+	if cur, err := run("wg", "show", MeshInterface, "peers"); err == nil {
+		for _, k := range strings.Fields(cur) {
+			if _, ok := want[k]; !ok {
+				_, _ = run("wg", "set", MeshInterface, "peer", k, "remove")
+			}
+		}
+	}
+
+	// 3. Routes to every peer's ranges.
+	for _, p := range m.Peers {
+		for _, cidr := range p.AllowedIPs {
+			if strings.HasPrefix(cidr, "10.127.") {
+				continue // covered by the interface address
+			}
+			if _, err := run("ip", "route", "replace", cidr, "dev", MeshInterface); err != nil {
+				return err
+			}
+		}
+	}
+
+	// 4. Firewall, using the iptables backend Docker uses.
+	ipt := detectIptables(run)
+	rules := [][]string{
+		// Replies to connections containers opened (to the internet or across the mesh)
+		// arrive on any interface and must pass before the DROP rules below.
+		{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+		{"-o", MeshInterface, "-j", "ACCEPT"},
+	}
+	for _, e := range m.EnvRules {
+		for _, ps := range e.PeerSubnets {
+			rules = append(rules, []string{"-i", MeshInterface, "-s", ps, "-d", e.LocalSubnet, "-j", "ACCEPT"})
+		}
+	}
+	for _, t := range m.PublicTargets {
+		ip, port, ok := strings.Cut(t, ":")
+		if ok {
+			rules = append(rules, []string{"-i", MeshInterface, "-s", MeshRange, "-d", ip, "-p", "tcp", "--dport", port, "-j", "ACCEPT"})
+		}
+	}
+	rules = append(rules,
+		[]string{"-i", MeshInterface, "-j", "DROP"},
+		// Container ranges are reachable only through the mesh and Docker's own bridges.
+		[]string{"-d", ContainerRange, "!", "-i", "br-+", "-j", "DROP"},
+		[]string{"-j", "RETURN"},
+	)
+	if err := replaceChain(run, ipt, "filter", meshChain, rules); err != nil {
+		return err
+	}
+	if _, err := run(ipt, "-t", "filter", "-C", "DOCKER-USER", "-j", meshChain); err != nil {
+		if _, err := run(ipt, "-t", "filter", "-I", "DOCKER-USER", "1", "-j", meshChain); err != nil {
+			return err
+		}
+	}
+	// Environment traffic keeps its source address across the mesh (no masquerade), so the
+	// receiving node can tell which environment it comes from.
+	natRule := []string{"-s", ContainerRange, "-o", MeshInterface, "-j", "ACCEPT"}
+	if err := ensureFirst(run, ipt, "nat", "POSTROUTING", natRule); err != nil {
+		return err
+	}
+	// Docker drops packets to container addresses that arrive on non-bridge interfaces
+	// (raw PREROUTING); allow those coming from the mesh, the filter chain decides.
+	rawRule := []string{"-d", ContainerRange, "-i", MeshInterface, "-j", "ACCEPT"} // iptables -S canonical order
+	_ = ensureFirst(run, ipt, "raw", "PREROUTING", rawRule)
+	return nil
+}
+
+// ensureFirst keeps a rule at the top of a chain. Docker inserts its own rules at the top
+// whenever it creates a network (e.g. MASQUERADE for the new subnet), which would shadow
+// ours; re-inserting on every apply restores the order.
+func ensureFirst(run func(string, ...string) (string, error), ipt, table, chain string, rule []string) error {
+	out, err := run(ipt, "-t", table, "-S", chain)
+	if err != nil {
+		return err
+	}
+	want := "-A " + chain + " " + strings.Join(rule, " ")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	// lines[0] is the policy (-P) line; the first rule follows.
+	if len(lines) > 1 && strings.TrimSpace(lines[1]) == want {
+		return nil
+	}
+	for {
+		if _, err := run(ipt, append([]string{"-t", table, "-D", chain}, rule...)...); err != nil {
+			break // no more copies
+		}
+	}
+	_, err = run(ipt, append([]string{"-t", table, "-I", chain, "1"}, rule...)...)
+	return err
+}
+
+// detectIptables returns the iptables binary whose backend has Docker's chains.
+func detectIptables(run func(string, ...string) (string, error)) string {
+	for _, b := range []string{"iptables-nft", "iptables-legacy", "iptables"} {
+		if _, err := run(b, "-t", "filter", "-S", "DOCKER-USER"); err == nil {
+			return b
+		}
+	}
+	return "iptables"
+}
+
+// replaceChain atomically rebuilds a chain: rules go into a fresh chain that is then
+// swapped in, so traffic never passes a half-built rule set.
+func replaceChain(run func(string, ...string) (string, error), ipt, table, chain string, rules [][]string) error {
+	next := chain + "-NEXT"
+	_, _ = run(ipt, "-t", table, "-N", next)
+	if _, err := run(ipt, "-t", table, "-F", next); err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if _, err := run(ipt, append([]string{"-t", table, "-A", next}, r...)...); err != nil {
+			return err
+		}
+	}
+	if _, err := run(ipt, "-t", table, "-S", chain); err != nil {
+		// First run: the new chain simply gets the final name.
+		_, err := run(ipt, "-t", table, "-E", next, chain)
+		return err
+	}
+	// Point references at the new chain, then retire the old one.
+	old := chain + "-OLD"
+	_, _ = run(ipt, "-t", table, "-F", old)
+	_, _ = run(ipt, "-t", table, "-X", old)
+	if _, err := run(ipt, "-t", table, "-E", chain, old); err != nil {
+		return err
+	}
+	if _, err := run(ipt, "-t", table, "-E", next, chain); err != nil {
+		return err
+	}
+	// References follow the renamed chain object, so DOCKER-USER now jumps to ...-OLD.
+	// Add the jump to the fresh chain first, then remove the old one: there is no moment
+	// without mesh rules.
+	if _, err := run(ipt, "-t", table, "-C", "DOCKER-USER", "-j", chain); err != nil {
+		if _, err := run(ipt, "-t", table, "-I", "DOCKER-USER", "1", "-j", chain); err != nil {
+			return err
+		}
+	}
+	_, _ = run(ipt, "-t", table, "-D", "DOCKER-USER", "-j", old)
+	_, _ = run(ipt, "-t", table, "-F", old)
+	_, _ = run(ipt, "-t", table, "-X", old)
+	return nil
+}

@@ -97,8 +97,10 @@ queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ activ
 - The edge proxy and the agent join every environment network on their node to route and
   health-check. The proxy's admin API listens on a **unix socket**, never on a network, so
   workloads cannot reconfigure it.
-- Multi-node (planned): a WireGuard mesh between nodes with routed per-node subnets; see
-  [ADR 0009](../adr/0009-networking.md).
+- Multi-node: a WireGuard mesh (`servera0`, `10.127.0.N`) between nodes; each environment network gets a
+  routable /24 from its node's `10.(128+N).0.0/16`; a firewall chain admits mesh traffic into an
+  environment only from the same environment on other nodes; per-node TCP proxies give remote services
+  their private names. See [ADR 0011](../adr/0011-multi-node.md) and the [multi-node guide](../guides/multi-node.md).
 
 ## Durability
 

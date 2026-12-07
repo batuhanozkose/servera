@@ -50,6 +50,9 @@ type Hello struct {
 	AgentVersion    string   `json:"agentVersion"`
 	Hostname        string   `json:"hostname"`
 	Capacity        Capacity `json:"capacity"`
+	// WireGuard identity for the node mesh.
+	WGPublicKey  string `json:"wgPublicKey,omitempty"`
+	MeshEndpoint string `json:"meshEndpoint,omitempty"` // host:port peers use to reach this node
 }
 
 type Capacity struct {
@@ -66,6 +69,7 @@ type Welcome struct {
 	NodeID string `json:"nodeId"`
 	// EdgeBaseDomain is the suffix for generated domains, e.g. "servera.localhost".
 	EdgeBaseDomain string `json:"edgeBaseDomain"`
+	MeshIndex      int    `json:"meshIndex"`
 }
 
 // DesiredState is the complete set of workloads that must run on the node.
@@ -75,11 +79,51 @@ type DesiredState struct {
 	Volumes   []Volume   `json:"volumes"`
 	Workloads []Workload `json:"workloads"`
 	Routes    []Route    `json:"routes"`
+	// Proxies give services that run on other nodes their usual names on this node.
+	Proxies []Proxy `json:"proxies,omitempty"`
+	// Mesh is the node's WireGuard mesh configuration; nil on single-node installs.
+	Mesh *Mesh `json:"mesh,omitempty"`
 }
 
 // Network is one private network per project environment.
 type Network struct {
-	Name string `json:"name"` // e.g. servera-env-<environment id>
+	Name   string `json:"name"`             // e.g. servera-env-<environment id>
+	Subnet string `json:"subnet,omitempty"` // routable /24 inside the node's mesh range
+}
+
+// Mesh configures the node's WireGuard interface, routes and firewall.
+type Mesh struct {
+	Index      int        `json:"index"`
+	Address    string     `json:"address"` // e.g. 10.127.0.2/16
+	ListenPort int        `json:"listenPort"`
+	Peers      []MeshPeer `json:"peers"`
+	// EnvRules: mesh traffic into LocalSubnet is accepted only from PeerSubnets (the same
+	// environment on other nodes).
+	EnvRules []MeshEnvRule `json:"envRules"`
+	// PublicTargets are ip:port of local workloads with public routes; peer nodes' edges
+	// may reach them.
+	PublicTargets []string `json:"publicTargets"`
+}
+
+type MeshPeer struct {
+	Index      int      `json:"index"`
+	PublicKey  string   `json:"publicKey"`
+	Endpoint   string   `json:"endpoint"`
+	AllowedIPs []string `json:"allowedIps"`
+}
+
+type MeshEnvRule struct {
+	LocalSubnet string   `json:"localSubnet"`
+	PeerSubnets []string `json:"peerSubnets"`
+}
+
+// Proxy forwards TCP from a local name to a service on another node.
+type Proxy struct {
+	Name    string   `json:"name"` // container name
+	Network string   `json:"network"`
+	Aliases []string `json:"aliases"`
+	Port    int      `json:"port"`
+	Target  string   `json:"target"` // remote ip:port over the mesh
 }
 
 type Volume struct {
@@ -101,12 +145,15 @@ type Workload struct {
 	Edge          bool              `json:"edge"`    // attach to the edge network (has public routes)
 	Mounts        []Mount           `json:"mounts,omitempty"`
 	Port          int               `json:"port,omitempty"`
-	Healthcheck   *Healthcheck      `json:"healthcheck,omitempty"`
-	Restart       string            `json:"restart"`
-	MaxRestarts   int               `json:"maxRestarts,omitempty"`
-	CPUs          float64           `json:"cpus,omitempty"`
-	MemoryMB      int               `json:"memoryMB,omitempty"`
-	StopTimeout   int               `json:"stopTimeout,omitempty"`
+	// WaitForPort makes the health check wait until Port accepts connections (services that
+	// receive traffic). Workers without one are healthy once they keep running.
+	WaitForPort bool         `json:"waitForPort,omitempty"`
+	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
+	Restart     string       `json:"restart"`
+	MaxRestarts int          `json:"maxRestarts,omitempty"`
+	CPUs        float64      `json:"cpus,omitempty"`
+	MemoryMB    int          `json:"memoryMB,omitempty"`
+	StopTimeout int          `json:"stopTimeout,omitempty"`
 	// ConfigHash changes whenever anything above changes; the agent recreates the
 	// container when the hash differs from the running container's label.
 	ConfigHash string `json:"configHash"`
@@ -157,6 +204,7 @@ type WorkloadStatus struct {
 	StartedAt    time.Time `json:"startedAt"`
 	CPUPercent   float64   `json:"cpuPercent"`
 	MemoryBytes  uint64    `json:"memoryBytes"`
+	IP           string    `json:"ip,omitempty"` // address on its environment network
 }
 
 // Event is a notable change observed by the agent.
@@ -182,6 +230,8 @@ const (
 	RequestDeleteBackup  = "delete_backup"
 	RequestShipWAL       = "ship_wal"
 	RequestPITR          = "pitr_prepare"
+	RequestVolumeReceive = "volume_receive"
+	RequestVolumeSend    = "volume_send"
 )
 
 // ImportDBRequest copies a whole database from a source URL (e.g. a Railway public
@@ -363,4 +413,26 @@ type InspectImageRequest struct {
 
 type InspectImageResult struct {
 	ExposedPorts []int `json:"exposedPorts"`
+}
+
+// VolumeReceiveRequest starts a receiver that writes an incoming tar stream into an empty
+// volume. It returns once the transfer finished and was verified.
+type VolumeReceiveRequest struct {
+	Volume string `json:"volume"`
+	Listen string `json:"listen"` // mesh ip:port
+	Token  string `json:"token"`
+	// Replace allows overwriting a stale copy left on this node by an earlier move.
+	Replace bool `json:"replace,omitempty"`
+}
+
+// VolumeSendRequest streams a volume to a receiver over the mesh.
+type VolumeSendRequest struct {
+	Volume string `json:"volume"`
+	Target string `json:"target"` // receiver ip:port
+	Token  string `json:"token"`
+}
+
+type VolumeTransferResult struct {
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
 }

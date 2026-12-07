@@ -352,8 +352,30 @@ export interface ClusterNode {
   capacity: NodeCapacity | null
   lastSeenAt: ISODate | null
   createdAt: ISODate
+  /** Position in the WireGuard mesh: the node's mesh address is 10.127.0.<meshIndex>. */
+  meshIndex: number | null
+  meshEndpoint: string
+  /** False when cordoned: no new services are placed on the node. */
+  schedulable: boolean
   online: boolean
   workloads: number
+}
+
+/** Response of creating a node or issuing a new join token. The token is shown once. */
+export interface NodeJoin {
+  node: ClusterNode
+  token: string
+  joinCommand: string
+}
+
+export interface DrainResult {
+  moved: string[]
+  needsVolumeMove: string[]
+}
+
+export interface MoveResult {
+  status: string
+  node: string
 }
 
 export interface Template {

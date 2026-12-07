@@ -13,7 +13,14 @@
 #   5. builds the Servera images from source (until release images are published)
 #   6. starts the stack and waits until the control plane is healthy
 #
+# Adding a node to an existing installation (Nodes → Add node in the dashboard gives the command):
+#
+#   curl -fsSL https://servera.example.com/install.sh -o install.sh && \
+#     sudo bash install.sh --join https://servera.example.com --node-token srvnode_...
+#
 # Flags:
+#   --join URL            join an existing installation as a worker node (with --node-token)
+#   --node-token TOKEN    node token from the dashboard
 #   --panel-domain HOST   dashboard hostname (DNS A/AAAA record must point to this server)
 #   --apps-domain DOMAIN  base domain for generated service domains (wildcard DNS *.DOMAIN)
 #   --email EMAIL         contact for Let's Encrypt
@@ -32,6 +39,8 @@ APPS_DOMAIN=""
 EMAIL=""
 FIREWALL=1
 ASSUME_YES=0
+JOIN_URL=""
+NODE_TOKEN=""
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -45,8 +54,10 @@ while [ $# -gt 0 ]; do
     --ref)          REF=$2; shift 2 ;;
     --repo)         REPO=$2; shift 2 ;;
     --no-firewall)  FIREWALL=0; shift ;;
+    --join)         JOIN_URL=${2%/}; shift 2 ;;
+    --node-token)   NODE_TOKEN=$2; shift 2 ;;
     --yes|-y)       ASSUME_YES=1; shift ;;
-    -h|--help)      sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help)      sed -n '2,33p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -88,13 +99,21 @@ ask() { # var prompt
     printf -v "$1" '%s' "$v"
   fi
 }
-ask PANEL_DOMAIN "Dashboard hostname (e.g. servera.example.com)"
-ask APPS_DOMAIN "Base domain for apps (e.g. apps.example.com, needs wildcard DNS)"
-ask EMAIL "Email for Let's Encrypt"
-for d in "$PANEL_DOMAIN" "$APPS_DOMAIN"; do
-  [[ $d =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "invalid domain: $d"
-done
-[[ $EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid email: $EMAIL"
+if [ -n "$JOIN_URL" ]; then
+  [[ $JOIN_URL =~ ^https?:// ]] || die "--join must be the dashboard URL, e.g. https://servera.example.com"
+  [ -n "$NODE_TOKEN" ] || die "--node-token is required with --join"
+  if [ "$UPGRADE" -eq 1 ] && [ -z "${SERVERA_SERVER_URL:-}" ]; then
+    die "this server already runs a full Servera installation"
+  fi
+else
+  ask PANEL_DOMAIN "Dashboard hostname (e.g. servera.example.com)"
+  ask APPS_DOMAIN "Base domain for apps (e.g. apps.example.com, needs wildcard DNS)"
+  ask EMAIL "Email for Let's Encrypt"
+  for d in "$PANEL_DOMAIN" "$APPS_DOMAIN"; do
+    [[ $d =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "invalid domain: $d"
+  done
+  [[ $EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid email: $EMAIL"
+fi
 
 if [ "$UPGRADE" -eq 0 ]; then
   for port in 80 443; do
@@ -114,10 +133,22 @@ check_dns() {
     warn "$host resolves to $resolved, but this server's public IP is $PUBLIC_IP"
   fi
 }
-check_dns "$PANEL_DOMAIN"
-check_dns "servera-dns-check.$APPS_DOMAIN"
+[ -n "$PUBLIC_IP" ] || die "could not determine this server's public IPv4 address (needed for the node mesh)"
+if [ -z "$JOIN_URL" ]; then
+  check_dns "$PANEL_DOMAIN"
+  check_dns "servera-dns-check.$APPS_DOMAIN"
+fi
 
-cat <<EOF
+if [ -n "$JOIN_URL" ]; then
+  cat <<EOF
+
+  Servera node: joining $JOIN_URL
+    mesh endpoint $PUBLIC_IP:51820 (UDP, must be reachable from the other nodes)
+    source        $REPO @ $REF
+
+EOF
+else
+  cat <<EOF
 
   Servera $( [ "$UPGRADE" -eq 1 ] && echo upgrade || echo installation )
     dashboard     https://$PANEL_DOMAIN
@@ -127,6 +158,7 @@ cat <<EOF
     directory     $SERVERA_DIR (config), $DATA_DIR (backups, builds)
 
 EOF
+fi
 if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
   read -r -p "Continue? [y/N] " a
   [[ $a =~ ^[Yy]$ ]] || exit 1
@@ -182,6 +214,7 @@ if [ "$FIREWALL" -eq 1 ]; then
   ufw allow 80/tcp >/dev/null
   ufw allow 443/tcp >/dev/null
   ufw allow 443/udp >/dev/null
+  ufw allow 51820/udp >/dev/null # WireGuard mesh between nodes
   ufw --force enable >/dev/null
 fi
 
@@ -191,25 +224,39 @@ log "Preparing $SERVERA_DIR"
 install -d -m 0750 "$SERVERA_DIR"
 install -d -m 0700 "$DATA_DIR" "$DATA_DIR/backups" "$DATA_DIR/builds"
 rand_hex() { openssl rand -hex "$1"; }
-if [ "$UPGRADE" -eq 0 ]; then
+if [ -n "$JOIN_URL" ]; then
+  WS_URL="${JOIN_URL/#https:/wss:}"
+  WS_URL="${WS_URL/#http:/ws:}"
   umask 077
-  cat > "$SERVERA_DIR/.env" <<EOF
-# Servera configuration. Keep a copy of SERVERA_SECRET_KEY outside this server:
-# without it, encrypted variables and the backup recovery key cannot be decrypted.
-SERVERA_DB_PASSWORD=$(rand_hex 24)
-SERVERA_SECRET_KEY=$(openssl rand -base64 32)
-SERVERA_NODE_TOKEN=$(rand_hex 32)
-SERVERA_NODE_NAME=$(hostname -s)
-SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN
-SERVERA_BASE_DOMAIN=$APPS_DOMAIN
-SERVERA_ACME_EMAIL=$EMAIL
-SERVERA_GITHUB_TOKEN=
-SERVERA_SERVER_IMAGE=servera/server:local
-SERVERA_AGENT_IMAGE=servera/agent:local
-EOF
+  {
+    echo "# Servera worker node. The node token authenticates this server to the control plane."
+    echo "SERVERA_SERVER_URL=$WS_URL/api/agent/connect"
+    echo "SERVERA_NODE_TOKEN=$NODE_TOKEN"
+    echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
+    echo "SERVERA_AGENT_IMAGE=servera/agent:local"
+  } > "$SERVERA_DIR/.env"
+  umask 022
+elif [ "$UPGRADE" -eq 0 ]; then
+  umask 077
+  {
+    echo "# Servera configuration. Keep a copy of SERVERA_SECRET_KEY outside this server:"
+    echo "# without it, encrypted variables and the backup recovery key cannot be decrypted."
+    echo "SERVERA_DB_PASSWORD=$(rand_hex 24)"
+    echo "SERVERA_SECRET_KEY=$(openssl rand -base64 32)"
+    echo "SERVERA_NODE_TOKEN=$(rand_hex 32)"
+    echo "SERVERA_NODE_NAME=$(hostname -s)"
+    echo "SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN"
+    echo "SERVERA_BASE_DOMAIN=$APPS_DOMAIN"
+    echo "SERVERA_ACME_EMAIL=$EMAIL"
+    echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
+    echo "SERVERA_GITHUB_TOKEN="
+    echo "SERVERA_SERVER_IMAGE=servera/server:local"
+    echo "SERVERA_AGENT_IMAGE=servera/agent:local"
+  } > "$SERVERA_DIR/.env"
   umask 022
 else
   sed -i "s|^SERVERA_PANEL_DOMAIN=.*|SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN|; s|^SERVERA_BASE_DOMAIN=.*|SERVERA_BASE_DOMAIN=$APPS_DOMAIN|; s|^SERVERA_ACME_EMAIL=.*|SERVERA_ACME_EMAIL=$EMAIL|" "$SERVERA_DIR/.env"
+  grep -q '^SERVERA_MESH_ENDPOINT=' "$SERVERA_DIR/.env" || echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820" >> "$SERVERA_DIR/.env"
 fi
 chmod 600 "$SERVERA_DIR/.env"
 
@@ -225,15 +272,31 @@ else
   git clone -q --depth 1 --branch "$REF" "$REPO" "$SRC"
 fi
 VERSION=$(git -C "$SRC" rev-parse --short HEAD)
-docker build -q -f "$SRC/deploy/docker/Dockerfile" --target server --build-arg VERSION="$VERSION" -t servera/server:local "$SRC" >/dev/null
+if [ -z "$JOIN_URL" ]; then
+  docker build -q -f "$SRC/deploy/docker/Dockerfile" --target server --build-arg VERSION="$VERSION" -t servera/server:local "$SRC" >/dev/null
+fi
 docker build -q -f "$SRC/deploy/docker/Dockerfile" --target agent --build-arg VERSION="$VERSION" -t servera/agent:local "$SRC" >/dev/null
-install -m 0644 "$SRC/deploy/production/compose.yaml" "$SERVERA_DIR/compose.yaml"
+if [ -n "$JOIN_URL" ]; then
+  install -m 0644 "$SRC/deploy/production/node-compose.yaml" "$SERVERA_DIR/compose.yaml"
+else
+  install -m 0644 "$SRC/deploy/production/compose.yaml" "$SERVERA_DIR/compose.yaml"
+fi
 [ -f "$SERVERA_DIR/caddy.json" ] || install -m 0644 "$SRC/deploy/production/caddy.json" "$SERVERA_DIR/caddy.json"
 
 # ---- 6. start ----------------------------------------------------------------------------
 
 log "Starting Servera"
 docker compose --project-directory "$SERVERA_DIR" -f "$SERVERA_DIR/compose.yaml" --env-file "$SERVERA_DIR/.env" up -d --remove-orphans >/dev/null
+if [ -n "$JOIN_URL" ]; then
+  for _ in $(seq 1 60); do
+    grep -q '"connected to control plane"' <<<"$(docker logs servera-agent 2>&1)" && break
+    sleep 2
+  done
+  grep -q '"connected to control plane"' <<<"$(docker logs servera-agent 2>&1)" ||
+    die "the agent could not connect to $JOIN_URL; see: docker logs servera-agent"
+  printf '\n  This server joined %s as a node. It appears under Nodes in the dashboard.\n\n' "$JOIN_URL"
+  exit 0
+fi
 for _ in $(seq 1 90); do
   curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break
   sleep 2

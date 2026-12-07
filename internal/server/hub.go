@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +80,13 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := h.srv.store.NodeSeen(ctx, node.ID, "online", hello.AgentVersion, addr, capRaw); err != nil {
 		h.srv.log.Error("node seen", "err", err)
 	}
-	if err := conn.Send(ctx, protocol.TypeWelcome, "", protocol.Welcome{NodeID: node.ID.String(), EdgeBaseDomain: h.srv.cfg.BaseDomain}); err != nil {
+	meshIndex := 0
+	if hello.WGPublicKey != "" {
+		if meshIndex, err = h.srv.store.SetNodeMesh(ctx, node.ID, hello.WGPublicKey, hello.MeshEndpoint); err != nil {
+			h.srv.log.Error("node mesh", "err", err)
+		}
+	}
+	if err := conn.Send(ctx, protocol.TypeWelcome, "", protocol.Welcome{NodeID: node.ID.String(), EdgeBaseDomain: h.srv.cfg.BaseDomain, MeshIndex: meshIndex}); err != nil {
 		return
 	}
 
@@ -103,7 +110,8 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 		h.srv.log.Warn("agent disconnected", "node", node.Name)
 	}()
 
-	h.Push(ctx, node.ID)
+	// A new or reconnected node changes every node's mesh peers.
+	h.PushAll(ctx)
 
 	for {
 		env, err := conn.Recv(ctx)
@@ -117,8 +125,13 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			h.mu.Lock()
+			prev := addressSignature(h.status[node.ID])
 			h.status[node.ID] = st
 			h.mu.Unlock()
+			// Replica addresses feed other nodes' proxies and edge routes.
+			if addressSignature(st) != prev {
+				go h.PushAll(context.Background())
+			}
 			capRaw, _ := json.Marshal(st.Capacity)
 			_ = h.srv.store.NodeSeen(ctx, node.ID, "online", "", "", capRaw)
 			h.srv.onNodeStatus(node.ID, st)
@@ -292,3 +305,12 @@ func (h *Hub) String() string {
 }
 
 var _ = time.Second
+
+func addressSignature(st protocol.NodeStatus) string {
+	parts := make([]string, 0, len(st.Workloads))
+	for _, w := range st.Workloads {
+		parts = append(parts, w.Name+"="+w.IP+"/"+w.State)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}

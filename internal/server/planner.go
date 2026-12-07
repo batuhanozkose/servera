@@ -12,9 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
+
+const meshListenPort = 51820
 
 // networkName is the private network of an environment on a node.
 func networkName(envID uuid.UUID) string { return "servera-env-" + compactID(envID) }
@@ -32,32 +33,57 @@ func workloadName(slug string, deploymentID uuid.UUID, replica int) string {
 	return fmt.Sprintf("srv-%s-%s-%d", strings.Trim(slug, "-"), compactID(deploymentID), replica)
 }
 
-// desiredState computes everything that must run on a node, from the database.
+func proxyName(slug string, envID uuid.UUID) string {
+	if len(slug) > 20 {
+		slug = slug[:20]
+	}
+	return fmt.Sprintf("srv-proxy-%s-%s", strings.Trim(slug, "-"), compactID(envID))
+}
+
+func serviceAliases(slug string) []string {
+	return []string{slug, slug + ".servera.internal", slug + ".railway.internal"}
+}
+
+// planDeployment is a running deployment with everything the planner needs.
+type planDeployment struct {
+	Deployment
+	service Service
+	env     map[string]string
+	port    int
+}
+
+// desiredState computes everything that must run on a node, from the database and the
+// workload addresses nodes report:
+//   - workloads, networks and volumes of the deployments placed on this node
+//   - the WireGuard mesh (peers, routes, firewall rules)
+//   - proxies for services of local environments that run on other nodes
+//   - edge routes for every domain: local workloads by name, remote ones by mesh address
 func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.DesiredState, error) {
 	ds := protocol.DesiredState{Revision: time.Now().UnixNano()}
+	self, err := s.store.GetNode(ctx, nodeID)
+	if err != nil {
+		return ds, err
+	}
 	deps, err := s.store.RunningDeployments(ctx)
 	if err != nil {
 		return ds, err
 	}
-	networks := map[string]bool{}
-	volumes := map[string]bool{}
-	// upstreams of active deployments per service instance, for routes
-	upstreams := map[string][]string{}
-	services := map[uuid.UUID]Service{}
 
+	// Load every running deployment once.
+	services := map[uuid.UUID]Service{}
+	var plan []planDeployment
 	for _, d := range deps {
-		if d.NodeID == nil || *d.NodeID != nodeID || d.Image == "" {
+		if d.NodeID == nil || d.Image == "" {
 			continue
 		}
 		cfg := d.Config.Defaults()
 		if cfg.Deploy.CronSchedule != "" {
-			continue // cron services run as one-off containers, not long-running workloads
+			continue // cron services run as one-off containers
 		}
 		sv, ok := services[d.ServiceID]
 		if !ok {
-			sv, err = s.store.GetService(ctx, d.ServiceID)
-			if err != nil {
-				continue // service deleted
+			if sv, err = s.store.GetService(ctx, d.ServiceID); err != nil {
+				continue // deleted
 			}
 			services[d.ServiceID] = sv
 		}
@@ -65,10 +91,57 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		if err != nil {
 			return ds, err
 		}
-		port := servicePort(cfg.Networking.Port, env)
+		pd := planDeployment{Deployment: d, service: sv, env: env, port: servicePort(cfg.Networking.Port, env)}
 		if _, ok := env["PORT"]; !ok && sv.Kind == "app" {
-			env["PORT"] = strconv.Itoa(port)
+			env["PORT"] = strconv.Itoa(pd.port)
 		}
+		plan = append(plan, pd)
+	}
+
+	networks := map[string]protocol.Network{}
+	volumes := map[string]bool{}
+	localEnvs := map[uuid.UUID]bool{}
+	envNet := func(envID uuid.UUID) (protocol.Network, error) {
+		name := networkName(envID)
+		if n, ok := networks[name]; ok {
+			return n, nil
+		}
+		n := protocol.Network{Name: name}
+		if self.MeshIndex != nil {
+			sn, err := s.store.EnsureNodeNetwork(ctx, nodeID, *self.MeshIndex, envID)
+			if err != nil {
+				return n, err
+			}
+			n.Subnet = sn
+		}
+		networks[name] = n
+		return n, nil
+	}
+
+	// Domains per environment: services with one receive traffic (their health check waits for
+	// the port, and other nodes' edges may reach them).
+	withDomain := map[string]bool{}
+	domainsByEnv := map[uuid.UUID][]Domain{}
+	for _, d := range plan {
+		if _, ok := domainsByEnv[d.EnvironmentID]; ok {
+			continue
+		}
+		doms, err := s.store.EnvironmentDomains(ctx, d.EnvironmentID)
+		if err != nil {
+			return ds, err
+		}
+		domainsByEnv[d.EnvironmentID] = doms
+		for _, dom := range doms {
+			withDomain[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()] = true
+		}
+	}
+	// Workloads on this node.
+	localServices := map[string]bool{} // serviceID/envID with a local deployment
+	for _, d := range plan {
+		if *d.NodeID != nodeID {
+			continue
+		}
+		cfg := d.Config.Defaults()
 		vols, err := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID)
 		if err != nil {
 			return ds, err
@@ -78,8 +151,12 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			mounts = append(mounts, protocol.Mount{Volume: v.DockerName(), Path: v.MountPath})
 			volumes[v.DockerName()] = true
 		}
-		net := networkName(d.EnvironmentID)
-		networks[net] = true
+		net, err := envNet(d.EnvironmentID)
+		if err != nil {
+			return ds, err
+		}
+		localEnvs[d.EnvironmentID] = true
+		localServices[d.ServiceID.String()+"/"+d.EnvironmentID.String()] = true
 
 		replicas := cfg.Deploy.Replicas
 		if len(mounts) > 0 {
@@ -87,17 +164,17 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		}
 		for i := 0; i < replicas; i++ {
 			w := protocol.Workload{
-				Name:          workloadName(sv.Slug, d.ID, i),
+				Name:          workloadName(d.service.Slug, d.ID, i),
 				DeploymentID:  d.ID.String(),
 				ServiceID:     d.ServiceID.String(),
 				EnvironmentID: d.EnvironmentID.String(),
 				Replica:       i,
 				Image:         d.Image,
-				Env:           env,
-				Network:       net,
-				Aliases:       []string{sv.Slug, sv.Slug + ".servera.internal", sv.Slug + ".railway.internal"},
+				Env:           d.env,
+				Network:       net.Name,
+				Aliases:       serviceAliases(d.service.Slug),
 				Mounts:        mounts,
-				Port:          port,
+				Port:          d.port,
 				Restart:       cfg.Deploy.RestartPolicy,
 				MaxRestarts:   cfg.Deploy.MaxRestarts,
 				CPUs:          cfg.Deploy.Resources.CPUs,
@@ -107,31 +184,77 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			if cfg.Deploy.StartCommand != "" {
 				w.Command = []string{cfg.Deploy.StartCommand}
 			}
-			if cfg.Deploy.HealthcheckPath != "" || sv.Kind == "app" {
+			w.WaitForPort = d.service.Kind == "database" || withDomain[d.ServiceID.String()+"/"+d.EnvironmentID.String()]
+			if cfg.Deploy.HealthcheckPath != "" || d.service.Kind == "app" {
 				w.Healthcheck = &protocol.Healthcheck{Path: cfg.Deploy.HealthcheckPath, Timeout: cfg.Deploy.HealthcheckTimeout}
 			}
 			w.ConfigHash = hashWorkload(w)
 			ds.Workloads = append(ds.Workloads, w)
-			if d.Status == "active" || d.Status == "crashed" {
-				key := d.ServiceID.String() + "/" + d.EnvironmentID.String()
-				upstreams[key] = append(upstreams[key], w.Name+":"+strconv.Itoa(port))
-			}
 		}
 	}
 
-	// Routes for every domain whose service has an active deployment on this node.
-	seenEnv := map[uuid.UUID]bool{}
-	for _, d := range deps {
-		if d.NodeID == nil || *d.NodeID != nodeID || seenEnv[d.EnvironmentID] {
+	// Addresses of running replicas, reported by their nodes.
+	replicaIPs := func(depID uuid.UUID) []string {
+		var ips []string
+		for _, ws := range s.hub.WorkloadStatuses(depID) {
+			if ws.IP != "" && (ws.State == protocol.StateHealthy || ws.State == protocol.StateStarting) {
+				ips = append(ips, ws.IP)
+			}
+		}
+		sort.Strings(ips)
+		return ips
+	}
+
+	// Proxies: services of a local environment that run on another node.
+	for _, d := range plan {
+		if *d.NodeID == nodeID || !localEnvs[d.EnvironmentID] || localServices[d.ServiceID.String()+"/"+d.EnvironmentID.String()] {
 			continue
 		}
-		seenEnv[d.EnvironmentID] = true
-		domains, err := s.store.EnvironmentDomains(ctx, d.EnvironmentID)
-		if err != nil {
-			return ds, err
+		if d.Status != "active" && d.Status != "crashed" {
+			continue
 		}
+		ips := replicaIPs(d.ID)
+		if len(ips) == 0 {
+			continue
+		}
+		ds.Proxies = append(ds.Proxies, protocol.Proxy{
+			Name:    proxyName(d.service.Slug, d.EnvironmentID),
+			Network: networkName(d.EnvironmentID),
+			Aliases: serviceAliases(d.service.Slug),
+			Port:    d.port,
+			Target:  ips[0] + ":" + strconv.Itoa(d.port),
+		})
+	}
+
+	upstreams := map[string][]string{}
+	publicTargets := map[string]bool{}
+	for _, d := range plan {
+		if d.Status != "active" && d.Status != "crashed" {
+			continue
+		}
+		key := d.ServiceID.String() + "/" + d.EnvironmentID.String()
+		if *d.NodeID == nodeID {
+			n := d.Config.Defaults().Deploy.Replicas
+			if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+				n = 1
+			}
+			for i := 0; i < n; i++ {
+				upstreams[key] = append(upstreams[key], workloadName(d.service.Slug, d.ID, i)+":"+strconv.Itoa(d.port))
+			}
+			if withDomain[key] {
+				for _, ip := range replicaIPs(d.ID) {
+					publicTargets[ip+":"+strconv.Itoa(d.port)] = true
+				}
+			}
+		} else {
+			for _, ip := range replicaIPs(d.ID) {
+				upstreams[key] = append(upstreams[key], ip+":"+strconv.Itoa(d.port))
+			}
+		}
+	}
+	for _, domains := range domainsByEnv {
 		for _, dom := range domains {
-			ups := upstreams[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()]
+			ups := append([]string(nil), upstreams[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()]...)
 			if dom.TargetPort != nil {
 				for i, u := range ups {
 					ups[i] = u[:strings.LastIndexByte(u, ':')+1] + strconv.Itoa(*dom.TargetPort)
@@ -143,12 +266,57 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			ds.Routes = append(ds.Routes, protocol.Route{Host: dom.Hostname, Upstreams: ups, TLS: s.tlsMode(dom.Hostname)})
 		}
 	}
-	if s.cfg.PanelDomain != "" && s.cfg.PanelUpstream != "" {
+	if s.cfg.PanelDomain != "" && s.cfg.PanelUpstream != "" && s.isControlPlaneNode(ctx, nodeID) {
 		ds.Routes = append(ds.Routes, protocol.Route{Host: s.cfg.PanelDomain, Upstreams: []string{s.cfg.PanelUpstream}, TLS: s.tlsMode(s.cfg.PanelDomain)})
 	}
 
-	for n := range networks {
-		ds.Networks = append(ds.Networks, protocol.Network{Name: n})
+	// Mesh.
+	if self.MeshIndex != nil {
+		mesh := &protocol.Mesh{
+			Index:      *self.MeshIndex,
+			Address:    fmt.Sprintf("10.127.0.%d/16", *self.MeshIndex),
+			ListenPort: meshListenPort,
+		}
+		nodes, err := s.store.ListNodes(ctx)
+		if err != nil {
+			return ds, err
+		}
+		for _, n := range nodes {
+			if n.ID == nodeID || n.MeshIndex == nil || n.WGPublicKey == "" || n.Status == "disabled" {
+				continue
+			}
+			mesh.Peers = append(mesh.Peers, protocol.MeshPeer{
+				Index: *n.MeshIndex, PublicKey: n.WGPublicKey, Endpoint: n.MeshEndpoint,
+				AllowedIPs: []string{fmt.Sprintf("10.127.0.%d/32", *n.MeshIndex), fmt.Sprintf("10.%d.0.0/16", 128+*n.MeshIndex)},
+			})
+		}
+		for envID := range localEnvs {
+			subnets, err := s.store.EnvironmentSubnets(ctx, envID)
+			if err != nil {
+				return ds, err
+			}
+			rule := protocol.MeshEnvRule{LocalSubnet: subnets[nodeID]}
+			for id, sn := range subnets {
+				if id != nodeID {
+					rule.PeerSubnets = append(rule.PeerSubnets, sn)
+				}
+			}
+			sort.Strings(rule.PeerSubnets)
+			if rule.LocalSubnet != "" && len(rule.PeerSubnets) > 0 {
+				mesh.EnvRules = append(mesh.EnvRules, rule)
+			}
+		}
+		for t := range publicTargets {
+			mesh.PublicTargets = append(mesh.PublicTargets, t)
+		}
+		sort.Slice(mesh.Peers, func(i, j int) bool { return mesh.Peers[i].Index < mesh.Peers[j].Index })
+		sort.Slice(mesh.EnvRules, func(i, j int) bool { return mesh.EnvRules[i].LocalSubnet < mesh.EnvRules[j].LocalSubnet })
+		sort.Strings(mesh.PublicTargets)
+		ds.Mesh = mesh
+	}
+
+	for _, n := range networks {
+		ds.Networks = append(ds.Networks, n)
 	}
 	for v := range volumes {
 		ds.Volumes = append(ds.Volumes, protocol.Volume{Name: v})
@@ -157,7 +325,18 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	sort.Slice(ds.Volumes, func(i, j int) bool { return ds.Volumes[i].Name < ds.Volumes[j].Name })
 	sort.Slice(ds.Workloads, func(i, j int) bool { return ds.Workloads[i].Name < ds.Workloads[j].Name })
 	sort.Slice(ds.Routes, func(i, j int) bool { return ds.Routes[i].Host < ds.Routes[j].Host })
+	sort.Slice(ds.Proxies, func(i, j int) bool { return ds.Proxies[i].Name < ds.Proxies[j].Name })
 	return ds, nil
+}
+
+// isControlPlaneNode: the dashboard route is served by the node that runs the control
+// plane (the bootstrap node), whose edge can reach servera-server by name.
+func (s *Server) isControlPlaneNode(ctx context.Context, nodeID uuid.UUID) bool {
+	if s.cfg.BootstrapNodeName == "" {
+		return true
+	}
+	n, err := s.store.NodeByName(ctx, s.cfg.BootstrapNodeName)
+	return err == nil && n.ID == nodeID
 }
 
 // tlsMode decides how a hostname gets its certificate. *.localhost is plain HTTP for
@@ -169,11 +348,13 @@ func (s *Server) tlsMode(host string) string {
 	return "acme"
 }
 
+// hashWorkload covers only what requires recreating the container. Health-check
+// settings are applied by the agent and must not restart running containers.
 func hashWorkload(w protocol.Workload) string {
 	w.ConfigHash = ""
+	w.Healthcheck = nil
+	w.WaitForPort = false
 	raw, _ := json.Marshal(w) // map keys are sorted by encoding/json, so this is stable
 	sum := sha256.Sum256(raw)
 	return fmt.Sprintf("%x", sum[:12])
 }
-
-var _ = model.SourceRepo

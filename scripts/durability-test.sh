@@ -24,6 +24,25 @@ api() {
     -H "Content-Type: application/json" -H "Origin: $URL" ${body:+-d "$body"}
 }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+# svc_exec <service-id> <cmd...>: runs a command in the service's container on whichever
+# node runs it (the host, or the simulated node 2 from scripts/dev-node.sh).
+svc_exec() {
+  local sid=$1 ct
+  shift
+  ct=$(docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
+  if [ -n "$ct" ]; then docker exec "$ct" "$@"; return; fi
+  if [ -n "$(docker ps -q -f name='^servera-node2$')" ]; then
+    ct=$(docker exec servera-node2 docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
+    if [ -n "$ct" ]; then docker exec servera-node2 docker exec "$ct" "$@"; return; fi
+  fi
+  echo "no running container for service $sid" >&2
+  return 1
+}
+# on_agents <cmd...>: runs a shell command in every node's agent container.
+on_agents() {
+  docker exec servera-agent sh -c "$1"
+  if [ -n "$(docker ps -q -f name='^servera-node2$')" ]; then docker exec servera-node2 docker exec servera-agent sh -c "$1"; fi
+}
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
 fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
@@ -38,9 +57,7 @@ wait_active() {
   fail "deployment did not become active ($status)"
 }
 psql_in() { # service-id sql
-  local ct
-  ct=$(docker ps --filter "label=dev.servera.service=$1" --format '{{.Names}}' | head -1)
-  docker exec "$ct" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$2\""
+  svc_exec "$1" sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d app -tAc \"$2\""
 }
 
 api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
@@ -49,7 +66,9 @@ step "Off-site target (SFTP)"
 docker rm -f servera-test-sftp >/dev/null 2>&1 || true
 docker run -d --name servera-test-sftp --network servera-system atmoz/sftp:alpine servera:servera:::backups >/dev/null
 sleep 3
-api PUT /settings/backup-target '{"type":"sftp","prefix":"backups/servera","sftp":{"host":"servera-test-sftp","port":22,"user":"servera","password":"servera","insecureIgnoreHostKey":true}}' >/dev/null
+# By address: every node (including a simulated one) can reach it, like an internet host.
+SFTP_IP=$(docker inspect servera-test-sftp -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}')
+api PUT /settings/backup-target "{\"type\":\"sftp\",\"prefix\":\"backups/servera\",\"sftp\":{\"host\":\"$SFTP_IP\",\"port\":22,\"user\":\"servera\",\"password\":\"servera\",\"insecureIgnoreHostKey\":true}}" >/dev/null
 ok "target saved after a write/read/delete test"
 [ "$(api GET /settings/recovery-key | json 'd["identity"][:17]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available"
 
@@ -104,7 +123,7 @@ step "Restore a logical backup from the off-site copy only"
 L=$(api POST "/services/$DB/backups?environment=$ENV&wait=true")
 LOC=$(echo "$L" | json 'd["location"]'); LID=$(echo "$L" | json 'd["id"]')
 [ "$(echo "$L" | json 'd["offsiteStatus"]')" = "uploaded" ] && ok "logical backup uploaded off-site"
-docker exec servera-agent rm "/var/lib/servera/backups/$LOC"
+on_agents "rm -f /var/lib/servera/backups/$LOC"
 psql_in "$DB" "delete from events" >/dev/null
 api POST "/backups/$LID/restore" >/dev/null
 [ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B,C" ] && ok "restored from off-site after the local file was deleted"
@@ -112,8 +131,8 @@ api POST "/backups/$LID/restore" >/dev/null
 step "Disaster: database and local backup files lost, recover from off-site only"
 SRC_DEP=$(api GET "/services/$DB/deployments?environment=$ENV&limit=1" | json 'd[0]["id"]')
 api POST "/deployments/$SRC_DEP/cancel" >/dev/null
-for _ in $(seq 1 30); do [ -z "$(docker ps -q --filter "label=dev.servera.service=$DB")" ] && break; sleep 1; done
-docker exec servera-agent sh -c "rm -rf /var/lib/servera/backups/$ENV/$DB"
+for _ in $(seq 1 30); do svc_exec "$DB" true >/dev/null 2>&1 || break; sleep 1; done
+on_agents "rm -rf /var/lib/servera/backups/$ENV/$DB"
 ok "source database stopped and its local backups deleted"
 NEW2=$(api POST "/services/$DB/pitr?environment=$ENV" "{\"targetTime\":\"$TARGET\"}" | json 'd["id"]')
 wait_active "$NEW2" "$ENV"

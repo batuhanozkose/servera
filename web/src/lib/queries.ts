@@ -29,7 +29,13 @@ export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.getS
 export const meQuery = queryOptions({ queryKey: keys.me, queryFn: api.me, staleTime: 5 * 60_000, retry: false })
 
 export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates, staleTime: Infinity })
-export const useNodes = () => useQuery({ queryKey: keys.nodes, queryFn: api.nodes, refetchInterval: 5000 })
+export const useNodes = (refetchInterval: number | false = 5000) =>
+  useQuery({ queryKey: keys.nodes, queryFn: api.nodes, refetchInterval })
+
+export function useIsOwner(): boolean {
+  const me = useQuery(meQuery)
+  return me.data?.workspaces.some((w) => w.role === 'owner') ?? false
+}
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects })
 export const useProject = (id: UUID) => useQuery({ queryKey: keys.project(id), queryFn: () => api.project(id) })
 
