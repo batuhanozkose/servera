@@ -235,6 +235,8 @@ func (s *Server) routes() http.Handler {
 			r.Post("/deployments/{deploymentID}/redeploy", s.redeploy)
 			r.Post("/deployments/{deploymentID}/cancel", s.cancelDeployment)
 			r.Delete("/domains/{domainID}", s.deleteDomain)
+			r.Get("/services/{serviceID}/http-logs", s.httpLogs)
+			r.Get("/services/{serviceID}/http-metrics", s.httpMetrics)
 			r.Get("/services/{serviceID}/tcp-proxies", s.listTCPProxies)
 			r.Post("/services/{serviceID}/tcp-proxies", s.createTCPProxy)
 			r.Delete("/tcp-proxies/{proxyID}", s.deleteTCPProxy)

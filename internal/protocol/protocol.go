@@ -179,6 +179,10 @@ type Route struct {
 	Host      string   `json:"host"`
 	Upstreams []string `json:"upstreams"` // container-name:port on the edge network
 	TLS       string   `json:"tls"`       // "acme", "internal" or "none"
+	// ServiceID and EnvironmentID attribute access logs to the service (empty for the
+	// dashboard's own route).
+	ServiceID     string `json:"serviceId,omitempty"`
+	EnvironmentID string `json:"environmentId,omitempty"`
 }
 
 // NodeStatus reports what is actually running.
@@ -239,7 +243,58 @@ const (
 	RequestExecTTY       = "exec_tty" // interactive command in a running container (ssh, connect)
 	RequestRestart       = "restart"  // restart a deployment's containers without rebuilding
 	RequestVolumeSend    = "volume_send"
+	RequestHTTPLogs      = "http_logs"    // recent edge access log entries of a service
+	RequestHTTPMetrics   = "http_metrics" // per-minute request metrics of a service
 )
+
+// HTTPLogsRequest filters the edge access log of one service. Zero values match all.
+type HTTPLogsRequest struct {
+	ServiceID     string    `json:"serviceId"`
+	EnvironmentID string    `json:"environmentId"`
+	Since         time.Time `json:"since,omitzero"`
+	Until         time.Time `json:"until,omitzero"`
+	Limit         int       `json:"limit"`
+	Method        string    `json:"method,omitempty"`
+	StatusMin     int       `json:"statusMin,omitempty"`
+	StatusMax     int       `json:"statusMax,omitempty"`
+	Path          string    `json:"path,omitempty"` // substring of the request URI
+	RequestID     string    `json:"requestId,omitempty"`
+}
+
+// HTTPLogEntry is one request handled by a node's edge proxy.
+type HTTPLogEntry struct {
+	TS         time.Time `json:"ts"`
+	Node       string    `json:"node,omitempty"`
+	Host       string    `json:"host"`
+	Method     string    `json:"method"`
+	Path       string    `json:"path"`
+	Proto      string    `json:"proto"`
+	Status     int       `json:"status"`
+	DurationMS float64   `json:"durationMs"`
+	Bytes      int64     `json:"bytes"`
+	ClientIP   string    `json:"clientIp"`
+	UserAgent  string    `json:"userAgent,omitempty"`
+	RequestID  string    `json:"requestId,omitempty"`
+}
+
+type HTTPMetricsRequest struct {
+	ServiceID     string    `json:"serviceId"`
+	EnvironmentID string    `json:"environmentId"`
+	Since         time.Time `json:"since"`
+}
+
+// HTTPLatencyBoundsMS are the upper bounds of the latency histogram buckets; one more
+// bucket counts slower requests. Buckets from several nodes add up.
+var HTTPLatencyBoundsMS = []float64{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000}
+
+// HTTPMetricBucket aggregates the requests of one service in one minute on one node.
+type HTTPMetricBucket struct {
+	Minute        time.Time `json:"minute"`
+	Requests      int       `json:"requests"`
+	Status        [6]int    `json:"status"` // by class: [1]=1xx … [5]=5xx
+	DurationSumMS float64   `json:"durationSumMs"`
+	Histogram     []int     `json:"histogram"` // len(HTTPLatencyBoundsMS)+1
+}
 
 // ImportDBRequest copies a whole database from a source URL (e.g. a Railway public
 // database URL) into a running database container, streaming dump → restore.

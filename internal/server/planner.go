@@ -263,7 +263,8 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			if len(ups) == 0 {
 				continue
 			}
-			ds.Routes = append(ds.Routes, protocol.Route{Host: dom.Hostname, Upstreams: ups, TLS: s.tlsMode(dom.Hostname)})
+			ds.Routes = append(ds.Routes, protocol.Route{Host: dom.Hostname, Upstreams: ups, TLS: s.tlsMode(dom.Hostname),
+				ServiceID: dom.ServiceID.String(), EnvironmentID: dom.EnvironmentID.String()})
 		}
 	}
 	if s.cfg.PanelDomain != "" && s.cfg.PanelUpstream != "" && s.isControlPlaneNode(ctx, nodeID) {

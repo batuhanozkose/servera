@@ -14,6 +14,8 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  HTTPMetrics,
+  HTTPLogEntry,
   Environment,
   ImportPlan,
   ImportRequest,
@@ -189,6 +191,12 @@ export const api = {
   createDomain: (id: UUID, environmentId: UUID, input: { hostname?: string; targetPort?: number }) =>
     request<Domain>('POST', `/services/${id}/domains`, { query: env(environmentId), body: input }),
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
+  httpMetrics: (id: UUID, environmentId: UUID, since: string) =>
+    request<HTTPMetrics>('GET', `/services/${id}/http-metrics`, { query: { ...env(environmentId), since } }),
+  httpLogs: (id: UUID, environmentId: UUID, limit = 50) =>
+    request<{ entries: HTTPLogEntry[]; warnings: string[] | null }>('GET', `/services/${id}/http-logs`, {
+      query: { ...env(environmentId), limit: String(limit) },
+    }),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

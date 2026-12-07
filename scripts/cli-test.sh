@@ -152,6 +152,14 @@ expect "api GET /me" "$EMAIL" "$("$CLI" api GET /me)"
 expect "templates search" "postgres" "$("$CLI" templates search postgres)"
 expect "domain status" "attached: true" "$("$CLI" domain status "$DOMAIN")"
 expect "cron list" "No cron services" "$("$CLI" cron list)"
+RID=$(curl -s -D - -o /dev/null "http://$DOMAIN/" | tr -d '\r' | sed -n 's/^[Xx]-[Rr]equest-[Ii]d: //p')
+[ -n "$RID" ] || fail "edge did not return an X-Request-Id header"
+echo "ok: edge returns X-Request-Id"
+curl -s -o /dev/null "http://$DOMAIN/missing-page"
+eventually "http logs record requests" sh -c '"$0" logs --http -n 20 | grep -q "missing-page"' "$CLI"
+expect "http logs --status filter" "404" "$("$CLI" logs --http -n 5 --status 4xx)"
+expect "http logs --request-id" "$RID" "$("$CLI" logs --http -n 5 --request-id "$RID" --json)"
+expect "http metrics" '"requests"' "$("$CLI" api GET "/services/$("$CLI" status --json | json "[s for s in d['services'] if s['service']['name']=='web'][0]['service']['id']")/http-metrics?environment=$("$CLI" status --json | json "d['environment']['id']")")"
 expect "deployment list" "first upload" "$("$CLI" deployment list --json)"
 "$CLI" scale 2 >/dev/null
 eventually "scaled to 2 running replicas" replicas_is 2
@@ -245,6 +253,9 @@ except SystemExit as e:
 expect("mcp list-workspaces", "role", tool("list-workspaces"))
 expect("mcp search-docs", "guides/backups.md", tool("search-docs", query="backup restore"))
 expect("mcp fetch-docs", "# ", tool("fetch-docs", path="guides/backups.md"))
+expect("mcp http-requests", '"requests"', tool("http-requests", service="web", since="1h"))
+expect("mcp http-response-time", "p95Ms", tool("http-response-time", service="web"))
+expect("mcp get-logs http", "GET", tool("get-logs", service="web", type="http", lines=10))
 expect("mcp get-service-config", '"deploy"', tool("get-service-config", service="web"))
 expect("mcp update-service", '"replicas": 1', tool("update-service", service="web", config={"deploy": {"replicas": 1}}))
 p.stdin.close(); p.wait(timeout=10)

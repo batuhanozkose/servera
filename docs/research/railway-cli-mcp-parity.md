@@ -45,7 +45,8 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `redeploy`, `restart`, `down` | ✅ | `redeploy --from-source`, `--commit SHA` |
 | `scale` | ≈ `scale N` | one region per installation; `REGION=N` arguments are summed |
 | `logs` (`-d`, `-b`, `--latest`, `-n`, `-f/--filter`, `-S/--since`, `-U/--until`, `--json`) | ✅ | filter is a case-insensitive substring, not Railway's query language |
-| `logs --http/--network/--dns` | ⏳ M7 | needs request/flow logging at the edge and mesh |
+| `logs --http` (`--method`, `--status`, `--path`, `--request-id`) | ✅ | [HTTP logs](../guides/http-logs.md); in memory, 24 h |
+| `logs --network/--dns` | ⏳ M7 | needs flow and DNS logging in the mesh |
 | `variable list/set/delete` (`-k`, `--stdin`, `--skip-deploys`, `--json`), aliases `variables/vars/var` | ✅ | |
 | `domain`, `domain list`, `domain status` | ✅ | `domain [DOMAIN] -p PORT`, `domain delete` |
 | `volume list/add/delete` | ✅ | |
@@ -85,7 +86,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `describe-environment`, `environment-status` | ✅ | plus ➕ `list-environments`, `create-environment`, `delete-environment` |
 | `list-services`, `describe-service`, `get-service-config`, `update-service`, `rename-service`, `create-service`, `delete-service`, `connect-service-source` | ✅ | `update-service` takes a JSON merge patch of the config |
 | `create-deployment`, `list-deployments`, `redeploy`, `restart-service`, `get-deployment-diagnosis` | ✅ | plus ➕ `deploy-directory`, `stop-service` |
-| `get-logs` | ≈ | build and runtime logs; no HTTP/network/DNS logs yet |
+| `get-logs` | ≈ | build, runtime and HTTP logs; no network/DNS logs yet |
 | `list-variables`, `set-variables` | ✅ | plus ➕ shared variables |
 | `generate-domain`, `list-domains`, `delete-domain`, `domain-status` | ✅ | |
 | `update-domain`, `retry-domain-certificate` | ⏳ | certificates are retried automatically on the next request |
@@ -102,7 +103,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `search-templates`, `describe-template`, `deploy-template` | ✅ | |
 | `search-docs`, `fetch-docs` | ✅ | documentation embedded in the binary |
 | `create-tcp-proxy`, `list-tcp-proxies`, `delete-tcp-proxy` | ✅ | |
-| `http-requests`, `http-error-rate`, `http-response-time` | ⏳ M7 | needs edge access logs |
+| `http-requests`, `http-error-rate`, `http-response-time` | ✅ | last 24 hours |
 | `get-trace`, `list-traces`, `get-tracing`, `get-tracing-coverage`, `set-service-tracing` | ⏳ M7 | |
 | `create-webhook`, `list-webhooks`, `update-webhook`, `delete-webhook`, `test-webhook` | ⏳ M9 | |
 | `create-monitor`, `list-monitors`, `update-monitor`, `delete-monitor` | ⏳ M7 | alerting |

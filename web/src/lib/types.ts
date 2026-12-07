@@ -221,6 +221,43 @@ export interface Volume {
   createdAt: ISODate
 }
 
+export interface HTTPMetricPoint {
+  ts: ISODate
+  requests: number
+  status2xx: number
+  status3xx: number
+  status4xx: number
+  status5xx: number
+  errorRate: number
+  avgMs: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+}
+
+export interface HTTPMetrics {
+  since: ISODate
+  step: string
+  summary: HTTPMetricPoint
+  points: HTTPMetricPoint[]
+  warnings: string[] | null
+}
+
+export interface HTTPLogEntry {
+  ts: ISODate
+  node?: string
+  host: string
+  method: string
+  path: string
+  proto: string
+  status: number
+  durationMs: number
+  bytes: number
+  clientIp: string
+  userAgent?: string
+  requestId?: string
+}
+
 export interface TCPProxy {
   id: UUID
   serviceId: UUID

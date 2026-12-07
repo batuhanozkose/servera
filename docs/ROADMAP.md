@@ -80,7 +80,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   ([CLI guide](guides/cli.md), [MCP guide](guides/mcp.md), [parity matrix](research/railway-cli-mcp-parity.md),
   [ADR 0012](adr/0012-cli-and-mcp.md))
 - ✅ TCP proxies with Railway's variables and `*_PUBLIC_URL` connection strings ([guide](guides/tcp-proxy.md))
-- ⏳ Next: edge access logs and HTTP metrics, alerts and webhooks, database password rotation,
+- ✅ HTTP logs with request IDs, request/error-rate/latency metrics ([guide](guides/http-logs.md))
+- ⏳ Next: alerts and webhooks, database password rotation,
   file downloads, config as code, scoped tokens, automated restore drills, shared certificates
 
 ---
@@ -155,7 +156,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - Private networking between a project's services with internal DNS names
 - Cross-node encrypted mesh
 - ✅ TCP proxies for databases and non-HTTP services ([guide](guides/tcp-proxy.md))
-- HTTP access logs, request metrics, rate-limit and abuse protection at the edge
+- ✅ HTTP access logs and request metrics ([guide](guides/http-logs.md))
+- Rate-limit and abuse protection at the edge
 
 **Exit:** a service is reachable on a custom domain with valid TLS and talks privately to its database on another node.
 

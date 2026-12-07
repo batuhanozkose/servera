@@ -371,9 +371,9 @@ func printLog(l LogLine, asJSON bool) {
 
 func logsCmd() *cobra.Command {
 	var t targetFlags
-	var build, deploy, latest, asJSON bool
+	var build, deploy, latest, asJSON, httpLogs bool
 	var lines int
-	var filter, since, until string
+	var filter, since, until, method, status, path, requestID string
 	c := &cobra.Command{Use: "logs [DEPLOYMENT_ID]", Short: "View build or deploy logs (streams unless --lines, --since or --until is given)", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
@@ -400,6 +400,13 @@ func logsCmd() *cobra.Command {
 				return true
 			}
 			stream := !cmd.Flags().Changed("lines") && since == "" && until == ""
+			if httpLogs {
+				tg, err := resolve(ctx, t, true)
+				if err != nil {
+					return err
+				}
+				return followHTTPLogs(ctx, tg, httpLogQuery{lines: lines, since: since, until: until, method: method, status: status, path: path, requestID: requestID, filter: filter}, stream, asJSON)
+			}
 			if build || len(args) == 1 && !deploy {
 				// Build (and deploy-step) logs of one deployment.
 				var cl *Client
@@ -528,7 +535,127 @@ func logsCmd() *cobra.Command {
 	c.Flags().StringVarP(&since, "since", "S", "", "Start time: RFC 3339 or a duration ago (30m, 2h)")
 	c.Flags().StringVarP(&until, "until", "U", "", "End time: RFC 3339 or a duration ago")
 	c.Flags().BoolVar(&asJSON, "json", false, "Output JSON lines")
+	c.Flags().BoolVar(&httpLogs, "http", false, "HTTP request logs from the edge proxy")
+	c.Flags().StringVar(&method, "method", "", "HTTP logs: only this method (GET, POST…)")
+	c.Flags().StringVar(&status, "status", "", "HTTP logs: status filter (404, 5xx, >=400, 500..599)")
+	c.Flags().StringVar(&path, "path", "", "HTTP logs: path contains this text")
+	c.Flags().StringVar(&requestID, "request-id", "", "HTTP logs: one request (X-Request-Id)")
+	c.MarkFlagsMutuallyExclusive("http", "build")
 	return c
+}
+
+type httpLogQuery struct {
+	lines                                                 int
+	since, until, method, status, path, requestID, filter string
+}
+
+type httpLogEntry struct {
+	TS         time.Time `json:"ts"`
+	Node       string    `json:"node"`
+	Host       string    `json:"host"`
+	Method     string    `json:"method"`
+	Path       string    `json:"path"`
+	Status     int       `json:"status"`
+	DurationMS float64   `json:"durationMs"`
+	Bytes      int64     `json:"bytes"`
+	ClientIP   string    `json:"clientIp"`
+	UserAgent  string    `json:"userAgent"`
+	RequestID  string    `json:"requestId"`
+}
+
+func fetchHTTPLogs(ctx context.Context, tg *target, hq httpLogQuery, since string, limit int) ([]httpLogEntry, error) {
+	var res struct {
+		Entries  []httpLogEntry `json:"entries"`
+		Warnings []string       `json:"warnings"`
+	}
+	err := tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/http-logs"+q("environment", tg.env.ID, "limit", strconv.Itoa(limit),
+		"since", since, "until", hq.until, "method", hq.method, "status", hq.status, "path", hq.path, "requestId", hq.requestID), nil, &res)
+	for _, w := range res.Warnings {
+		fmt.Fprintln(os.Stderr, yell("warning: "+w))
+	}
+	return res.Entries, err
+}
+
+func printHTTPLog(e httpLogEntry, asJSON bool) {
+	if asJSON {
+		raw, _ := json.Marshal(e)
+		fmt.Println(string(raw))
+		return
+	}
+	st := strconv.Itoa(e.Status)
+	switch {
+	case e.Status >= 500:
+		st = red(st)
+	case e.Status >= 400:
+		st = yell(st)
+	default:
+		st = green(st)
+	}
+	fmt.Printf("%s %-6s %s %s %s %s\n", dim(e.TS.Local().Format("2006-01-02 15:04:05.000")), e.Method, st, e.Path,
+		dim(fmt.Sprintf("%.0fms %s", e.DurationMS, humanBytes(int(e.Bytes)))), dim(e.RequestID))
+}
+
+// followHTTPLogs prints matching requests oldest first; when streaming it polls for new ones.
+func followHTTPLogs(ctx context.Context, tg *target, hq httpLogQuery, stream, asJSON bool) error {
+	n := hq.lines
+	if n <= 0 {
+		n = 100
+	}
+	match := func(e httpLogEntry) bool {
+		return hq.filter == "" || strings.Contains(strings.ToLower(e.Path+" "+e.UserAgent+" "+e.ClientIP), strings.ToLower(hq.filter))
+	}
+	entries, err := fetchHTTPLogs(ctx, tg, hq, hq.since, n)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	last := time.Time{}
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		seen[e.TS.String()+e.RequestID] = true
+		if e.TS.After(last) {
+			last = e.TS
+		}
+		if match(e) {
+			printHTTPLog(e, asJSON)
+		}
+	}
+	if !stream {
+		return nil
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(2 * time.Second):
+		}
+		from := last
+		if from.IsZero() {
+			from = time.Now().Add(-5 * time.Second)
+		}
+		entries, err := fetchHTTPLogs(ctx, tg, hq, from.Format(time.RFC3339Nano), 1000)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			fmt.Fprintln(os.Stderr, red(err.Error()))
+			continue
+		}
+		for i := len(entries) - 1; i >= 0; i-- {
+			e := entries[i]
+			k := e.TS.String() + e.RequestID
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			if e.TS.After(last) {
+				last = e.TS
+			}
+			if match(e) {
+				printHTTPLog(e, asJSON)
+			}
+		}
+	}
 }
 
 // logsCmdFor prints the build and deploy log of a deployment so far.

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ type Edge struct {
 	// AskURL is served by the agent itself (never by the control plane) so certificate
 	// decisions keep working when the control plane is unreachable.
 	AskURL string
+	// AccessSocket is where Caddy streams access logs (next to the admin socket); empty
+	// when the admin API is reached over TCP.
+	AccessSocket string
 
 	http        *http.Client
 	adminListen string
@@ -42,6 +46,7 @@ func NewEdge(adminURL, acmeEmail, askURL string) *Edge {
 	if strings.HasPrefix(adminURL, "unix://") {
 		sock := strings.TrimPrefix(adminURL, "unix://")
 		e.adminListen = "unix/" + sock
+		e.AccessSocket = filepath.Join(filepath.Dir(sock), "access.sock")
 		e.AdminURL = "http://caddy-admin"
 		e.http.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
@@ -108,9 +113,15 @@ func (e *Edge) render(routes []protocol.Route) obj {
 				"upstreams": ups,
 				// Retry other replicas briefly instead of failing the request during a rollout.
 				"load_balancing": obj{"try_duration": "5s", "try_interval": "250ms"},
-				"headers": obj{"request": obj{"set": obj{
-					"X-Forwarded-Host": []string{"{http.request.host}"},
-				}}},
+				// Every request gets an ID, passed to the app and returned to the client,
+				// so a request can be found in the HTTP logs (servera logs --http --request-id).
+				"headers": obj{
+					"request": obj{"set": obj{
+						"X-Forwarded-Host": []string{"{http.request.host}"},
+						"X-Request-Id":     []string{"{http.request.uuid}"},
+					}},
+					"response": obj{"set": obj{"X-Request-Id": []string{"{http.request.uuid}"}}},
+				},
 			}},
 			"terminal": true,
 		}
@@ -170,8 +181,21 @@ func (e *Edge) render(routes []protocol.Route) obj {
 		}
 		apps["tls"] = tlsApp
 	}
-	return obj{
+	cfg := obj{
 		"admin": obj{"listen": e.adminListen, "config": obj{"persist": true}},
 		"apps":  apps,
 	}
+	if e.AccessSocket != "" {
+		// Access logs go only to the agent's socket (not the container log). soft_start
+		// lets Caddy load the config and keep serving while the agent is not listening.
+		cfg["logging"] = obj{"logs": obj{
+			"default": obj{"exclude": []string{"http.log.access"}},
+			"access": obj{
+				"writer":  obj{"output": "net", "address": "unix/" + e.AccessSocket, "soft_start": true},
+				"encoder": obj{"format": "json"},
+				"include": []string{"http.log.access"},
+			},
+		}}
+	}
+	return cfg
 }

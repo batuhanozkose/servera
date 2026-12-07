@@ -51,6 +51,7 @@ type Agent struct {
 	runtime *Runtime
 	edge    *Edge
 	builder *Builder
+	access  *AccessLog
 
 	desiredMu sync.Mutex
 	desired   *protocol.DesiredState
@@ -87,6 +88,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 		docker:      docker,
 		runtime:     NewRuntime(docker, log, cfg.SystemContainers),
 		edge:        NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
+		access:      NewAccessLog("", log),
 		builder: &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker,
 			ServerHTTP: serverHTTP(cfg.ServerURL), NodeToken: cfg.Token},
 		kick:     make(chan struct{}, 1),
@@ -98,6 +100,13 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 // Workloads keep running while the control plane is unreachable.
 func (a *Agent) Run(ctx context.Context) error {
 	go a.serveAsk(ctx)
+	if sock := a.edge.AccessSocket; sock != "" {
+		go func() {
+			if err := a.access.Listen(ctx, sock); err != nil {
+				a.log.Error("edge access log", "err", err)
+			}
+		}()
+	}
 	go a.reconcileLoop(ctx)
 	backoff := time.Second
 	for {
@@ -244,6 +253,7 @@ func (a *Agent) reconcileLoop(ctx context.Context) {
 		if perr := a.runtime.applyProxies(actx, a.cfg.AgentImage, ds.Proxies); perr != nil {
 			err = errors.Join(err, perr)
 		}
+		a.access.SetRoutes(ds.Routes)
 		if eerr := a.edge.Apply(actx, ds.Routes); eerr != nil {
 			err = errors.Join(err, eerr)
 		}
@@ -305,6 +315,16 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.BuildRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.builder.Build(ctx, p, logf)
+		}
+	case protocol.RequestHTTPLogs:
+		var p protocol.HTTPLogsRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data = a.access.Logs(p)
+		}
+	case protocol.RequestHTTPMetrics:
+		var p protocol.HTTPMetricsRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data = a.access.Metrics(p)
 		}
 	case protocol.RequestLogs:
 		var p protocol.LogsRequest

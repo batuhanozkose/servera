@@ -133,8 +133,9 @@ servera logs --latest              # newest deployment, even while building or a
 servera logs --json                # one JSON object per line: ts, stream, line
 ```
 
-`--since`/`--until` take RFC 3339 times or durations (`15m`, `2h`). Railway's HTTP, network and
-DNS log types (`--http`, `--network`, `--dns`) are not available yet; see the parity matrix.
+`--since`/`--until` take RFC 3339 times or durations (`15m`, `2h`). `servera logs --http` shows
+requests from the edge proxy with `--method`, `--status`, `--path` and `--request-id` filters (see
+[HTTP logs](http-logs.md)); Railway's network and DNS log types are not available yet.
 
 ## Shells and commands
 

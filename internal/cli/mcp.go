@@ -547,7 +547,12 @@ func NewMCPServer() *mcp.Server {
 	type logsIn struct {
 		serviceIn
 		DeploymentID string `json:"deploymentId,omitempty" jsonschema:"Build/deploy logs of this deployment. Without it, runtime logs of the running service."`
-		Type         string `json:"type,omitempty" jsonschema:"build or runtime (default: runtime, or build when deploymentId is set)"`
+		Type         string `json:"type,omitempty" jsonschema:"build, runtime or http (default: runtime, or build when deploymentId is set)"`
+		Method       string `json:"method,omitempty" jsonschema:"http: only this method"`
+		Status       string `json:"status,omitempty" jsonschema:"http: status filter such as 404, 5xx, >=400, 500..599"`
+		Path         string `json:"path,omitempty" jsonschema:"http: path contains this text"`
+		RequestID    string `json:"requestId,omitempty" jsonschema:"http: one request by its X-Request-Id"`
+		Since        string `json:"since,omitempty" jsonschema:"http: duration ago (15m) or RFC 3339 time"`
 		Lines        int    `json:"lines,omitempty" jsonschema:"Number of lines (default 200, max 5000)"`
 		Filter       string `json:"filter,omitempty" jsonschema:"Only lines containing this text (case-insensitive)"`
 	}
@@ -556,6 +561,28 @@ func NewMCPServer() *mcp.Server {
 			in.Lines = 200
 		}
 		in.Lines = min(in.Lines, 5000)
+		if in.Type == "http" {
+			tg, err := resolve(ctx, in.flags(), true)
+			if err != nil {
+				return nil, err
+			}
+			entries, err := fetchHTTPLogs(ctx, tg, httpLogQuery{method: in.Method, status: in.Status, path: in.Path, requestID: in.RequestID}, in.Since, in.Lines)
+			if err != nil {
+				return nil, err
+			}
+			var b strings.Builder
+			for i := len(entries) - 1; i >= 0; i-- {
+				e := entries[i]
+				if in.Filter != "" && !strings.Contains(strings.ToLower(e.Path+" "+e.UserAgent), strings.ToLower(in.Filter)) {
+					continue
+				}
+				fmt.Fprintf(&b, "%s %s %d %s %.0fms %dB ip=%s id=%s ua=%q\n", e.TS.Format(time.RFC3339Nano), e.Method, e.Status, e.Path, e.DurationMS, e.Bytes, e.ClientIP, e.RequestID, e.UserAgent)
+			}
+			if b.Len() == 0 {
+				return "(no matching requests; HTTP logs cover requests since each node's agent started)", nil
+			}
+			return b.String(), nil
+		}
 		var lines []LogLine
 		if in.DeploymentID != "" || in.Type == "build" {
 			var cl *Client
@@ -721,6 +748,50 @@ func NewMCPServer() *mcp.Server {
 		}
 		return nil, fmt.Errorf("domain %q not found", in.Domain)
 	}, destructive)
+
+	// ---- HTTP (edge) metrics ----
+	type httpMetricsIn struct {
+		serviceIn
+		Since string `json:"since,omitempty" jsonschema:"Window: a duration such as 15m, 1h, 24h (max 24h) or an RFC 3339 time. Default 1h."`
+		Step  string `json:"step,omitempty" jsonschema:"Resolution, e.g. 1m or 5m (default chosen from the window)"`
+	}
+	httpMetrics := func(ctx context.Context, in httpMetricsIn, fields ...string) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			Since    time.Time        `json:"since"`
+			Step     string           `json:"step"`
+			Summary  map[string]any   `json:"summary"`
+			Points   []map[string]any `json:"points"`
+			Warnings []string         `json:"warnings"`
+		}
+		if err := tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/http-metrics"+q("environment", tg.env.ID, "since", in.Since, "step", in.Step), nil, &res); err != nil {
+			return nil, err
+		}
+		pick := func(m map[string]any) map[string]any {
+			out := map[string]any{"ts": m["ts"], "requests": m["requests"]}
+			for _, f := range fields {
+				out[f] = m[f]
+			}
+			return out
+		}
+		points := make([]map[string]any, 0, len(res.Points))
+		for _, p := range res.Points {
+			points = append(points, pick(p))
+		}
+		return map[string]any{"service": tg.service.Service.Name, "since": res.Since, "step": res.Step, "summary": pick(res.Summary), "points": points, "warnings": res.Warnings}, nil
+	}
+	tool(s, "http-requests", "Request counts of a service by status class over time, from the edge proxy (last 24 hours at most).", func(ctx context.Context, in httpMetricsIn) (any, error) {
+		return httpMetrics(ctx, in, "status2xx", "status3xx", "status4xx", "status5xx")
+	}, readOnly)
+	tool(s, "http-error-rate", "Share of requests answered with 5xx over time (0..1), with 4xx/5xx counts.", func(ctx context.Context, in httpMetricsIn) (any, error) {
+		return httpMetrics(ctx, in, "errorRate", "status4xx", "status5xx")
+	}, readOnly)
+	tool(s, "http-response-time", "Response time percentiles (p50, p95, p99) and average in milliseconds over time.", func(ctx context.Context, in httpMetricsIn) (any, error) {
+		return httpMetrics(ctx, in, "avgMs", "p50Ms", "p95Ms", "p99Ms")
+	}, readOnly)
 
 	// ---- TCP proxies ----
 	tool(s, "list-tcp-proxies", "Public TCP ports of a service (host:port → application port).", func(ctx context.Context, in serviceIn) (any, error) {

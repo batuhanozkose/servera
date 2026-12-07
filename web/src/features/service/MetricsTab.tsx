@@ -1,6 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { Activity } from 'lucide-react'
+import { useState } from 'react'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { api } from '@/lib/api'
 import { bytes, megabytes, percent, relativeTime } from '@/lib/format'
 import type { WorkloadStatus } from '@/lib/types'
 import type { Sample } from './metricsHistory'
@@ -25,6 +28,7 @@ export function MetricsTab({ ctx }: { ctx: ServicePanelContext }) {
 
   return (
     <div className="flex flex-col gap-4 p-5">
+      {ctx.node.domains.length > 0 && <HTTPSection ctx={ctx} />}
       <div className="grid grid-cols-3 gap-3">
         <Summary label="CPU" value={percent(ctx.node.cpuPercent)} hint={cpus ? `limit ${cpus} vCPU` : 'no limit'} />
         <Summary label="Memory" value={megabytes(ctx.node.memoryMB)} hint={limitMB ? `limit ${megabytes(limitMB)}` : 'no limit'} />
@@ -142,5 +146,94 @@ function Chart({
       </svg>
       <p className="mt-1 text-[11px] text-fg-subtle">peak {format(hi)}</p>
     </figure>
+  )
+}
+
+// ---- HTTP (edge access logs) ------------------------------------------------------------------
+
+const WINDOWS = [
+  { label: '1h', value: '1h' },
+  { label: '6h', value: '6h' },
+  { label: '24h', value: '24h' },
+] as const
+
+function ms(v: number) {
+  return v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`
+}
+
+function HTTPSection({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const [since, setSince] = useState<string>('1h')
+  const metrics = useQuery({
+    queryKey: ['service', service.id, envId, 'http-metrics', since],
+    queryFn: () => api.httpMetrics(service.id, envId, since),
+    refetchInterval: 30_000,
+  })
+  const recent = useQuery({
+    queryKey: ['service', service.id, envId, 'http-logs'],
+    queryFn: () => api.httpLogs(service.id, envId, 25),
+    refetchInterval: 10_000,
+  })
+  const m = metrics.data
+  const pts = m?.points ?? []
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3.5" aria-label="HTTP traffic">
+      <div className="flex items-center gap-2">
+        <h3 className="text-[13px] font-medium">HTTP traffic</h3>
+        <span className="text-xs text-fg-subtle">from the edge proxy</span>
+        <div className="ml-auto flex gap-1" role="group" aria-label="Time window">
+          {WINDOWS.map((w) => (
+            <button
+              key={w.value}
+              type="button"
+              onClick={() => setSince(w.value)}
+              aria-pressed={since === w.value}
+              className={`rounded px-2 py-0.5 text-xs ${since === w.value ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg'}`}
+            >
+              {w.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <Summary label="Requests" value={String(m?.summary.requests ?? 0)} hint={`last ${since}`} />
+        <Summary
+          label="Error rate (5xx)"
+          value={m && m.summary.requests ? `${(m.summary.errorRate * 100).toFixed(2)}%` : '–'}
+          hint={m ? `${m.summary.status4xx} 4xx · ${m.summary.status5xx} 5xx` : ''}
+        />
+        <Summary
+          label="Response time p95"
+          value={m && m.summary.requests ? ms(m.summary.p95Ms) : '–'}
+          hint={m && m.summary.requests ? `p50 ${ms(m.summary.p50Ms)} · p99 ${ms(m.summary.p99Ms)}` : ''}
+        />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <Chart label="Requests" value={`per ${m?.step ?? '1m'}`} points={pts.map((p) => p.requests)} format={(v) => String(Math.round(v))} />
+        <Chart label="5xx rate" value="%" points={pts.map((p) => p.errorRate * 100)} format={(v) => `${v.toFixed(1)}%`} />
+        <Chart label="p95" value="ms" points={pts.map((p) => p.p95Ms)} format={ms} />
+      </div>
+      {recent.data && recent.data.entries.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs text-fg-muted">Recent requests</p>
+          <ul className="max-h-56 overflow-auto rounded-md bg-log-bg font-mono text-[11.5px] leading-5">
+            {recent.data.entries.map((e) => (
+              <li key={`${e.ts}-${e.requestId}`} className="flex gap-2 px-2 whitespace-nowrap">
+                <span className="text-fg-subtle">{new Date(e.ts).toLocaleTimeString()}</span>
+                <span className="w-12">{e.method}</span>
+                <span className={e.status >= 500 ? 'text-danger' : e.status >= 400 ? 'text-warning' : 'text-success'}>{e.status}</span>
+                <span className="truncate">{e.path}</span>
+                <span className="ml-auto text-fg-subtle">{ms(e.durationMs)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-[11px] text-fg-subtle">
+        Kept in memory on each server for 24 hours (the last 5,000 requests per service). Search them with{' '}
+        <code>servera logs --http</code>.
+      </p>
+    </section>
   )
 }
