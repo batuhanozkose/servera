@@ -13,6 +13,8 @@ Build settings come from the service (set in the dashboard, or with `servera.ts`
 ([config as code](config-as-code.md)). All variables are available to the build:
 as BuildKit secrets with Railpack, as build arguments with a Dockerfile.
 
+Per-language notes (versions, start commands, frameworks) are in the [languages guide](languages.md).
+
 ## Dockerfile notes
 
 - **Cache mounts are per service.** `RUN --mount=type=cache,target=/root/.npm` works as usual, and

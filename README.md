@@ -34,6 +34,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Upgrading Servera](docs/guides/upgrading.md)
 - [Connecting GitHub](docs/guides/github.md)
 - [Builds: Railpack and Dockerfile](docs/guides/builds.md)
+- [Languages: Node, Python, Go, PHP, Ruby, Java, Rust, static](docs/guides/languages.md)
 - [Buckets: S3-compatible object storage](docs/guides/buckets.md)
 - [TCP proxies](docs/guides/tcp-proxy.md)
 - [HTTP logs and request metrics](docs/guides/http-logs.md)

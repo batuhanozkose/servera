@@ -99,6 +99,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   installation endpoints, container limits, CSP ([security model](architecture/security.md))
 - ✅ Buckets: S3-compatible object storage on Garage, one bucket and key per environment, hourly
   encrypted off-site copies with restore ([guide](guides/buckets.md), [ADR 0017](adr/0017-object-storage.md))
+- ✅ Language guides with tested examples: Node, Python, Go, PHP, Ruby, Java, Rust, static,
+  Dockerfile ([languages](guides/languages.md), `scripts/languages-test.sh`)
 - ⏳ Next: shared certificates across nodes, network/DNS logs
 
 ---
