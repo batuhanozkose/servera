@@ -248,6 +248,30 @@ expect "config is idempotent" "No changes" "$("$CLI" config plan -f "$WORK/serve
 python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['services'].pop('worker'); d['services']['web']['variables'].pop('FROM_IAC'); json.dump(d,open(p,'w'))" "$WORK/servera.json"
 expect "without --prune nothing is removed" "not in the file (kept" "$("$CLI" config plan -f "$WORK/servera.json")"
 expect "--prune removes variables but never services" "remove-variables" "$("$CLI" config plan -f "$WORK/servera.json" --prune)"
+# servera.ts: generated from the environment, then hand-written with secret() and a new service.
+"$CLI" config init >/dev/null
+[ -f servera.ts ] && [ -f servera-env.d.ts ] || fail "config init did not write servera.ts and its types"
+expect "servera.ts from init plans no changes" "No changes" "$("$CLI" config plan)"
+cat >servera.ts <<EOF
+import { defineConfig, service, secret } from "servera/config";
+export default defineConfig(({ environment }) => ({
+  project: "$PROJECT",
+  services: [
+    service("ts-worker", {
+      source: { image: "busybox:1.37" },
+      deploy: { startCommand: "sleep 3600", replicas: environment === "production" ? 1 : 2 },
+      variables: { API_KEY: secret("CLI_TEST_SECRET") },
+    }),
+  ],
+}));
+EOF
+if "$CLI" config plan >/dev/null 2>&1; then fail "secret() without the variable should fail"; fi
+export CLI_TEST_SECRET=from-ci
+expect "servera.ts plan creates the service" "ts-worker" "$("$CLI" config plan)"
+"$CLI" config apply -y --no-deploy >/dev/null
+expect "servera.ts apply set the secret from the environment" "API_KEY=from-ci" "$("$CLI" variable list -s ts-worker --kv)"
+expect "servera.ts is idempotent" "No changes" "$("$CLI" config plan)"
+unset CLI_TEST_SECRET
 
 step "Scoped API tokens"
 VIEWER=$("$CLI" token create "viewer for $PROJECT" --project "$PROJECT" --role viewer)

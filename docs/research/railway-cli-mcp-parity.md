@@ -59,8 +59,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `metrics` | ≈ current CPU/memory | history is in the dashboard (browser-side); stored history ⏳ M7 |
 | `postgres pitr status` | ✅ | plus ➕ `postgres pitr --to TIME` (restore into a new service) |
 | `postgres ha status`, `postgres pgbouncer status`, `postgres history` | ⏳ | HA and pooling are not offered yet |
-| `config pull/plan/apply` | ≈ | `servera.json` (JSON) instead of `.railway/railway.ts`; `railway.json`/`railway.toml` honoured at build time ([guide](../guides/config-as-code.md)) |
-| `config init` | ≈ | use `config pull` to start from the current environment |
+| `config init/pull/plan/apply` | ≈ | Servera's own typed `servera.ts` (or `servera.json`) instead of `.railway/railway.ts`, evaluated without Node; multi-environment, `secret()` from CI; `railway.json`/`railway.toml` honoured at build time ([guide](../guides/config-as-code.md), [ADR 0014](../adr/0014-servera-ts.md)) |
 | `tcp-proxy create --port N` | ✅ | plus `tcp-proxy list`, `tcp-proxy delete` |
 | `private-network status`, `outbound-network …` | ⏳ / ✖ | private networking is always on; static egress IP is the server's IP |
 | `cdn …`, `waf …` | ✖ | put a CDN/WAF in front of the edge if needed |

@@ -190,7 +190,7 @@ servera project link shop
 servera delete -p old-project -y   # final database backups first
 servera environment new staging -d production
 servera environment delete staging -y
-servera config pull && servera config plan && servera config apply   # see config as code
+servera config init && servera config plan && servera config apply   # servera.ts, see config as code
 servera cron list
 servera webhook add https://hooks.slack.com/services/…   # alerts, see the alerts guide
 servera monitor add memory_percent --threshold 90 --for 10

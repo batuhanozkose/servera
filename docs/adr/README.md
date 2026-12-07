@@ -18,7 +18,8 @@ record supersedes an earlier one.
 | [0010](0010-license.md) | License | Proposed |
 | [0011](0011-multi-node.md) | Multi-node: WireGuard mesh, routed subnets, proxies | Accepted |
 | [0012](0012-cli-and-mcp.md) | CLI and MCP server mirror Railway's | Accepted |
-| [0013](0013-config-as-code.md) | Config as code: servera.json and railway.json | Accepted |
+| [0013](0013-config-as-code.md) | Config as code: servera.json and railway.json | Accepted (amended by 0014) |
+| [0014](0014-servera-ts.md) | servera.ts: typed configuration compiled to servera.json | Accepted |
 
 ## Template
 

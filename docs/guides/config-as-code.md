@@ -1,6 +1,74 @@
 # Config as code
 
-Two files let you keep deployment settings next to your code ([ADR 0013](../adr/0013-config-as-code.md)).
+Keep deployment settings next to your code ([ADR 0013](../adr/0013-config-as-code.md),
+[ADR 0014](../adr/0014-servera-ts.md)):
+
+- **`servera.ts`** (recommended) or **`servera.json`** describes a project's environments and is
+  applied with `servera config plan/apply`.
+- **`railway.json` / `railway.toml`** in a service's code are read at build time, for repositories
+  that come from Railway.
+
+## servera.ts
+
+```bash
+servera config init        # servera.ts from the linked environment (or a starter) + servera-env.d.ts
+servera config plan        # evaluates servera.ts for the linked environment and shows the changes
+servera config plan -e staging
+servera config apply
+```
+
+```ts
+import { defineConfig, postgres, redis, service, shared, secret } from "servera/config";
+
+export default defineConfig(({ environment }) => {
+  const prod = environment === "production";
+  const db = postgres({ backup: { schedule: "0 3 * * *", retentionDays: 30 }, tcpProxy: prod });
+  const cache = redis();
+
+  const api = service("api", {
+    source: { repo: "acme/shop-api", branch: prod ? "main" : "develop" },
+    deploy: { replicas: prod ? 3 : 1, healthcheckPath: "/health", preDeployCommand: "npm run migrate" },
+    variables: {
+      DATABASE_URL: db.ref("DATABASE_URL"),
+      REDIS_URL: cache.ref("REDIS_URL"),
+      LOG_LEVEL: shared("LOG_LEVEL"),
+      STRIPE_SECRET_KEY: secret("STRIPE_SECRET_KEY"), // read from the CI environment
+    },
+    domains: prod ? ["api.example.com"] : ["generated"],
+  });
+
+  const worker = service("worker", {
+    source: { repo: "acme/shop-api", rootDir: "worker" },
+    deploy: { startCommand: "node worker.js" },
+    variables: { DATABASE_URL: db.ref("DATABASE_URL") },
+  });
+
+  return {
+    project: "shop",
+    sharedVariables: { LOG_LEVEL: prod ? "info" : "debug" },
+    services: [db, cache, api, worker],
+  };
+});
+```
+
+| SDK | Meaning |
+|---|---|
+| `defineConfig(config)` or `defineConfig(({ environment }) => config)` | the default export; the function form gets the environment being planned/applied |
+| `service(name, options)` | an app: `source` (`{ repo, branch?, rootDir?, watchPaths?, autoDeploy? }` or `{ image }`), `build`, `deploy`, `networking`, `variables`, `domains`, `volumes`, `tcpProxies` |
+| `postgres()`, `mysql()`, `redis()`, `mongo()` (optional name and options) | databases from templates; options `deploy`, `backup`, `variables`, `volumes`, `tcpProxy: true` |
+| `svc.ref("VAR")`, `svc.privateDomain` | references resolved by Servera at deploy time |
+| `shared("VAR")` | a shared variable of the environment |
+| `secret("NAME")` | the value of `NAME` in the environment of `servera config plan/apply`; fails if unset |
+
+How it runs: the CLI bundles `servera.ts` and the local files it imports with esbuild and runs the
+result in an embedded JavaScript engine: no Node.js needed, no file system or network access, at
+most 5 seconds. Only local imports and `servera/config` are allowed. Keep `servera-env.d.ts` next
+to the file for completion and type checking (`servera config init --types-only` refreshes it).
+`servera config pull --format ts -f current.ts` renders the live environment as TypeScript, useful
+to compare with your file.
+
+Everything below about plans, safety rules and CI applies to `servera.ts` too: it compiles to the
+same document as `servera.json`.
 
 ## railway.json / railway.toml (per service, read at build time)
 
@@ -35,7 +103,7 @@ as Railway does. Values in the file win over the service settings for that deplo
 Other keys (for example `multiRegionConfig`, `sleepApplication`) are ignored and listed in the build
 log. The build log shows `Using settings from railway.json` and which settings it changed.
 
-## servera.json (per environment, applied with the CLI)
+## servera.json
 
 ```bash
 servera config pull                      # write the linked environment to servera.json
@@ -91,8 +159,9 @@ The file looks like this:
 ### In CI
 
 ```yaml
-- run: servera config apply -y
+- run: servera config apply -y -e production
   env:
     SERVERA_URL: https://servera.example.com
-    SERVERA_TOKEN: ${{ secrets.SERVERA_TOKEN }}
+    SERVERA_TOKEN: ${{ secrets.SERVERA_TOKEN }}          # servera token create ci --project shop --role member
+    STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}  # read by secret("STRIPE_SECRET_KEY")
 ```

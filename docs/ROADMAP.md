@@ -85,7 +85,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   monitors ([alerts guide](guides/alerts.md))
 - ✅ Database password rotation with dependent redeploys ([guide](guides/database-passwords.md))
 - ✅ File browse/download for services and volumes from the CLI
-- ✅ Config as code (`servera.json`, `railway.json`) ([guide](guides/config-as-code.md))
+- ✅ Config as code: typed `servera.ts` (or `servera.json`) and `railway.json` ([guide](guides/config-as-code.md))
 - ✅ Scoped API tokens with revocation ([guide](guides/api-tokens.md))
 - ⏳ Next: automated restore drills, shared certificates across nodes, email/Telegram alerts,
   network/DNS logs, stored metrics history

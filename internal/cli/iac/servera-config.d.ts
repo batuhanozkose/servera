@@ -1,0 +1,111 @@
+// Types for servera.ts, written by `servera config init`. Keep this file next to servera.ts
+// (or anywhere your tsconfig includes) for completion and type checking. Regenerate it with
+// `servera config init --types-only` after upgrading the CLI.
+
+declare module "servera/config" {
+  /** A value Servera resolves at deploy time, e.g. "${{Postgres.DATABASE_URL}}". */
+  type Reference = `\${{${string}}}`;
+  type VariableValue = string;
+
+  interface RepoSource {
+    /** owner/name on GitHub, or an https clone URL. */
+    repo: string;
+    branch?: string;
+    /** Subdirectory of a monorepo. */
+    rootDir?: string;
+    /** Only deploy when files matching these globs change. */
+    watchPaths?: string[];
+    /** Deploy on every push (default true). */
+    autoDeploy?: boolean;
+  }
+
+  interface ImageSource {
+    /** A Docker image, e.g. "nginx:1.27". */
+    image: string;
+  }
+
+  interface BuildOptions {
+    /** Default: the Dockerfile at the root if there is one, otherwise Railpack. */
+    builder?: "railpack" | "dockerfile";
+    buildCommand?: string;
+    dockerfilePath?: string;
+  }
+
+  interface DeployOptions {
+    startCommand?: string;
+    /** Runs once per deployment before traffic switches, e.g. migrations. */
+    preDeployCommand?: string;
+    healthcheckPath?: string;
+    /** Seconds (default 300). */
+    healthcheckTimeout?: number;
+    restartPolicy?: "on-failure" | "always" | "never";
+    maxRestarts?: number;
+    /** 1–50 (services with a volume run one replica). */
+    replicas?: number;
+    /** Run as a cron job (UTC) instead of a long-running service. */
+    cronSchedule?: string;
+    resources?: { cpus?: number; memoryMB?: number };
+    /** Seconds the previous deployment keeps serving after a switch (default 10). */
+    drainSeconds?: number;
+  }
+
+  interface Domain {
+    /** A custom hostname; omit with generated: true. */
+    hostname?: string;
+    /** The <service>-<project>.<base domain> address. */
+    generated?: boolean;
+    /** Port inside the service (default: the service's port). */
+    port?: number;
+  }
+
+  interface ServiceOptions {
+    source?: RepoSource | ImageSource;
+    build?: BuildOptions;
+    deploy?: DeployOptions;
+    networking?: { port?: number };
+    variables?: Record<string, VariableValue>;
+    /** "generated", a hostname, or a Domain. */
+    domains?: Array<"generated" | string | Domain>;
+    /** Mount paths of persistent volumes. Volumes are never deleted by `config apply`. */
+    volumes?: string[];
+    /** Application ports to expose on public TCP ports. */
+    tcpProxies?: number[];
+  }
+
+  interface DatabaseOptions extends Omit<ServiceOptions, "source" | "build"> {
+    backup?: { schedule?: string; retentionDays?: number };
+    /** Expose the database on a public TCP port (adds *_PUBLIC_URL). */
+    tcpProxy?: boolean;
+  }
+
+  interface Service {
+    readonly name: string;
+    /** Reference one of this service's variables, e.g. db.ref("DATABASE_URL"). */
+    ref(variable: string): Reference;
+    /** The service's private hostname inside the environment. */
+    readonly privateDomain: Reference;
+  }
+
+  interface Config {
+    /** The project's name (it must exist: create it with `servera init` first). */
+    project: string;
+    sharedVariables?: Record<string, VariableValue>;
+    services: Service[];
+  }
+
+  interface Context {
+    /** The environment being planned or applied, e.g. "production". */
+    environment: string;
+  }
+
+  function defineConfig(config: Config | ((ctx: Context) => Config)): Config | ((ctx: Context) => Config);
+  function service(name: string, options?: ServiceOptions): Service;
+  function postgres(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  function mysql(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  function redis(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  function mongo(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  /** Reference a shared variable of the environment. */
+  function shared(variable: string): Reference;
+  /** Read a secret from the environment of `servera config plan/apply` (e.g. a CI secret). */
+  function secret(name: string): string;
+}

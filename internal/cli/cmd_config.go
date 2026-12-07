@@ -396,7 +396,33 @@ func sortedKeys(m map[string]string) []string {
 
 // ---- commands ---------------------------------------------------------------------------------
 
-func readDoc(file string) (iacDoc, error) {
+// defaultConfigFile prefers servera.ts over servera.json in the current directory.
+func defaultConfigFile() string {
+	if _, err := os.Stat("servera.ts"); err == nil {
+		return "servera.ts"
+	}
+	return "servera.json"
+}
+
+// envNameFor is the environment a servera.ts is evaluated for: the flag, else the
+// directory's link, else production.
+func envNameFor(t targetFlags) string {
+	if t.environment != "" {
+		return t.environment
+	}
+	if cfg, err := LoadConfig(); err == nil {
+		wd, _ := os.Getwd()
+		if l, _, ok := cfg.LinkFor(wd); ok && l.EnvironmentName != "" {
+			return l.EnvironmentName
+		}
+	}
+	return "production"
+}
+
+func readDoc(file string, t targetFlags) (iacDoc, error) {
+	if strings.HasSuffix(file, ".ts") {
+		return evalServeraTS(file, envNameFor(t))
+	}
 	var doc iacDoc
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -460,9 +486,10 @@ func printPlan(actions []iacAction, live *liveEnv, doc iacDoc) {
 func configCmd() *cobra.Command {
 	var t targetFlags
 	var file string
-	var withVars, prune, yes, noDeploy, asJSON bool
-	c := &cobra.Command{Use: "config", Short: "Infrastructure as code: pull, plan and apply servera.json"}
-	pull := &cobra.Command{Use: "pull", Short: "Write the environment's services and settings to servera.json", RunE: func(cmd *cobra.Command, _ []string) error {
+	var withVars, prune, yes, noDeploy, asJSON, typesOnly bool
+	var format string
+	c := &cobra.Command{Use: "config", Short: "Infrastructure as code: servera.ts or servera.json (init, pull, plan, apply)"}
+	pull := &cobra.Command{Use: "pull", Short: "Write the environment's services and settings to servera.json (or servera.ts)", RunE: func(cmd *cobra.Command, _ []string) error {
 		tg, err := configTarget(cmd.Context(), t, nil)
 		if err != nil {
 			return err
@@ -471,7 +498,19 @@ func configCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if file == "" {
+			file = "servera.json"
+			if format == "ts" {
+				file = "servera.ts"
+			}
+		}
+		if format == "" && strings.HasSuffix(file, ".ts") {
+			format = "ts"
+		}
 		raw, _ := json.MarshalIndent(live.toDoc(withVars), "", "  ")
+		if format == "ts" {
+			raw = []byte(strings.TrimSuffix(generateServeraTS(live.toDoc(withVars)), "\n"))
+		}
 		if file == "-" {
 			fmt.Println(string(raw))
 			return nil
@@ -486,8 +525,37 @@ func configCmd() *cobra.Command {
 		return nil
 	}}
 	pull.Flags().BoolVar(&withVars, "with-variables", false, "Include raw variable values (may contain secrets)")
+	pull.Flags().StringVar(&format, "format", "", "json or ts (default: from the file name)")
+	init := &cobra.Command{Use: "init", Short: "Create servera.ts (from the linked environment, if any) and its type definitions", RunE: func(cmd *cobra.Command, _ []string) error {
+		if err := os.WriteFile("servera-env.d.ts", []byte(sdkTypes), 0o644); err != nil {
+			return err
+		}
+		fmt.Println("Wrote servera-env.d.ts (types for editors)")
+		if typesOnly {
+			return nil
+		}
+		if _, err := os.Stat("servera.ts"); err == nil {
+			return errors.New("servera.ts already exists; use `servera config pull --format ts -f other.ts` to compare")
+		}
+		src := starterServeraTS
+		if tg, err := configTarget(cmd.Context(), t, nil); err == nil {
+			if live, err := loadLive(cmd.Context(), tg, false); err == nil && len(live.services) > 0 {
+				src = generateServeraTS(live.toDoc(false))
+			}
+		}
+		if err := os.WriteFile("servera.ts", []byte(src), 0o644); err != nil {
+			return err
+		}
+		fmt.Println("Wrote servera.ts. Next: servera config plan")
+		return nil
+	}}
+	init.Flags().BoolVar(&typesOnly, "types-only", false, "Only (re)write servera-env.d.ts")
+	addTargetFlags(init, &t, false)
 	planCmd := &cobra.Command{Use: "plan", Short: "Show what `config apply` would change", RunE: func(cmd *cobra.Command, _ []string) error {
-		doc, err := readDoc(file)
+		if file == "" {
+			file = defaultConfigFile()
+		}
+		doc, err := readDoc(file, t)
 		if err != nil {
 			return err
 		}
@@ -509,7 +577,10 @@ func configCmd() *cobra.Command {
 	}}
 	apply := &cobra.Command{Use: "apply", Short: "Apply servera.json to the environment", RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
-		doc, err := readDoc(file)
+		if file == "" {
+			file = defaultConfigFile()
+		}
+		doc, err := readDoc(file, t)
 		if err != nil {
 			return err
 		}
@@ -574,8 +645,28 @@ func configCmd() *cobra.Command {
 	}
 	for _, sc := range []*cobra.Command{pull, planCmd, apply} {
 		addTargetFlags(sc, &t, false)
-		sc.Flags().StringVarP(&file, "file", "f", "servera.json", "File to read or write (- for stdout with pull)")
+		sc.Flags().StringVarP(&file, "file", "f", "", "servera.ts or servera.json (default: whichever exists, servera.ts first; - for stdout with pull)")
 	}
-	c.AddCommand(pull, planCmd, apply)
+	c.AddCommand(init, pull, planCmd, apply)
 	return c
 }
+
+const starterServeraTS = `// Servera configuration: servera config plan / servera config apply
+// Docs: docs/guides/config-as-code.md. Types: servera-env.d.ts.
+import { defineConfig, postgres, service } from "servera/config";
+
+export default defineConfig(({ environment }) => {
+  const db = postgres();
+  const web = service("web", {
+    source: { repo: "owner/repo", branch: "main" },
+    deploy: { replicas: environment === "production" ? 2 : 1, healthcheckPath: "/" },
+    variables: { DATABASE_URL: db.ref("DATABASE_URL") },
+    domains: ["generated"],
+  });
+
+  return {
+    project: "my-project",
+    services: [db, web],
+  };
+});
+`

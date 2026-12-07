@@ -1,6 +1,6 @@
 # 0013. Config as code: servera.json for environments, railway.json for builds
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0014](0014-servera-ts.md) (typed `servera.ts`)
 - **Date:** 2026-12-07
 
 ## Context
