@@ -17,6 +17,7 @@ record supersedes an earlier one.
 | [0009](0009-networking.md) | Private networking | Accepted (refined by 0011) |
 | [0010](0010-license.md) | License | Proposed |
 | [0011](0011-multi-node.md) | Multi-node: WireGuard mesh, routed subnets, proxies | Accepted |
+| [0012](0012-cli-and-mcp.md) | CLI and MCP server mirror Railway's | Accepted |
 
 ## Template
 

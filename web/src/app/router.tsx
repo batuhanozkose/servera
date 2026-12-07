@@ -11,6 +11,7 @@ import { isApiError } from '@/lib/api'
 import { meQuery, setupQuery } from '@/lib/queries'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { SetupPage } from '@/features/auth/SetupPage'
+import { CliLoginPage } from '@/features/auth/CliLoginPage'
 import { NodesPage } from '@/features/nodes/NodesPage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -49,6 +50,26 @@ const loginRoute = createRoute({
     if (s.needsSetup) throw redirect({ to: '/setup' })
   },
   component: LoginPage,
+})
+
+// Approval page for `servera login`. It needs a session but renders outside the app shell.
+const cliLoginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cli-login',
+  validateSearch: (s: Record<string, unknown>): { code?: string } => ({
+    code: typeof s.code === 'string' ? s.code : undefined,
+  }),
+  beforeLoad: async ({ context, location }) => {
+    const s = await context.queryClient.ensureQueryData(setupQuery)
+    if (s.needsSetup) throw redirect({ to: '/setup' })
+    try {
+      await context.queryClient.ensureQueryData(meQuery)
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) throw redirect({ to: '/login', search: { redirect: location.href } })
+      throw err
+    }
+  },
+  component: CliLoginPage,
 })
 
 const appRoute = createRoute({
@@ -113,6 +134,7 @@ export const projectRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
+  cliLoginRoute,
   appRoute.addChildren([projectsRoute, nodesRoute, settingsRoute, projectRoute]),
 ])
 

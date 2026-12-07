@@ -74,7 +74,12 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Multi-node: join command, WireGuard mesh with routed subnets and cross-node isolation, proxies for
   private names across nodes, edge routing to any node, placement, cordon/drain, moving services and
   volumes with checksummed transfer ([multi-node guide](guides/multi-node.md), [ADR 0011](adr/0011-multi-node.md))
-- ⏳ Next: automated restore drills, CLI and MCP server, shared certificate storage across nodes
+- ✅ `servera` CLI with Railway's commands and flags (device login, `up` from a local directory,
+  logs, variables, `run`/`shell`, `ssh`/`connect` into containers, domains, volumes, backups, PITR,
+  `api`) and a local MCP server with Railway's tool names plus Postgres tuning tools
+  ([CLI guide](guides/cli.md), [MCP guide](guides/mcp.md), [parity matrix](research/railway-cli-mcp-parity.md),
+  [ADR 0012](adr/0012-cli-and-mcp.md))
+- ⏳ Next: automated restore drills, shared certificate storage across nodes, config as code
 
 ---
 
@@ -186,10 +191,13 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 ## M9: CLI, config as code and agent tooling
 
-- CLI: login, link, up, deploy, logs, variables, run commands with project env, shell into service
-- Config as code (`servera.json`), compatible with `railway.json` fields where possible
-- MCP server for AI agents, backed by the public API, with scoped tokens
-- Webhooks and API SDK
+- ✅ CLI: login, link, up, deploy, logs, variables, run commands with project env, shell into service,
+  database shells, backups, PITR; command names and flags follow the Railway CLI
+- ✅ MCP server for AI agents, backed by the public API (local stdio, Railway tool names)
+- ⏳ Scoped tokens for the CLI/MCP (today a CLI token has its user's permissions)
+- ⏳ Config as code (`servera.json`), compatible with `railway.json` fields where possible
+- ⏳ `service files` / `volume files` browse and download, webhooks and API SDK
+- Remaining Railway CLI/MCP gaps are tracked in the [parity matrix](research/railway-cli-mcp-parity.md)
 
 **Exit:** an AI agent can create, deploy and debug a project end to end with the MCP server.
 

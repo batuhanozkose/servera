@@ -48,6 +48,8 @@ services:
     # Reachable only from this machine; public traffic goes through the edge.
     ports: ["127.0.0.1:8080:8080"]
     networks: [servera-system]
+    volumes:
+      - servera-server-data:/var/lib/servera-server
 
   servera-agent:
     <<: [*restart, *logging]
@@ -98,6 +100,7 @@ networks:
 
 volumes:
   servera-db:
+  servera-server-data:
   servera-edge-data:
   servera-edge-config:
   servera-edge-admin:

@@ -258,6 +258,42 @@ func (h *Hub) Request(ctx context.Context, nodeID uuid.UUID, kind string, payloa
 	}
 }
 
+// Interactive starts a request whose input is streamed with the returned send function
+// (ssh, database shells). wait returns the final result.
+func (h *Hub) Interactive(ctx context.Context, nodeID uuid.UUID, kind string, payload any, output func([]protocol.LogLine)) (send func(protocol.Input) error, wait func() (protocol.Result, error), err error) {
+	h.mu.RLock()
+	ac, ok := h.agents[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return nil, nil, ErrNodeOffline
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	id := ids.New().String()
+	p := &pendingRequest{progress: output, done: make(chan protocol.Result, 1)}
+	ac.mu.Lock()
+	ac.pending[id] = p
+	ac.mu.Unlock()
+	if err := ac.conn.Send(ctx, protocol.TypeRequest, id, protocol.Request{Kind: kind, Payload: raw}); err != nil {
+		ac.take(id)
+		return nil, nil, err
+	}
+	send = func(in protocol.Input) error { return ac.conn.Send(ctx, protocol.TypeInput, id, in) }
+	wait = func() (protocol.Result, error) {
+		select {
+		case res := <-p.done:
+			return res, nil
+		case <-ctx.Done():
+			ac.take(id)
+			_ = ac.conn.Send(context.Background(), protocol.TypeCancel, id, nil)
+			return protocol.Result{}, ctx.Err()
+		}
+	}
+	return send, wait, nil
+}
+
 // RequestOK is Request that turns an unsuccessful result into an error.
 func (h *Hub) RequestOK(ctx context.Context, nodeID uuid.UUID, kind string, payload any, progress func([]protocol.LogLine), out any) error {
 	res, err := h.Request(ctx, nodeID, kind, payload, progress)

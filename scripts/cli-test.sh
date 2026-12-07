@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# End-to-end test of the `servera` CLI and its MCP server against a running Servera
+# (default: the local dev stack). It uses a throwaway CLI config, so your own login and
+# links are not touched.
+#
+#   1. device login: `servera login --browserless`, approved through the API like the
+#      dashboard's /cli-login page does
+#   2. init, add an empty service, link it, set a variable, `servera up` a local directory
+#      (Dockerfile build), generate a domain and fetch it over HTTP
+#   3. variables (list/set/delete), `run`, `ssh` (command, exit code, stdin), logs (build
+#      and runtime, filters), api, templates search, domain status, cron list, status,
+#      deployment list, scale, restart, redeploy
+#   4. a Postgres database: `connect` with SQL on stdin, backups
+#   5. the MCP server over stdio: tool list, environment-status, get-logs, exec-command,
+#      set-variables, list-variables, search-docs
+#   6. down and project deletion
+#
+# Usage: make build-cli && scripts/cli-test.sh
+set -euo pipefail
+
+URL=${SERVERA_URL:-http://servera.localhost}
+EMAIL=${SERVERA_EMAIL:-admin@example.com}
+PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CLI=${SERVERA_CLI:-$ROOT/bin/servera}
+WORK=$(mktemp -d)
+JAR=$WORK/cookies
+export SERVERA_CONFIG=$WORK/config.json NO_COLOR=1
+unset SERVERA_TOKEN
+PROJECT=cli-test-$RANDOM
+
+# The work directory is kept for inspection (it is in the system temp dir); only the
+# throwaway config, which holds an API token, is removed.
+cleanup() {
+  if [ -f "$SERVERA_CONFIG" ] && [ -n "${LINKED:-}" ]; then
+    (cd "$WORK/app" && "$CLI" project delete -y >/dev/null 2>&1) || true
+  fi
+  rm -f "$SERVERA_CONFIG"
+}
+trap cleanup EXIT
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+api() { # method path [json]
+  curl -sS --fail-with-body -b "$JAR" -c "$JAR" -X "$1" "$URL/api/v1$2" \
+    -H "Content-Type: application/json" -H "Origin: $URL" ${3:+-d "$3"}
+}
+json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+expect() { # description expected actual
+  if [[ "$3" != *"$2"* ]]; then fail "$1: expected '$2' in: $3"; fi
+  echo "ok: $1"
+}
+wait_active() { # service
+  for _ in $(seq 1 120); do
+    st=$("$CLI" status --json | python3 -c "import sys,json; d=json.load(sys.stdin); print(next((s.get('deployment') or {}).get('status','none') for s in d['services'] if s['service']['name']=='$1'))")
+    case $st in active) echo "ok: $1 is active"; return ;; failed|crashed) fail "$1 is $st" ;; esac
+    sleep 3
+  done
+  fail "$1 did not become active"
+}
+
+replicas() {
+  "$CLI" status --json | python3 -c "import sys,json; d=json.load(sys.stdin); print(next(len([r for r in (s.get('replicas') or []) if r['state'] in ('running','healthy')]) for s in d['services'] if s['service']['name']=='web'))"
+}
+replicas_is() { [ "$(replicas)" = "$1" ]; }
+eventually() { # description command... : retries for up to 3 minutes
+  local desc=$1
+  shift
+  for _ in $(seq 1 90); do
+    if "$@" >/dev/null 2>&1; then echo "ok: $desc"; return; fi
+    sleep 2
+  done
+  fail "$desc"
+}
+
+[ -x "$CLI" ] || fail "build the CLI first: make build-cli"
+api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
+
+step "Device login"
+"$CLI" login "$URL" --browserless >"$WORK/login.out" 2>"$WORK/login.err" &
+LOGIN_PID=$!
+CODE=""
+for _ in $(seq 1 50); do
+  CODE=$(grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}' "$WORK/login.err" | head -1 || true)
+  [ -n "$CODE" ] && break
+  sleep 0.2
+done
+[ -n "$CODE" ] || fail "no login code printed: $(cat "$WORK/login.err")"
+expect "verify URL printed" "/cli-login?code=" "$(cat "$WORK/login.err")"
+expect "login-info knows the code" "\"userCode\":\"$CODE\"" "$(api GET "/cli/login-info?code=$CODE")"
+api POST /cli/login/approve "{\"userCode\":\"$CODE\",\"approve\":true}" >/dev/null
+wait $LOGIN_PID || fail "login failed: $(cat "$WORK/login.err")"
+expect "login succeeded" "Logged in as $EMAIL" "$(cat "$WORK/login.out")"
+expect "whoami" "$EMAIL" "$("$CLI" whoami)"
+expect "config is private" "600" "$(stat -f %Lp "$SERVERA_CONFIG" 2>/dev/null || stat -c %a "$SERVERA_CONFIG")"
+
+step "Project, service and servera up"
+mkdir -p "$WORK/app"
+cd "$WORK/app"
+cat >Dockerfile <<'DOCKERFILE'
+FROM busybox:1.37
+COPY index.html /www/index.html
+EXPOSE 8080
+CMD ["httpd", "-f", "-v", "-p", "8080", "-h", "/www"]
+DOCKERFILE
+echo "hello from servera up $PROJECT" >index.html
+mkdir -p node_modules && echo "must not be uploaded" >node_modules/junk.txt
+"$CLI" init -n "$PROJECT" >/dev/null
+LINKED=1
+"$CLI" add -s web >/dev/null
+"$CLI" service link web >/dev/null
+expect "status shows the linked service" "web" "$("$CLI" status)"
+"$CLI" variable set GREETING=hello PORT=8080 --skip-deploys >/dev/null
+"$CLI" up --ci -m "first upload" >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "servera up"; }
+expect "up streamed the build" "Deployed" "$(cat "$WORK/up.log")"
+wait_active web
+DOMAIN=$("$CLI" domain --json | json 'd["hostname"]')
+for _ in $(seq 1 30); do
+  BODY=$(curl -s "http://$DOMAIN" || true)
+  [[ "$BODY" == *"$PROJECT"* ]] && break
+  sleep 1
+done
+expect "uploaded app answers on $DOMAIN" "hello from servera up $PROJECT" "$BODY"
+expect "domain list" "$DOMAIN" "$("$CLI" domain list)"
+
+step "Variables, run and ssh"
+expect "variable list --kv" "GREETING=hello" "$("$CLI" variable list --kv)"
+expect "variable list --json" '"GREETING": "hello"' "$("$CLI" variables --json)"
+expect "run injects variables" "hello" "$("$CLI" run -- sh -c 'echo $GREETING')"
+expect "ssh runs a command in the container" "hello" "$("$CLI" ssh -- printenv GREETING)"
+expect "ssh: uploads skip node_modules" "absent" "$("$CLI" ssh -- sh -c 'ls /www; test -e /www/node_modules && echo present || echo absent')"
+set +e
+"$CLI" ssh -- sh -c 'exit 3'
+RC=$?
+set -e
+expect "ssh returns the remote exit code" "3" "$RC"
+expect "ssh forwards stdin" "piped-input" "$(echo piped-input | "$CLI" ssh -- cat)"
+"$CLI" variable set TEMP=1 --skip-deploys >/dev/null
+"$CLI" variable delete TEMP --skip-deploys >/dev/null
+if "$CLI" variable list --kv | grep -q '^TEMP='; then fail "variable delete"; fi
+echo "ok: variable set/delete"
+
+step "Logs, deployments, scale, restart, redeploy"
+expect "build logs" "COPY" "$("$CLI" logs -b)"
+curl -s "http://$DOMAIN" >/dev/null
+sleep 2
+"$CLI" logs -n 50 >"$WORK/runtime.log"
+echo "ok: runtime logs ($(wc -l <"$WORK/runtime.log" | tr -d ' ') lines)"
+expect "logs --filter on build logs" "COPY" "$("$CLI" logs -b -n 20 -f copy)"
+expect "logs --since" "" "$("$CLI" logs -n 5 -S 10m)"
+expect "api GET /me" "$EMAIL" "$("$CLI" api GET /me)"
+expect "templates search" "postgres" "$("$CLI" templates search postgres)"
+expect "domain status" "attached: true" "$("$CLI" domain status "$DOMAIN")"
+expect "cron list" "No cron services" "$("$CLI" cron list)"
+expect "deployment list" "first upload" "$("$CLI" deployment list --json)"
+"$CLI" scale 2 >/dev/null
+eventually "scaled to 2 running replicas" replicas_is 2
+"$CLI" restart -y >/dev/null
+echo "ok: restart"
+"$CLI" variable set GREETING=updated >/dev/null # redeploys
+eventually "variable change redeployed" sh -c '"$0" ssh -- printenv GREETING | grep -qx updated' "$CLI"
+eventually "redeploy kept 2 replicas" replicas_is 2
+
+step "Postgres: connect and backups"
+"$CLI" add -d postgres >/dev/null
+wait_active PostgreSQL
+OUT=$(printf 'select 40 + 2 as answer;\n' | "$CLI" connect PostgreSQL)
+expect "connect runs psql with stdin" "42" "$OUT"
+expect "backup create" '"status": "succeeded"' "$("$CLI" backup create -s PostgreSQL --json)"
+expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
+expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
+
+step "MCP server"
+python3 - "$CLI" <<'PY'
+import json, subprocess, sys
+p = subprocess.Popen([sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+n = 0
+def call(method, params=None, notify=False):
+    global n
+    msg = {"jsonrpc": "2.0", "method": method}
+    if params is not None: msg["params"] = params
+    if not notify:
+        n += 1; msg["id"] = n
+    p.stdin.write(json.dumps(msg) + "\n"); p.stdin.flush()
+    if notify: return None
+    while True:
+        r = json.loads(p.stdout.readline())
+        if r.get("id") == n: return r
+def tool(name, **args):
+    r = call("tools/call", {"name": name, "arguments": args})["result"]
+    text = r["content"][0]["text"]
+    if r.get("isError"): raise SystemExit(f"FAIL: {name}: {text}")
+    return text
+def expect(desc, want, got):
+    if want not in got: raise SystemExit(f"FAIL: {desc}: expected {want!r} in {got[:500]!r}")
+    print("ok:", desc)
+call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cli-test", "version": "1"}})
+call("notifications/initialized", notify=True)
+tools = [t["name"] for t in call("tools/list")["result"]["tools"]]
+assert len(tools) >= 50, tools
+print(f"ok: {len(tools)} MCP tools")
+expect("mcp whoami", "@", tool("whoami"))
+expect("mcp environment-status", '"Status": "active"', tool("environment-status"))
+expect("mcp describe-service", '"replicas"', tool("describe-service", service="web"))
+expect("mcp get-logs build", "COPY", tool("get-logs", service="web", type="build"))
+expect("mcp exec-command", "updated", tool("exec-command", service="web", command=["printenv", "GREETING"]))
+tool("set-variables", service="web", variables={"FROM_MCP": "yes"}, skipDeploy=True)
+expect("mcp list-variables", "FROM_MCP", tool("list-variables", service="web"))
+expect("mcp describe-database", "DATABASE_URL", tool("describe-database", service="PostgreSQL"))
+expect("mcp get-database-stats", "database_size", tool("get-database-stats", service="PostgreSQL"))
+expect("mcp install-database-extension", "installed", tool("install-database-extension", service="PostgreSQL", extension="pg_trgm"))
+expect("mcp list-database-extensions", "pg_trgm", tool("list-database-extensions", service="PostgreSQL"))
+tool("exec-command", service="PostgreSQL", command=["sh", "-c", 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE TABLE notes (id int, body text)"'])
+expect("mcp create-database-index", "created index", tool("create-database-index", service="PostgreSQL", table="notes", columns=["body"]))
+expect("mcp list-database-indexes", "notes_body_idx", tool("list-database-indexes", service="PostgreSQL"))
+expect("mcp audit-database", "table without primary key", tool("audit-database", service="PostgreSQL"))
+expect("mcp drop-database-index", "dropped", tool("drop-database-index", service="PostgreSQL", index="notes_body_idx"))
+try:
+    tool("create-database-index", service="PostgreSQL", table='notes"; DROP TABLE notes; --', columns=["body"])
+    raise SystemExit("FAIL: identifier injection was accepted")
+except SystemExit as e:
+    if "invalid name" not in str(e): raise
+    print("ok: mcp rejects unsafe identifiers")
+expect("mcp list-workspaces", "role", tool("list-workspaces"))
+expect("mcp search-docs", "guides/backups.md", tool("search-docs", query="backup restore"))
+expect("mcp fetch-docs", "# ", tool("fetch-docs", path="guides/backups.md"))
+expect("mcp get-service-config", '"deploy"', tool("get-service-config", service="web"))
+expect("mcp update-service", '"replicas": 1', tool("update-service", service="web", config={"deploy": {"replicas": 1}}))
+p.stdin.close(); p.wait(timeout=10)
+PY
+
+step "Down and delete"
+"$CLI" down -y -s web >/dev/null
+expect "down stopped the service" "removed" "$("$CLI" deployment list --json -s web)"
+"$CLI" delete -y >/dev/null
+LINKED=
+expect "project is gone" "" "$( "$CLI" list | grep "$PROJECT" || true)"
+if "$CLI" list | grep -q "$PROJECT"; then fail "project still listed"; fi
+
+printf '\n\033[1;32mCLI and MCP end-to-end test passed\033[0m\n'

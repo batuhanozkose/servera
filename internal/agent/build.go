@@ -1,14 +1,18 @@
 package agent
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +44,9 @@ type Builder struct {
 	BuildKitAddr string // e.g. tcp://servera-buildkit:1234
 	WorkDir      string // scratch space for checkouts
 	Docker       *client.Client
+	// ServerHTTP and NodeToken let the builder download uploaded source archives.
+	ServerHTTP string
+	NodeToken  string
 }
 
 // LogFunc receives build output line by line.
@@ -52,12 +59,23 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 	}
 	defer os.RemoveAll(dir)
 
-	logf("system", fmt.Sprintf("Cloning %s (%s)", redactURL(req.RepoURL), firstNonEmpty(req.Commit, req.Branch, "default branch")))
-	commit, message, err := gitCheckout(ctx, dir, req, logf)
-	if err != nil {
-		return nil, err
+	var commit, message string
+	if req.ArchiveID != "" {
+		logf("system", "Fetching uploaded source")
+		n, err := b.fetchArchive(ctx, req.ArchiveID, req.ArchiveSHA256, dir)
+		if err != nil {
+			return nil, fmt.Errorf("uploaded source: %w", err)
+		}
+		logf("system", fmt.Sprintf("Unpacked %d files", n))
+	} else {
+		logf("system", fmt.Sprintf("Cloning %s (%s)", redactURL(req.RepoURL), firstNonEmpty(req.Commit, req.Branch, "default branch")))
+		var err error
+		commit, message, err = gitCheckout(ctx, dir, req, logf)
+		if err != nil {
+			return nil, err
+		}
+		logf("system", fmt.Sprintf("Checked out %s %s", shortSHA(commit), message))
 	}
-	logf("system", fmt.Sprintf("Checked out %s %s", shortSHA(commit), message))
 
 	appDir := dir
 	if req.RootDir != "" {
@@ -337,4 +355,88 @@ var credRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@`)
 
 func platformConstraint(p specs.Platform) llb.ConstraintsOpt {
 	return llb.Platform(p)
+}
+
+// fetchArchive downloads an uploaded source archive from the control plane, verifies its
+// checksum and extracts it into dir. Paths are confined to dir.
+func (b *Builder) fetchArchive(ctx context.Context, id, wantSHA, dir string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.ServerHTTP+"/api/agent/uploads/"+id, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+b.NodeToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("download: %s", resp.Status)
+	}
+	tmp, err := os.CreateTemp(b.WorkDir, "upload-*.tar.gz")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(tmp.Name())
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
+		tmp.Close()
+		return 0, err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); wantSHA != "" && got != wantSHA {
+		tmp.Close()
+		return 0, fmt.Errorf("checksum mismatch (want %s, got %s)", wantSHA, got)
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		tmp.Close()
+		return 0, err
+	}
+	defer tmp.Close()
+	gz, err := gzip.NewReader(tmp)
+	if err != nil {
+		return 0, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	tr := tar.NewReader(gz)
+	n := 0
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+		name := filepath.Clean(hdr.Name)
+		if name == "." || strings.HasPrefix(name, "..") || filepath.IsAbs(name) {
+			continue
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(name, 0o755); err != nil {
+				return n, err
+			}
+		case tar.TypeReg:
+			if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+				return n, err
+			}
+			mode := os.FileMode(hdr.Mode).Perm() | 0o600
+			f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			if err != nil {
+				return n, err
+			}
+			if _, err := io.Copy(f, io.LimitReader(tr, hdr.Size)); err != nil {
+				f.Close()
+				return n, err
+			}
+			f.Close()
+			n++
+		case tar.TypeSymlink:
+			_ = root.Symlink(hdr.Linkname, name) // os.Root keeps symlinks from escaping dir
+		}
+	}
 }

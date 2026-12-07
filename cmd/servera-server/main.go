@@ -55,6 +55,7 @@ func run(log *slog.Logger) error {
 	cfg := server.Config{
 		Version:                 version,
 		Listen:                  env.String("SERVERA_LISTEN", ":8080"),
+		DataDir:                 env.String("SERVERA_DATA_DIR", "/var/lib/servera-server"),
 		BaseDomain:              env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:             env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:           env.String("SERVERA_PANEL_UPSTREAM", ""),

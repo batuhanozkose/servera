@@ -44,6 +44,8 @@ services:
       SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?run make dev to generate deploy/dev/.env}
     ports: ["127.0.0.1:8080:8080"]
     networks: [servera-system]
+    volumes:
+      - servera-server-data:/var/lib/servera-server
 
   servera-agent:
     build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: agent }
@@ -94,6 +96,7 @@ networks:
 
 volumes:
   servera-db:
+  servera-server-data:
   servera-data:
   servera-edge-data:
   servera-edge-config:

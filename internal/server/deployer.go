@@ -158,7 +158,36 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	}
 
 	// Build or resolve the image.
-	switch cfg.Source.Type {
+	sourceType := cfg.Source.Type
+	if dep.Source.Upload != "" {
+		sourceType = "upload"
+	}
+	switch sourceType {
+	case "upload":
+		image := fmt.Sprintf("servera/%s:%s", dep.ServiceID, dep.ID)
+		req := protocol.BuildRequest{
+			DeploymentID: dep.ID.String(), ArchiveID: dep.Source.Upload, ArchiveSHA256: dep.Source.UploadSHA256,
+			Builder: cfg.Build.Builder, DockerfilePath: cfg.Build.DockerfilePath,
+			BuildCommand: cfg.Build.BuildCommand, StartCommand: cfg.Deploy.StartCommand, Env: env, Image: image,
+		}
+		var res protocol.BuildResult
+		err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestBuild, req, func(lines []protocol.LogLine) {
+			out := make([]LogLine, len(lines))
+			for i, l := range lines {
+				out[i] = LogLine{TS: l.TS, Stream: "build", Line: l.Line}
+			}
+			_ = d.srv.store.AppendLogs(context.Background(), dep.ID, "build", out)
+		}, &res)
+		if err != nil {
+			if ctx.Err() != nil {
+				d.logf(dep.ID, "build", "Build cancelled")
+				return
+			}
+			d.fail(dep, err)
+			return
+		}
+		dep.Image = res.Image
+		dep.Source.Message = firstNonEmpty(dep.Source.Message, "Uploaded with servera up")
 	case model.SourceRepo:
 		repoURL, _ := model.NormalizeRepoURL(cfg.Source.Repo)
 		image := fmt.Sprintf("servera/%s:%s", dep.ServiceID, dep.ID)
@@ -540,6 +569,9 @@ func (s *Server) runScheduler(ctx context.Context) {
 		}
 		go s.pruneBackups(context.Background())
 		go s.durabilityTick(context.Background())
+		if now.Minute() == 23 {
+			go s.pruneUploads(context.Background())
+		}
 	}
 }
 

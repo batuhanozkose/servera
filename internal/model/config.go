@@ -86,10 +86,10 @@ type BackupConfig struct {
 }
 
 // Defaults returns the config with defaults filled in. It never mutates c.
+//
+// An empty builder is left empty on purpose: it means "automatic", and the agent picks the
+// Dockerfile when the source has one at its root (as Railway does) and Railpack otherwise.
 func (c ServiceConfig) Defaults() ServiceConfig {
-	if c.Build.Builder == "" {
-		c.Build.Builder = BuilderRailpack
-	}
 	if c.Deploy.RestartPolicy == "" {
 		c.Deploy.RestartPolicy = RestartOnFailure
 	}

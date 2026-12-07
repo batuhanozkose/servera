@@ -56,7 +56,7 @@ becomes the owner.
 | `/opt/servera/compose.yaml`, `caddy.json` | stack definition (replaced on upgrade) |
 | `/opt/servera/src` | source used to build the images |
 | `/var/lib/servera/backups` | local backups (off-site copies are separate) |
-| Docker volumes `servera-*` | control-plane database, certificates, build cache |
+| Docker volumes `servera-*` | control-plane database, certificates, build cache, CLI uploads (`servera-server-data`, kept 14 days) |
 | Docker volumes `servera-vol-*` | your services' volumes |
 
 ## Upgrading

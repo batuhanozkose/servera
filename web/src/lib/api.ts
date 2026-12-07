@@ -127,6 +127,12 @@ export const api = {
   login: (input: { email: string; password: string }) => request<User>('POST', '/auth/login', { body: input }),
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<Me>('GET', '/me'),
+  cliLoginInfo: (code: string) =>
+    request<{ userCode: string; client: string; createdAt: string; approved: boolean }>('GET', '/cli/login-info', {
+      query: { code },
+    }),
+  cliLoginApprove: (input: { userCode: string; approve: boolean }) =>
+    request<void>('POST', '/cli/login/approve', { body: input }),
 
   // catalog
   templates: () => request<Template[]>('GET', '/templates'),

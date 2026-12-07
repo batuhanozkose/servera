@@ -29,6 +29,7 @@ and logs. It is self-hosted only.
              │  • builds with BuildKit (Railpack or Dockerfile)                               │
              │  • configures the edge proxy; answers on-demand TLS "ask" locally              │
              │  • backups/restores (pg_dump, mysqldump, mongodump, RDB), log streaming        │
+             │  • interactive exec for `servera ssh` / `connect` via the control plane        │
              │                                                                                │
              │ servera-edge (Caddy)  ports 80/443, automatic HTTPS, routes → containers       │
              │ servera-buildkit      image builds                                             │
@@ -131,7 +132,8 @@ with failover, automated restore drills.
 
 | Path | Contents |
 |---|---|
-| `cmd/servera-server`, `cmd/servera-agent` | binaries |
+| `cmd/servera-server`, `cmd/servera-agent`, `cmd/servera` | binaries (control plane, node agent, CLI + MCP server) |
+| `internal/cli` | `servera` CLI and its MCP server; clients of the public API ([ADR 0012](../adr/0012-cli-and-mcp.md)) |
 | `internal/server` | API, store (all SQL), hub, planner, deployer, scheduler, auto-deploy |
 | `internal/agent` | runtime (Docker), builder (BuildKit/Railpack), edge (Caddy), ops (logs, backups) |
 | `internal/protocol`, `internal/wire` | agent ↔ control plane messages and transport |
@@ -139,4 +141,5 @@ with failover, automated restore drills.
 | `internal/db/migrations` | SQL migrations (embedded) |
 | `web/` | dashboard (React, embedded into the server binary) |
 | `deploy/` | Dockerfile, local development stack |
-| `scripts/` | dev helpers, end-to-end smoke test |
+| `scripts/` | dev helpers, end-to-end tests (smoke, durability, multi-node, CLI/MCP) |
+| `docs/` | documentation, embedded into the CLI for `search-docs` / `fetch-docs` |

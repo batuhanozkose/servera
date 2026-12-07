@@ -62,6 +62,7 @@ type Agent struct {
 	requests map[string]context.CancelFunc
 
 	meshPrivate, meshPublic string
+	inputs                  map[string]chan protocol.Input
 }
 
 func New(cfg Config, log *slog.Logger) (*Agent, error) {
@@ -86,9 +87,10 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 		docker:      docker,
 		runtime:     NewRuntime(docker, log, cfg.SystemContainers),
 		edge:        NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
-		builder:     &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker},
-		kick:        make(chan struct{}, 1),
-		requests:    map[string]context.CancelFunc{},
+		builder: &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker,
+			ServerHTTP: serverHTTP(cfg.ServerURL), NodeToken: cfg.Token},
+		kick:     make(chan struct{}, 1),
+		requests: map[string]context.CancelFunc{},
 	}, nil
 }
 
@@ -185,6 +187,13 @@ func (a *Agent) session(ctx context.Context) error {
 				continue
 			}
 			go a.handleRequest(ctx, conn, env.ID, req)
+		case protocol.TypeInput:
+			if in, err := decodeInput(env.Data); err == nil {
+				select {
+				case a.inputChannel(env.ID) <- in:
+				default: // the command is not reading its input fast enough; drop
+				}
+			}
 		case protocol.TypeCancel:
 			a.reqMu.Lock()
 			if c, ok := a.requests[env.ID]; ok {
@@ -328,6 +337,16 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.InspectImageRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.InspectImage(ctx, p.Image, logf)
+		}
+	case protocol.RequestExecTTY:
+		var p protocol.ExecTTYRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.execTTY(ctx, conn, id, p)
+		}
+	case protocol.RequestRestart:
+		var p protocol.RestartRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.runtime.RestartDeployment(ctx, p.DeploymentID)
 		}
 	case protocol.RequestVolumeReceive:
 		var p protocol.VolumeReceiveRequest
@@ -486,4 +505,11 @@ func (b *batcher) flush() {
 func (b *batcher) close() {
 	b.closed.Do(func() { close(b.done) })
 	b.wg.Wait()
+}
+
+// serverHTTP turns the agent's WebSocket URL into the control plane's HTTP base URL.
+func serverHTTP(wsURL string) string {
+	u := strings.TrimSuffix(wsURL, "/api/agent/connect")
+	u = strings.Replace(u, "wss://", "https://", 1)
+	return strings.Replace(u, "ws://", "http://", 1)
 }

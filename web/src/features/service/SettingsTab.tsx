@@ -326,7 +326,7 @@ function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: Servi
           <div className="grid grid-cols-2 gap-3">
             <Field label="Builder" htmlFor="b-builder">
               <Select id="b-builder" value={c.build.builder ?? ''} onChange={(e) => set('build', { builder: e.target.value as Builder | '' })}>
-                <option value="">Automatic (Railpack)</option>
+                <option value="">Automatic (Dockerfile if present, else Railpack)</option>
                 <option value="railpack">Railpack</option>
                 <option value="dockerfile">Dockerfile</option>
               </Select>

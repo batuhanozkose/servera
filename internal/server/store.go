@@ -129,6 +129,9 @@ type DeploymentSource struct {
 	Commit  string `json:"commit,omitempty"`
 	Message string `json:"message,omitempty"`
 	Image   string `json:"image,omitempty"`
+	// Upload is a source archive sent with `servera up`.
+	Upload       string `json:"upload,omitempty"`
+	UploadSHA256 string `json:"uploadSha256,omitempty"`
 }
 
 type Variable struct {

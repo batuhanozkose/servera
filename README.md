@@ -31,6 +31,8 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Import a project from Railway](docs/guides/import-from-railway.md)
 - [Installation](docs/guides/installation.md)
 - [Connecting GitHub](docs/guides/github.md)
+- [The servera CLI](docs/guides/cli.md)
+- [The MCP server for AI agents](docs/guides/mcp.md)
 - [Running on several servers](docs/guides/multi-node.md)
 - [Backups and point-in-time recovery](docs/guides/backups.md)
 - [Disaster recovery](docs/guides/disaster-recovery.md)
@@ -38,6 +40,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
   - [Competitive landscape](docs/research/competitive-landscape.md)
   - [Component evaluation](docs/research/component-evaluation.md)
   - [Railway feature map](docs/research/railway-feature-map.md)
+  - [Railway CLI and MCP parity](docs/research/railway-cli-mcp-parity.md)
 - [Architecture decision records](docs/adr/README.md)
 - Tools
   - [`railway-audit`](tools/railway-audit/README.md): see where your Railway bill goes

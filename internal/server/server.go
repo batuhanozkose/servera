@@ -35,6 +35,8 @@ type Config struct {
 	// BootstrapNode registers a node with this name and token at startup (single-node installs).
 	BootstrapNodeName  string
 	BootstrapNodeToken string
+	// DataDir holds control-plane files such as source uploads.
+	DataDir string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
 	// up daily by the agent on its node.
 	ControlPlaneDBContainer string
@@ -47,6 +49,7 @@ type Server struct {
 	hub          *Hub
 	deployer     *deployer
 	github       *ghClient
+	cli          *cliLogins
 	web          http.Handler
 	loginLimiter *limiter
 }
@@ -56,6 +59,10 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
 	s.github = newGHClient(s)
+	s.cli = &cliLogins{byCode: map[string]*cliLogin{}}
+	if s.cfg.DataDir == "" {
+		s.cfg.DataDir = "/var/lib/servera-server"
+	}
 	return s
 }
 

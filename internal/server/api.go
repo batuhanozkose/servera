@@ -65,6 +65,8 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+func chiParam(r *http.Request, name string) string { return chi.URLParam(r, name) }
+
 func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 	id, err := uuid.Parse(chi.URLParam(r, name))
 	if err != nil {
@@ -146,6 +148,7 @@ func (s *Server) routes() http.Handler {
 	})
 	r.Get("/api/agent/connect", s.hub.handleConnect)
 	r.Post("/api/github/webhook", s.githubWebhook)
+	r.Get("/api/agent/uploads/{uploadID}", s.agentDownloadUpload)
 	r.Get("/install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		_, _ = w.Write(scripts.Installer)
@@ -156,10 +159,14 @@ func (s *Server) routes() http.Handler {
 		r.Post("/setup", s.postSetup)
 		r.Post("/auth/login", s.login)
 		r.Post("/auth/logout", s.logout)
+		r.Post("/cli/login", s.cliLoginStart)
+		r.Get("/cli/login/{deviceCode}", s.cliLoginPoll)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
+			r.Get("/cli/login-info", s.cliLoginInfo)
+			r.Post("/cli/login/approve", s.cliLoginApprove)
 			r.Post("/tokens", s.createToken)
 			r.Get("/templates", s.listTemplates)
 			r.Get("/nodes", s.listNodes)
@@ -215,6 +222,12 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/base-backups", s.createBaseBackup)
 			r.Post("/services/{serviceID}/pitr", s.pitr)
 			r.Post("/services/{serviceID}/move", s.moveService)
+			r.Post("/services/{serviceID}/uploads", s.createUpload)
+			r.Get("/services/{serviceID}/exec", s.execWS)
+			r.Delete("/services/{serviceID}/volumes/{volumeID}", s.deleteVolume)
+			r.Post("/services/{serviceID}/cron/run", s.runCronNow)
+			r.Post("/deployments/{deploymentID}/restart", s.restartDeployment)
+			r.Delete("/projects/{projectID}/environments/{environmentID}", s.deleteEnvironment)
 			r.Get("/services/{serviceID}/recovery", s.recoveryInfo)
 
 			r.Get("/deployments/{deploymentID}", s.getDeployment)
@@ -996,10 +1009,21 @@ func (s *Server) enqueueDeployment(ctx context.Context, serviceID, envID uuid.UU
 	if err != nil {
 		return Deployment{}, err
 	}
-	if inst.Config.Source.Type == "" {
-		return Deployment{}, validationError{errors.New("connect a repository or an image before deploying")}
-	}
 	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: trigger, TriggeredBy: by, Config: inst.Config, NodeID: inst.NodeID}
+	if inst.Config.Source.Type == "" {
+		// A service deployed with `servera up` has no configured source: deploy its latest
+		// upload again with the current configuration.
+		deps, _ := s.store.ListDeployments(ctx, serviceID, envID, 20)
+		for _, old := range deps {
+			if old.Source.Upload != "" {
+				d.Source = DeploymentSource{Upload: old.Source.Upload, UploadSHA256: old.Source.UploadSHA256, Message: old.Source.Message}
+				break
+			}
+		}
+		if d.Source.Upload == "" {
+			return Deployment{}, validationError{errors.New("connect a repository or an image, or upload code with `servera up`, before deploying")}
+		}
+	}
 	if err := s.store.CreateDeployment(ctx, &d); err != nil {
 		return d, err
 	}
@@ -1013,13 +1037,47 @@ func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	uid := principal(r.Context()).UserID
-	d, err := s.enqueueDeployment(r.Context(), sv.ID, env.ID, "manual", &uid)
-	if err != nil {
-		s.fail(w, err)
-		return
+	var in struct {
+		Commit string `json:"commit"`
 	}
-	s.audit(r, &sv.ProjectID, "deployment.create", "deployment", &d.ID, nil)
+	if r.ContentLength > 0 {
+		if err := decode(r, &in); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	uid := principal(r.Context()).UserID
+	var d Deployment
+	if in.Commit != "" {
+		// Deploy one specific commit of the configured repository, without pinning it.
+		if !regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`).MatchString(in.Commit) {
+			writeError(w, http.StatusUnprocessableEntity, "commit must be a hexadecimal SHA")
+			return
+		}
+		inst, err := s.store.GetInstance(r.Context(), sv.ID, env.ID)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if inst.Config.Source.Type != model.SourceRepo {
+			writeError(w, http.StatusUnprocessableEntity, "the service is not connected to a repository")
+			return
+		}
+		d = Deployment{ServiceID: sv.ID, EnvironmentID: env.ID, Trigger: "manual", TriggeredBy: &uid, Config: inst.Config, NodeID: inst.NodeID,
+			Source: DeploymentSource{Repo: inst.Config.Source.Repo, Branch: inst.Config.Source.Branch, Commit: in.Commit}}
+		if err := s.store.CreateDeployment(r.Context(), &d); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.deployer.kick()
+	} else {
+		d, err = s.enqueueDeployment(r.Context(), sv.ID, env.ID, "manual", &uid)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	s.audit(r, &sv.ProjectID, "deployment.create", "deployment", &d.ID, map[string]string{"commit": in.Commit})
 	writeJSON(w, http.StatusCreated, d)
 }
 
@@ -1075,9 +1133,16 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := principal(r.Context()).UserID
 	d := Deployment{ServiceID: old.ServiceID, EnvironmentID: old.EnvironmentID, Trigger: "redeploy", TriggeredBy: &uid,
-		Config: old.Config, Source: DeploymentSource{Commit: old.Source.Commit}}
+		Config: old.Config, Source: DeploymentSource{Commit: old.Source.Commit, Upload: old.Source.Upload, UploadSHA256: old.Source.UploadSHA256, Message: old.Source.Message}}
 	if r.URL.Query().Get("rollback") == "true" {
+		// A rollback restores the old deployment exactly, configuration included.
 		d.Trigger = "rollback"
+	} else if inst, err := s.store.GetInstance(r.Context(), old.ServiceID, old.EnvironmentID); err == nil {
+		// A redeploy keeps the code of the old deployment but applies the current settings
+		// (replicas, start command, healthcheck…); variables are always resolved fresh.
+		cfg := inst.Config
+		cfg.Source = old.Config.Source
+		d.Config, d.NodeID = cfg, inst.NodeID
 	}
 	if err := s.store.CreateDeployment(r.Context(), &d); err != nil {
 		s.fail(w, err)
@@ -1117,6 +1182,20 @@ func (s *Server) deploymentLogs(w http.ResponseWriter, r *http.Request) {
 	d, _, err := s.deploymentFromURL(r, "viewer")
 	if err != nil {
 		s.fail(w, err)
+		return
+	}
+	if r.URL.Query().Get("format") == "json" {
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		lines, err := s.store.DeploymentLogs(r.Context(), d.ID, after, 5000)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if lines == nil {
+			lines = []LogLine{}
+		}
+		cur, _ := s.store.GetDeployment(r.Context(), d.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"deployment": cur, "lines": lines})
 		return
 	}
 	fl, ok := w.(http.Flusher)
@@ -1171,6 +1250,11 @@ func (s *Server) runtimeLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "the service has no running deployment")
 		return
 	}
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	if r.URL.Query().Get("follow") == "false" {
+		s.runtimeLogsSnapshot(w, r, d, tail)
+		return
+	}
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
@@ -1180,7 +1264,6 @@ func (s *Server) runtimeLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	fl.Flush()
-	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
 	_, err = s.hub.Request(r.Context(), *d.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: d.ID.String(), Tail: tail, Follow: true},
 		func(lines []protocol.LogLine) {
 			raw, _ := json.Marshal(lines)

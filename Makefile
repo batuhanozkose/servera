@@ -1,6 +1,7 @@
 # Servera development tasks. Run `make help` for a list.
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/dev/compose.yaml --env-file deploy/dev/.env
+VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
 
 .PHONY: help
 help: ## Show this help
@@ -35,6 +36,14 @@ test: ## Run unit tests
 .PHONY: lint
 lint: ## Run go vet
 	go vet ./...
+
+.PHONY: build-cli
+build-cli: ## Build the servera CLI into bin/servera
+	CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=$(VERSION)" -o bin/servera ./cmd/servera
+
+.PHONY: cli-test
+cli-test: build-cli ## End-to-end test of the CLI and MCP server against the dev stack
+	scripts/cli-test.sh
 
 .PHONY: build
 build: web ## Build binaries into bin/ (dashboard included)

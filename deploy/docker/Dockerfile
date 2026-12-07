@@ -23,8 +23,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/servera-agent ./cmd/servera-agent
 
 FROM alpine:3.23 AS server
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 servera
+RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 servera && \
+    install -d -o servera -g servera -m 0700 /var/lib/servera-server
 COPY --from=build /out/servera-server /usr/local/bin/servera-server
+# CLI uploads (`servera up`) are kept here until the build has fetched them.
+VOLUME /var/lib/servera-server
 USER servera
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

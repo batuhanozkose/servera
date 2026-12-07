@@ -34,6 +34,7 @@ const (
 	TypeProgress     = "progress"      // agent → server
 	TypeResult       = "result"        // agent → server
 	TypeCancel       = "cancel"        // server → agent
+	TypeInput        = "input"         // server → agent: stdin/resize for an interactive request
 	TypePing         = "ping"
 )
 
@@ -231,6 +232,8 @@ const (
 	RequestShipWAL       = "ship_wal"
 	RequestPITR          = "pitr_prepare"
 	RequestVolumeReceive = "volume_receive"
+	RequestExecTTY       = "exec_tty" // interactive command in a running container (ssh, connect)
+	RequestRestart       = "restart"  // restart a deployment's containers without rebuilding
 	RequestVolumeSend    = "volume_send"
 )
 
@@ -262,6 +265,9 @@ type BuildRequest struct {
 	Env            map[string]string `json:"env"` // available to the build as variables/secrets
 	Image          string            `json:"image"`
 	GitToken       string            `json:"gitToken,omitempty"`
+	// ArchiveID, when set, builds from an uploaded source archive (servera up) instead of Git.
+	ArchiveID     string `json:"archiveId,omitempty"`
+	ArchiveSHA256 string `json:"archiveSha256,omitempty"`
 }
 
 type BuildResult struct {
@@ -435,4 +441,27 @@ type VolumeSendRequest struct {
 type VolumeTransferResult struct {
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
+}
+
+// ExecTTYRequest runs an interactive command inside a running workload container. Output
+// arrives as Progress frames whose lines have Stream "b64" and base64 data; input and
+// terminal resizes are sent as Input frames with the same request id.
+type ExecTTYRequest struct {
+	Container string   `json:"container"`
+	Cmd       []string `json:"cmd"`
+	TTY       bool     `json:"tty"`
+	Cols      uint     `json:"cols,omitempty"`
+	Rows      uint     `json:"rows,omitempty"`
+}
+
+// Input is stdin data, a terminal resize or end-of-input for an interactive request.
+type Input struct {
+	Data []byte `json:"data,omitempty"`
+	Cols uint   `json:"cols,omitempty"`
+	Rows uint   `json:"rows,omitempty"`
+	EOF  bool   `json:"eof,omitempty"`
+}
+
+type RestartRequest struct {
+	DeploymentID string `json:"deploymentId"`
 }
