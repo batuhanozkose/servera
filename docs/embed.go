@@ -4,7 +4,8 @@ package docs
 
 import "embed"
 
-// FS holds every Markdown document under docs/.
+// FS holds the user-facing documentation: guides, architecture, ADRs and the roadmap. The
+// research notes stay in the repository only.
 //
-//go:embed *.md adr/*.md architecture/*.md guides/*.md research/*.md
+//go:embed *.md adr/*.md architecture/*.md guides/*.md
 var FS embed.FS
