@@ -38,7 +38,7 @@ The installer is idempotent. It:
 Open `https://servera.example.com` right away and create the owner account: the first visitor
 becomes the owner.
 
-## After installing: three things to do
+## After installing: four things to do
 
 1. **Back up `/opt/servera/.env` outside the server.** `SERVERA_SECRET_KEY` decrypts every variable.
 2. **Settings → Backups:** add off-site storage (a Hetzner Storage Box over SFTP, or S3-compatible
