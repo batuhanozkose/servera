@@ -29,7 +29,8 @@ matches and click **Authorize**; the CLI receives an API token named "CLI on <ho
 it in `~/.config/servera/config.json` (mode 0600). `--browserless` prints the URL instead of
 opening a browser (SSH sessions, containers).
 
-For CI and scripts, create an API token in the dashboard and either run
+For CI and scripts, create a scoped token (`servera token create ci --project shop --role member`,
+see [API tokens](api-tokens.md)) and either run
 `servera login https://… --token srv_…` or set environment variables, which override the config file:
 
 ```bash
@@ -37,7 +38,8 @@ export SERVERA_URL=https://servera.example.com
 export SERVERA_TOKEN=srv_...
 ```
 
-`servera whoami` shows who you are; `servera logout` removes the stored token.
+`servera whoami` shows who you are (and the token's scope); `servera logout` revokes and removes the
+stored token.
 `SERVERA_CONFIG` points the CLI at another config file.
 
 ## Link a directory

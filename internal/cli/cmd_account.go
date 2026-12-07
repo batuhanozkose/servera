@@ -125,18 +125,34 @@ func whoami(ctx context.Context, cl *Client) (*meResponse, error) {
 }
 
 func logoutCmd() *cobra.Command {
-	return &cobra.Command{Use: "logout", Short: "Remove the stored API token", RunE: func(*cobra.Command, []string) error {
+	var keep bool
+	c := &cobra.Command{Use: "logout", Short: "Revoke and remove the stored API token", RunE: func(cmd *cobra.Command, _ []string) error {
 		cfg, err := LoadConfig()
 		if err != nil {
 			return err
+		}
+		revoked := false
+		if cl, err := NewClient(cfg); err == nil && !keep {
+			var cur struct {
+				ID string `json:"id"`
+			}
+			if cl.Do(cmd.Context(), http.MethodGet, "/tokens/current", nil, &cur) == nil && cur.ID != "" {
+				revoked = cl.Do(cmd.Context(), http.MethodDelete, "/tokens/"+cur.ID, nil, nil) == nil
+			}
 		}
 		cfg.Token = ""
 		if err := cfg.Save(); err != nil {
 			return err
 		}
-		fmt.Println("Logged out. Revoke the token in the dashboard if it may have leaked.")
+		if revoked {
+			fmt.Println("Logged out; the token was revoked.")
+		} else {
+			fmt.Println("Logged out. The token was not revoked (offline or --keep-token); revoke it in the dashboard if it may have leaked.")
+		}
 		return nil
 	}}
+	c.Flags().BoolVar(&keep, "keep-token", false, "Only forget the token locally")
+	return c
 }
 
 func whoamiCmd() *cobra.Command {
@@ -158,6 +174,17 @@ func whoamiCmd() *cobra.Command {
 			return printJSON(me)
 		}
 		fmt.Printf("%s (%s) on %s\n", bold(me.User.Email), me.User.Name, cfg.URL)
+		var cur struct {
+			Role     string   `json:"role"`
+			Projects []string `json:"projects"`
+		}
+		if cl.Do(cmd.Context(), http.MethodGet, "/tokens/current", nil, &cur) == nil && (cur.Role != "" || cur.Projects != nil) {
+			scope := "all projects"
+			if cur.Projects != nil {
+				scope = fmt.Sprintf("%d project(s)", len(cur.Projects))
+			}
+			fmt.Printf("Token scope: %s, role ceiling %s\n", scope, firstNonEmpty(cur.Role, "none"))
+		}
 		return nil
 	}}
 	c.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")

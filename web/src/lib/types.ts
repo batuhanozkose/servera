@@ -306,6 +306,17 @@ export interface PasswordRotation {
   finishedAt?: ISODate
 }
 
+export interface APIToken {
+  id: UUID
+  name: string
+  prefix: string
+  role: string | null
+  projects: UUID[] | null
+  createdAt: ISODate
+  lastUsedAt: ISODate | null
+  expiresAt: ISODate | null
+}
+
 export interface TCPProxy {
   id: UUID
   serviceId: UUID

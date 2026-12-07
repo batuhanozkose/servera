@@ -141,6 +141,11 @@ func (s *Server) cliLoginApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r.Context())
+	if p.Kind != "session" {
+		// Approving mints a full token; only a signed-in person in the dashboard may do it.
+		writeError(w, http.StatusForbidden, "approve CLI logins in the dashboard")
+		return
+	}
 	s.cli.mu.Lock()
 	l := s.cli.byUserCode(in.UserCode)
 	if l == nil || time.Since(l.created) > cliLoginTTL || l.token != "" || l.denied {

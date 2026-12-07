@@ -249,6 +249,31 @@ python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['services'].
 expect "without --prune nothing is removed" "not in the file (kept" "$("$CLI" config plan -f "$WORK/servera.json")"
 expect "--prune removes variables but never services" "remove-variables" "$("$CLI" config plan -f "$WORK/servera.json" --prune)"
 
+step "Scoped API tokens"
+VIEWER=$("$CLI" token create "viewer for $PROJECT" --project "$PROJECT" --role viewer)
+MEMBER=$("$CLI" token create "member for $PROJECT" --project "$PROJECT" --role member --expires-in 1)
+as() { local tok=$1; shift; SERVERA_TOKEN=$tok "$CLI" "$@"; }
+expect "scoped token sees its project" "$PROJECT" "$(as "$VIEWER" list)"
+[ "$(as "$VIEWER" list --json | json 'len(d)')" = 1 ] || fail "scoped token sees other projects"
+echo "ok: scoped token sees only its project"
+expect "viewer can read status" "web" "$(as "$VIEWER" status)"
+if as "$VIEWER" variable list -s web >/dev/null 2>&1; then fail "viewer token read secrets"; fi
+if as "$VIEWER" variable set NOPE=1 -s web --skip-deploys 2>/dev/null; then fail "viewer token changed a variable"; fi
+echo "ok: viewer token cannot change anything"
+as "$MEMBER" variable set SCOPED_OK=1 -s web --skip-deploys >/dev/null
+echo "ok: member token can deploy-level changes"
+if as "$MEMBER" api POST /projects '{"name":"escape"}' >/dev/null 2>&1; then fail "scoped token created a project"; fi
+if as "$MEMBER" token create escalate >/dev/null 2>&1; then fail "scoped token created a token"; fi
+if as "$MEMBER" api GET /settings/backup-target >/dev/null 2>&1; then fail "scoped token read installation settings"; fi
+echo "ok: scoped tokens cannot escalate"
+expect "whoami shows the scope" "Token scope: 1 project(s), role ceiling member" "$(as "$MEMBER" whoami)"
+for t in "viewer for $PROJECT" "member for $PROJECT"; do
+  ID=$("$CLI" token list --json | json "[x['id'] for x in d if x['name']=='$t'][0]")
+  "$CLI" token revoke "$ID" -y >/dev/null
+done
+if as "$VIEWER" list >/dev/null 2>&1; then fail "revoked token still works"; fi
+echo "ok: revoked tokens stop working"
+
 step "Webhooks and monitors"
 # A receiver on the system network prints every delivery as one JSON line.
 docker rm -f servera-hook-receiver >/dev/null 2>&1 || true

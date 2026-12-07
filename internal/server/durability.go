@@ -444,6 +444,9 @@ const postgresPGData = "/var/lib/postgresql/18/docker"
 
 // isInstanceAdmin: the owner of any workspace administers installation-wide settings.
 func (s *Server) isInstanceAdmin(r *http.Request) bool {
+	if principal(r.Context()).Scope.restricted() {
+		return false // restricted tokens never administer the installation
+	}
 	wss, err := s.store.UserWorkspaces(r.Context(), principal(r.Context()).UserID)
 	if err != nil {
 		return false

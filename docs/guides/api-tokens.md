@@ -1,0 +1,38 @@
+# API tokens
+
+API tokens let CI jobs, scripts, the CLI and AI agents (`servera mcp`) use the API as you. Create
+them in the dashboard (Settings → API tokens) or with the CLI:
+
+```bash
+servera token create "GitHub Actions" --project shop --role member --expires-in 90
+servera token list
+servera token revoke 01a2b3c4 -y
+```
+
+Use a token with `SERVERA_URL` and `SERVERA_TOKEN`, or `servera login <url> --token <token>`.
+The value is shown once; Servera stores only its SHA-256 hash.
+
+## Scopes
+
+| Option | Effect |
+|---|---|
+| `--project` (repeatable) | the token sees and changes only these projects; others look like they do not exist |
+| `--role viewer` | read-only: status, logs, metrics (not variables, which hold secrets) |
+| `--role member` | deploy: change settings and variables, deploy, restart, scale, run commands in containers |
+| `--role admin` | also delete services and environments, manage webhooks, restore backups, rotate passwords |
+| `--expires-in N` | the token stops working after N days |
+
+The role is a ceiling: a token never has more rights than its user. A token with any restriction
+also cannot create projects, import from Railway, create or list other tokens, approve CLI logins,
+or change installation settings (nodes, backups, GitHub). It can revoke itself.
+
+Recommendations:
+
+- **CI deploying one project:** `--project <it> --role member --expires-in 365`.
+- **AI agents:** `--project <the ones it works on> --role member`; give `admin` only when the agent
+  must delete things, and keep its client's confirmations for destructive tools on.
+- **Monitoring scripts:** `--role viewer`.
+
+Tokens created by `servera login` are unrestricted, named "CLI on <hostname>", and revoked by
+`servera logout` (use `--keep-token` to only forget it locally). Every token creation and
+revocation is in the audit log, and the list shows when each token was last used.

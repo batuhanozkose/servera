@@ -60,8 +60,8 @@ that need nothing installed locally.
   update it, and anything we cannot offer is listed there with the reason.
 - Uploads occupy disk on the control plane (bounded to 1 GiB each, pruned after 14 days); the server
   needs a persistent data directory (`/var/lib/servera-server`, a volume in both compose files).
-- API tokens created by the CLI are long-lived like other API tokens; revoking them is done from the
-  dashboard. Scoped tokens remain on the roadmap (M9).
+- API tokens created by the CLI are long-lived like other API tokens; `servera logout` revokes them,
+  and scoped tokens ([API tokens](../guides/api-tokens.md)) limit what CI and agents can do.
 - `servera ssh` and the MCP `exec-command` give shell access to containers to every member of a
   project. That matches the dashboard's permissions model (members can deploy arbitrary code anyway)
   and every session is audited.

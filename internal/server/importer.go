@@ -534,6 +534,10 @@ func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := principal(r.Context()).UserID
+	if principal(r.Context()).Scope.restricted() {
+		writeError(w, http.StatusForbidden, "a restricted token cannot import projects")
+		return
+	}
 	wss, err := s.store.UserWorkspaces(r.Context(), uid)
 	if err != nil || len(wss) == 0 || !can(wss[0].Role, "member") {
 		s.fail(w, errForbidden)

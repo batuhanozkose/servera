@@ -307,13 +307,6 @@ func (s *Store) CreateAPIToken(ctx context.Context, userID uuid.UUID, name strin
 	return id, err
 }
 
-func (s *Store) APITokenUser(ctx context.Context, hash []byte) (uuid.UUID, error) {
-	var uid uuid.UUID
-	err := s.db.QueryRow(ctx, `UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1
-		AND (expires_at IS NULL OR expires_at > now()) RETURNING user_id`, hash).Scan(&uid)
-	return uid, mapErr(err)
-}
-
 // ---- workspaces & authorization --------------------------------------------------------
 
 func (s *Store) UserWorkspaces(ctx context.Context, userID uuid.UUID) ([]Workspace, error) {

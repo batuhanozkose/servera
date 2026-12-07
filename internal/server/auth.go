@@ -82,7 +82,8 @@ const userKey ctxKey = 1
 // Principal is the authenticated caller of an API request.
 type Principal struct {
 	UserID uuid.UUID
-	Kind   string // session or token
+	Kind   string      // session or token
+	Scope  *TokenScope // tokens only
 }
 
 func principal(ctx context.Context) *Principal {
@@ -97,11 +98,11 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 		if !strings.HasPrefix(tok, tokenPrefix) {
 			return nil, errors.New("invalid token")
 		}
-		uid, err := s.store.APITokenUser(r.Context(), hashToken(tok))
+		uid, scope, err := s.store.APITokenScope(r.Context(), hashToken(tok))
 		if err != nil {
 			return nil, errors.New("invalid token")
 		}
-		return &Principal{UserID: uid, Kind: "token"}, nil
+		return &Principal{UserID: uid, Kind: "token", Scope: scope}, nil
 	}
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ShieldAlert } from 'lucide-react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { meQuery } from '@/lib/queries'
+import { ApiTokensSection } from './ApiTokensSection'
 import { BackupTargetSection } from './BackupTargetSection'
 import { ControlPlaneBackupsCard } from './ControlPlaneBackupsCard'
 import { GitHubSection } from './GitHubSection'
@@ -15,7 +16,10 @@ export function SettingsPage() {
       <div className="mx-auto max-w-3xl px-8 py-10">
         <div className="mb-8">
           <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="mt-1 text-[13px] text-fg-muted">Installation-wide settings. Only owners can change them.</p>
+          <p className="mt-1 text-[13px] text-fg-muted">Your API tokens, and installation-wide settings that only owners can change.</p>
+        </div>
+        <div className="mb-10">
+          <ApiTokensSection />
         </div>
         {me.data && !isOwner ? (
           <EmptyState

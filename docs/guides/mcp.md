@@ -83,8 +83,9 @@ Notes on a few of them:
 
 ## Security
 
-The server can do whatever your API token can, in every project you can access. Prefer a token of
-a user with only the roles the agent needs, keep destructive tool confirmations on in your client,
+The server can do whatever its API token can. Give agents a scoped token
+(`servera token create agent --project shop --role member`, see [API tokens](api-tokens.md)) through
+`SERVERA_TOKEN` instead of your own login, keep destructive tool confirmations on in your client,
 and remember that `list-variables` and `describe-database` return secrets. Every action is
 recorded in the audit log under the token's user, as from the dashboard.
 

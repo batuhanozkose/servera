@@ -14,6 +14,7 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  APIToken,
   Webhook,
   WebhookDelivery,
   Monitor,
@@ -219,6 +220,10 @@ export const api = {
     request<PasswordRotation>('POST', `/services/${id}/database/reset-password`, { query: env(environmentId) }),
   passwordRotation: (id: UUID, environmentId: UUID) =>
     request<PasswordRotation>('GET', `/services/${id}/database/password-rotation`, { query: env(environmentId) }),
+  tokens: () => request<APIToken[]>('GET', '/tokens'),
+  createToken: (input: { name: string; role: string; projects: string[]; expiresInDays: number }) =>
+    request<{ id: UUID; token: string }>('POST', '/tokens', { body: input }),
+  deleteToken: (id: UUID) => request<void>('DELETE', `/tokens/${id}`),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

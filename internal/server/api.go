@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,11 +86,15 @@ func envQuery(r *http.Request) (uuid.UUID, error) {
 
 // authorizeProject checks the caller's role on a project.
 func (s *Server) authorizeProject(r *http.Request, projectID uuid.UUID, min string) error {
-	role, err := s.store.ProjectRole(r.Context(), principal(r.Context()).UserID, projectID)
+	p := principal(r.Context())
+	if !p.Scope.allowsProject(projectID) {
+		return ErrNotFound // outside the token's scope: do not reveal that it exists
+	}
+	role, err := s.store.ProjectRole(r.Context(), p.UserID, projectID)
 	if err != nil {
 		return err
 	}
-	if !can(role, min) {
+	if !can(p.Scope.capRole(role), min) {
 		return errForbidden
 	}
 	return nil
@@ -168,6 +173,9 @@ func (s *Server) routes() http.Handler {
 			r.Get("/cli/login-info", s.cliLoginInfo)
 			r.Post("/cli/login/approve", s.cliLoginApprove)
 			r.Post("/tokens", s.createToken)
+			r.Get("/tokens", s.listTokens)
+			r.Get("/tokens/current", s.currentToken)
+			r.Delete("/tokens/{tokenID}", s.deleteToken)
 			r.Get("/templates", s.listTemplates)
 			r.Get("/nodes", s.listNodes)
 			r.Post("/nodes", s.createNode)
@@ -363,23 +371,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "workspaces": wss, "baseDomain": s.cfg.BaseDomain})
 }
 
-func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name string }
-	if err := decode(r, &in); err != nil || in.Name == "" {
-		writeError(w, http.StatusUnprocessableEntity, "name is required")
-		return
-	}
-	tok, hash := newToken(tokenPrefix)
-	p := principal(r.Context())
-	id, err := s.store.CreateAPIToken(r.Context(), p.UserID, in.Name, hash, tok[:8])
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.store.Audit(r.Context(), nil, &p.UserID, p.Kind, "token.create", "api_token", &id, map[string]string{"name": in.Name})
-	writeJSON(w, http.StatusCreated, map[string]string{"id": id.String(), "token": tok})
-}
-
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, templates)
 }
@@ -411,6 +402,9 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if sc := principal(r.Context()).Scope; sc != nil && sc.Projects != nil {
+		ps = slices.DeleteFunc(ps, func(p Project) bool { return !sc.allowsProject(p.ID) })
+	}
 	type projectOut struct {
 		Project
 		Services int `json:"services"`
@@ -431,6 +425,10 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
+		return
+	}
+	if principal(r.Context()).Scope.restricted() {
+		writeError(w, http.StatusForbidden, "a restricted token cannot create projects")
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)

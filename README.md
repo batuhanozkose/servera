@@ -37,6 +37,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Rotating a database password](docs/guides/database-passwords.md)
 - [Config as code](docs/guides/config-as-code.md)
 - [The servera CLI](docs/guides/cli.md)
+- [API tokens](docs/guides/api-tokens.md)
 - [The MCP server for AI agents](docs/guides/mcp.md)
 - [Running on several servers](docs/guides/multi-node.md)
 - [Backups and point-in-time recovery](docs/guides/backups.md)
