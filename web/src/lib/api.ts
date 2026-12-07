@@ -14,6 +14,8 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  NotificationChannel,
+  NotificationSettings,
   MetricSeries,
   RestoreDrill,
   APIToken,
@@ -233,6 +235,14 @@ export const api = {
   serviceMetrics: (id: UUID, environmentId: UUID, since: string) =>
     request<MetricSeries>('GET', `/services/${id}/metrics`, { query: { ...env(environmentId), since } }),
   nodeMetrics: (id: UUID, since: string) => request<MetricSeries>('GET', `/nodes/${id}/metrics`, { query: { since } }),
+  notifications: () => request<NotificationSettings>('GET', '/settings/notifications'),
+  createNotificationChannel: (input: Record<string, unknown>) =>
+    request<{ channel: NotificationChannel; secret?: string }>('POST', '/settings/notifications', { body: input }),
+  updateNotificationChannel: (id: UUID, input: Record<string, unknown>) =>
+    request<NotificationChannel>('PATCH', `/settings/notifications/${id}`, { body: input }),
+  deleteNotificationChannel: (id: UUID) => request<void>('DELETE', `/settings/notifications/${id}`),
+  testNotificationChannel: (id: UUID) => request<{ error: string; durationMs: number }>('POST', `/settings/notifications/${id}/test`),
+  putSMTP: (input: Record<string, unknown>) => request<void>('PUT', '/settings/smtp', { body: input }),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

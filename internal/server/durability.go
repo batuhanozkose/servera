@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tayfunerbilen/servera/internal/ids"
 	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/offsite"
 	"github.com/tayfunerbilen/servera/internal/protocol"
@@ -772,6 +773,8 @@ func (s *Server) runControlPlaneBackups(ctx context.Context) {
 		}
 		if _, err := s.controlPlaneBackup(ctx); err != nil {
 			s.log.Error("control-plane backup failed", "err", err)
+			s.dispatchChannels(ctx, &Event{ID: ids.New(), Type: EventControlPlaneBkp, Timestamp: time.Now().UTC(), URL: s.publicURL() + "/settings",
+				Message: "🔴 The daily backup of Servera's own database failed: " + truncate(err.Error(), 200) + ". Without it, projects and settings cannot be recovered after losing the server."})
 		}
 	}
 }

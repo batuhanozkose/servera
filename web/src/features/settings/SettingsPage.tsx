@@ -6,6 +6,7 @@ import { ApiTokensSection } from './ApiTokensSection'
 import { BackupTargetSection } from './BackupTargetSection'
 import { ControlPlaneBackupsCard } from './ControlPlaneBackupsCard'
 import { GitHubSection } from './GitHubSection'
+import { NotificationsSection } from './NotificationsSection'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
 
 export function SettingsPage() {
@@ -29,6 +30,7 @@ export function SettingsPage() {
           />
         ) : (
           <div className="flex flex-col gap-10">
+            <NotificationsSection />
             <GitHubSection />
             <section aria-labelledby="settings-backups-title" className="flex flex-col gap-4">
               <div>

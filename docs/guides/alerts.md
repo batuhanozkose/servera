@@ -1,8 +1,43 @@
-# Alerts: webhooks and monitors
+# Alerts: notification channels, webhooks and monitors
 
-Servera tells you when something needs attention by sending events to **webhooks**: a deployment
-failed or crashed, a backup (or its off-site copy) failed, or a **monitor** crossed its threshold.
-Webhooks belong to a project; monitors belong to a service in an environment.
+Servera tells you when something needs attention:
+
+- **Notification channels** (Settings → Notifications, owners) are installation-wide: Slack,
+  Discord, Telegram, email or a signed webhook. They receive **platform alerts** (a node went
+  offline, a disk is filling up, memory pressure, Servera's own backup failed) and, unless limited to
+  platform alerts, the events of every project.
+- **Project webhooks** send one project's events to a URL.
+- **Monitors** raise events when a service metric crosses a threshold.
+
+## Notification channels and platform alerts
+
+Set up once, in the dashboard (Settings → Notifications) or through the API
+(`/api/v1/settings/notifications`, `/api/v1/settings/smtp`):
+
+| Kind | Needs |
+|---|---|
+| Slack | an incoming webhook URL |
+| Discord | a channel webhook URL |
+| Telegram | a bot token from @BotFather and the chat ID (your user ID, a group ID or `@channel`) |
+| Email | an address, plus SMTP settings (STARTTLS on 587, TLS on 465, or none for a local relay) |
+| Webhook | a URL; receives the signed JSON described below, with its own signing secret |
+
+Each channel gets platform alerts and, by default, every project's events (it can be limited to
+platform alerts or to some projects through the API). *Send a test* checks it end to end; the list
+shows each channel's last delivery. Bot tokens, URLs and SMTP passwords are stored encrypted.
+
+Platform alerts are checked every minute and announced once when they start and once when they end:
+
+| Event | Fires when | Ends when |
+|---|---|---|
+| `node.offline` / `node.online` | a node's agent has been disconnected for 2 minutes | it reconnects |
+| `node.disk_low` / `node.disk_ok` | less than 10% or 5 GB free | more than 15% and 7.5 GB free |
+| `node.memory_high` / `node.memory_ok` | more than 95% of memory used for 10 minutes | below 90% twice in a row |
+| `platform.backup_failed` | the daily backup of Servera's own database failed | (next success) |
+
+Alerts that are open are listed at the top of Settings → Notifications. Their state is stored, so a
+restart of the control plane does not repeat or lose them. `scripts/notifications-test.sh` proves
+email, Telegram, Slack and webhook delivery, the disk alert and a node going offline and back.
 
 ## Webhooks
 

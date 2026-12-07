@@ -59,6 +59,7 @@ type Event struct {
 	Deployment  map[string]any `json:"deployment,omitempty"`
 	Backup      map[string]any `json:"backup,omitempty"`
 	Monitor     map[string]any `json:"monitor,omitempty"`
+	Node        map[string]any `json:"node,omitempty"`
 
 	projectID uuid.UUID
 }
@@ -280,6 +281,7 @@ var webhookRetryDelays = []time.Duration{10 * time.Second, time.Minute}
 
 // dispatch delivers ev to every enabled webhook of its project that subscribed to it.
 func (s *Server) dispatch(ctx context.Context, ev *Event) {
+	s.dispatchChannels(ctx, ev)
 	hooks, err := s.store.ListWebhooks(ctx, ev.projectID)
 	if err != nil {
 		s.log.Error("list webhooks", "err", err)

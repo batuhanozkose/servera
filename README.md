@@ -33,7 +33,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Connecting GitHub](docs/guides/github.md)
 - [TCP proxies](docs/guides/tcp-proxy.md)
 - [HTTP logs and request metrics](docs/guides/http-logs.md)
-- [Alerts: webhooks and monitors](docs/guides/alerts.md)
+- [Alerts: notification channels, webhooks and monitors](docs/guides/alerts.md)
 - [Rotating a database password](docs/guides/database-passwords.md)
 - [Config as code](docs/guides/config-as-code.md)
 - [The servera CLI](docs/guides/cli.md)

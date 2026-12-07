@@ -332,6 +332,28 @@ export interface RestoreDrill {
   finishedAt: ISODate | null
 }
 
+export interface NotificationChannel {
+  id: UUID
+  name: string
+  kind: string
+  target: string
+  events: string[]
+  projects: UUID[] | null
+  enabled: boolean
+  lastStatus: string
+  lastError: string
+  lastDeliveryAt: ISODate | null
+  createdAt: ISODate
+}
+
+export interface NotificationSettings {
+  channels: NotificationChannel[]
+  events: string[]
+  platformEvents: string[]
+  smtp: { configured: boolean; host?: string; port?: number; from?: string; tls?: string; username?: string }
+  activeAlerts: { key: string; message: string; since: ISODate }[]
+}
+
 export interface TCPProxy {
   id: UUID
   serviceId: UUID

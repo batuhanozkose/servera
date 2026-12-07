@@ -88,8 +88,9 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Config as code: typed `servera.ts` (or `servera.json`) and `railway.json` ([guide](guides/config-as-code.md))
 - ✅ Scoped API tokens with revocation ([guide](guides/api-tokens.md))
 - ✅ Automated restore drills (weekly, off-site copy first, alert on failure) ([backups](guides/backups.md#restore-drills))
-- ⏳ Next: shared certificates across nodes, email/Telegram alerts,
-  network/DNS logs, stored metrics history
+- ✅ Stored metrics history (7 days) for nodes and services
+- ✅ Notification channels (Slack, Discord, Telegram, email, webhook) and platform alerts
+- ⏳ Next: release images and safe self-upgrade, shared certificates across nodes, network/DNS logs
 
 ---
 
@@ -187,9 +188,9 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 - ✅ Logs: deploy, build, HTTP (in memory, 24 h) with search and filters; ⏳ retention/archiving
 - ✅ Metrics: CPU and memory per service, CPU/memory/disk/load per node, stored per minute for 7 days
   (✅ HTTP metrics 24 h); ⏳ network throughput
-- ✅ Monitors and alerts through webhooks with Slack and Discord formats ([alerts](guides/alerts.md));
-  ⏳ email and Telegram
-- ⏳ Alerts for full disks and node outages
+- ✅ Monitors and alerts through project webhooks and installation-wide channels: Slack, Discord, Telegram,
+  email, signed webhooks ([alerts](guides/alerts.md))
+- ✅ Platform alerts: node offline, disk low, memory pressure, failed control-plane backup
 - Platform self-monitoring: control plane, agents, edge, disks, RAID, backups
 
 **Exit:** a crashing service, a full disk or a failed backup raises an alert within a minute.
