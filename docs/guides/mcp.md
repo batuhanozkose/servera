@@ -56,6 +56,7 @@ ask before running them. Deleting a project, environment or service also needs `
 | TCP proxies | `list-tcp-proxies`, `create-tcp-proxy`, `delete-tcp-proxy` |
 | Volumes | `list-volumes`, `create-volume`, `delete-volume` |
 | Databases | `describe-database`, `list-service-backups`, `create-service-backup`, `restore-service-backup`, `update-service-backup-schedule`, `restore-database-to-time` |
+| Database passwords | `reset-database-password`, `get-database-password-rotation-progress` |
 | Postgres tuning | `get-database-stats`, `audit-database`, `list-database-indexes`, `create-database-index`, `drop-database-index`, `list-database-extensions`, `install-database-extension`, `update-database-extension`, `uninstall-database-extension` |
 | Operations | `exec-command`, `run-cron`, `get-service-metrics`, `http-requests`, `http-error-rate`, `http-response-time` |
 | Templates & docs | `search-templates`, `describe-template`, `deploy-template`, `search-docs`, `fetch-docs` |

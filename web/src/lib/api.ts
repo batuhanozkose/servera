@@ -17,6 +17,7 @@ import type {
   Webhook,
   WebhookDelivery,
   Monitor,
+  PasswordRotation,
   HTTPMetrics,
   HTTPLogEntry,
   Environment,
@@ -214,6 +215,10 @@ export const api = {
   updateMonitor: (id: UUID, input: Partial<{ enabled: boolean; threshold: number; durationMinutes: number }>) =>
     request<Monitor>('PATCH', `/monitors/${id}`, { body: input }),
   deleteMonitor: (id: UUID) => request<void>('DELETE', `/monitors/${id}`),
+  resetDatabasePassword: (id: UUID, environmentId: UUID) =>
+    request<PasswordRotation>('POST', `/services/${id}/database/reset-password`, { query: env(environmentId) }),
+  passwordRotation: (id: UUID, environmentId: UUID) =>
+    request<PasswordRotation>('GET', `/services/${id}/database/password-rotation`, { query: env(environmentId) }),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

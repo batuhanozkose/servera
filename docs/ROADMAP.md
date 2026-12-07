@@ -83,7 +83,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ HTTP logs with request IDs, request/error-rate/latency metrics ([guide](guides/http-logs.md))
 - ✅ Webhooks (Slack, Discord, signed JSON) for deploy, crash, backup and monitor events, and metric
   monitors ([alerts guide](guides/alerts.md))
-- ⏳ Next: database password rotation,
+- ✅ Database password rotation with dependent redeploys ([guide](guides/database-passwords.md))
+- ⏳ Next:
   file downloads, config as code, scoped tokens, automated restore drills, shared certificates
 
 ---

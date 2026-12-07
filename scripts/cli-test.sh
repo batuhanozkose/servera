@@ -177,6 +177,21 @@ expect "connect runs psql with stdin" "42" "$OUT"
 expect "backup create" '"status": "succeeded"' "$("$CLI" backup create -s PostgreSQL --json)"
 expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
 expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
+# Password rotation: a referencing variable and a literal copy must both follow.
+OLD_PW=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^POSTGRES_PASSWORD=//p')
+"$CLI" variable set -s web 'DB_URL=${{PostgreSQL.DATABASE_URL}}' "LITERAL_PW=x:$OLD_PW" --skip-deploys >/dev/null
+SID_PG=$("$CLI" status --json | json "[s for s in d['services'] if s['service']['name']=='PostgreSQL'][0]['service']['id']")
+ENV_ID=$("$CLI" status --json | json "d['environment']['id']")
+"$CLI" api POST "/services/$SID_PG/database/reset-password?environment=$ENV_ID" >/dev/null
+rotation_done() { "$CLI" api GET "/services/$SID_PG/database/password-rotation?environment=$ENV_ID" | grep -q '"status": "succeeded"'; }
+eventually "password rotation succeeds" rotation_done
+NEW_PW=$("$CLI" variable list -s PostgreSQL --kv | sed -n 's/^POSTGRES_PASSWORD=//p')
+[ -n "$NEW_PW" ] && [ "$NEW_PW" != "$OLD_PW" ] || fail "password unchanged"
+expect "literal copies are updated" "x:$NEW_PW" "$("$CLI" variable list -s web --kv | grep '^LITERAL_PW=')"
+expect "references resolve to the new password" "$NEW_PW" "$("$CLI" variable list -s web --kv | grep '^DB_URL=')"
+eventually "database accepts the new password" sh -c 'echo "select 1;" | "$0" connect PostgreSQL | grep -q 1' "$CLI"
+WEB_PW() { "$CLI" ssh -s web -- printenv DB_URL 2>/dev/null | grep -q "$NEW_PW"; }
+eventually "dependent service redeployed with the new password" WEB_PW
 TCP=$("$CLI" tcp-proxy create -s PostgreSQL --json)
 TCP_PORT=$(echo "$TCP" | json 'd["publicPort"]')
 expect "tcp-proxy list" ":$TCP_PORT" "$("$CLI" tcp-proxy list -s PostgreSQL)"

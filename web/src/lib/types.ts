@@ -295,6 +295,17 @@ export interface Monitor {
   stateChangedAt: ISODate | null
 }
 
+export interface PasswordRotation {
+  id: UUID
+  status: 'running' | 'succeeded' | 'failed' | string
+  steps: string[]
+  error?: string
+  redeployed: string[]
+  updatedVariables: string[]
+  startedAt: ISODate
+  finishedAt?: ISODate
+}
+
 export interface TCPProxy {
   id: UUID
   serviceId: UUID

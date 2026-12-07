@@ -245,6 +245,8 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/monitors", s.createMonitor)
 			r.Patch("/monitors/{monitorID}", s.updateMonitor)
 			r.Delete("/monitors/{monitorID}", s.deleteMonitor)
+			r.Post("/services/{serviceID}/database/reset-password", s.resetDatabasePassword)
+			r.Get("/services/{serviceID}/database/password-rotation", s.passwordRotationStatus)
 			r.Get("/services/{serviceID}/http-logs", s.httpLogs)
 			r.Get("/services/{serviceID}/http-metrics", s.httpMetrics)
 			r.Get("/services/{serviceID}/tcp-proxies", s.listTCPProxies)

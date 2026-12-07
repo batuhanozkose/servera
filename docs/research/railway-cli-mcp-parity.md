@@ -96,7 +96,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `describe-database`, `list-service-backups`, `create-service-backup`, `restore-service-backup`, `update-service-backup-schedule`, `restore-database-to-time` | ✅ | |
 | `delete-service-backup` | ⏳ | backups expire by retention today |
 | `get-database-stats`, `audit-database`, `list-database-indexes`, `create-database-index`, `drop-database-index`, `list-database-extensions`, `install-database-extension`, `update-database-extension`, `uninstall-database-extension` | ✅ | Postgres |
-| `reset-database-password`, `get-database-password-rotation-progress` | ⏳ | must rotate the stored variables and dependants atomically |
+| `reset-database-password`, `get-database-password-rotation-progress` | ✅ | [guide](../guides/database-passwords.md) |
 | `upgrade-database-major-version`, `get-database-upgrade-status`, `revert-database-major-upgrade` | ⏳ | today: PITR/restore into a new service on the new image |
 | `enable-database-feature`, `disable-database-feature` | ⏳ | |
 | `run-cron` | ✅ | |

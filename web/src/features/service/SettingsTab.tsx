@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Globe, HardDrive, Network, Plus, Server, Sparkles, Trash2, Truck } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -34,6 +34,7 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
       <DomainsSection ctx={ctx} />
       <TCPProxySection ctx={ctx} />
       <MonitorsSection ctx={ctx} />
+      {ctx.node.service.kind === 'database' && <PasswordSection ctx={ctx} />}
       <VolumeSection ctx={ctx} />
       <DangerZone ctx={ctx} onDeleted={onDeleted} />
     </div>
@@ -777,5 +778,67 @@ function DangerZone({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: (
         onConfirm={() => del.mutate()}
       />
     </section>
+  )
+}
+
+// ---- database password ---------------------------------------------------------------------
+
+function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const key = ['service', service.id, envId, 'password-rotation']
+  const rotation = useQuery({
+    queryKey: key,
+    queryFn: () => api.passwordRotation(service.id, envId).catch(() => null),
+    refetchInterval: (q) => (q.state.data?.status === 'running' ? 1500 : false),
+  })
+  const reset = useMutation({
+    mutationFn: () => api.resetDatabasePassword(service.id, envId),
+    onSuccess: () => {
+      setOpen(false)
+      void qc.invalidateQueries({ queryKey: key })
+    },
+  })
+  const r = rotation.data
+  return (
+    <Section
+      title="Password"
+      id="settings-password"
+      description="Generate a new password, apply it inside the database, update the variables that hold it and redeploy the database and every service that uses it."
+    >
+      {r && (
+        <div className="rounded-lg border border-border p-3 text-[13px]">
+          <div className="flex items-center gap-2">
+            <span className="font-medium">Last rotation</span>
+            <Badge tone={r.status === 'failed' ? 'danger' : r.status === 'running' ? 'info' : 'success'}>{r.status}</Badge>
+            <span className="text-xs text-fg-subtle">{relativeTime(r.startedAt)}</span>
+          </div>
+          <ul className="mt-1.5 list-disc pl-5 text-xs text-fg-muted">
+            {r.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+          {r.error && <p className="mt-1.5 text-xs text-danger">{r.error}</p>}
+        </div>
+      )}
+      <div>
+        <Button onClick={() => setOpen(true)} disabled={r?.status === 'running' || ctx.node.deployment?.status !== 'active'}>
+          Reset password
+        </Button>
+      </div>
+      {reset.error && <ErrorState message={errorMessage(reset.error)} />}
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Reset the password of ${service.name}?`}
+        description="Open connections keep working. Services that connect with the old password are redeployed with the new one; until their redeploy finishes (usually under a minute) new connections from them fail. Clients outside Servera need the new password from the variables."
+        confirmLabel="Reset password"
+        danger
+        loading={reset.isPending}
+        onConfirm={() => reset.mutate()}
+      />
+    </Section>
   )
 }

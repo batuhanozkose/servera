@@ -65,6 +65,24 @@ func registerDatabaseTools(s *mcp.Server) {
 		return tg, nil
 	}
 
+	tool(s, "reset-database-password", "Generate a new database password, apply it inside the database, update the variables (and literal copies in other variables), then redeploy the database and the services that use it. Runs in the background: follow it with get-database-password-rotation-progress.", func(ctx context.Context, in serviceIn) (any, error) {
+		tg, err := dbTarget(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		var out map[string]any
+		return out, tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/database/reset-password"+tg.envQ(), nil, &out)
+	}, destructive)
+
+	tool(s, "get-database-password-rotation-progress", "Status of the latest password rotation of a database: steps done, variables updated, services redeployed.", func(ctx context.Context, in serviceIn) (any, error) {
+		tg, err := dbTarget(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		var out map[string]any
+		return out, tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/database/password-rotation"+tg.envQ(), nil, &out)
+	}, readOnly)
+
 	tool(s, "get-database-stats", "Postgres health: size, connections vs limit, cache hit ratio, largest tables, long-running queries.", func(ctx context.Context, in serviceIn) (any, error) {
 		tg, err := dbTarget(ctx, in)
 		if err != nil {
