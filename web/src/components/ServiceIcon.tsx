@@ -1,4 +1,4 @@
-import { Box, Container, Database } from 'lucide-react'
+import { Archive, Box, Container, Database } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { engineInfo } from '@/lib/serviceKind'
 import type { Service, SourceConfig } from '@/lib/types'
@@ -27,7 +27,10 @@ export function ServiceIcon({
   const glyph = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4'
   let content
   let style: React.CSSProperties | undefined
-  if (engine) {
+  if (service.kind === 'bucket') {
+    style = { color: '#d9a326', backgroundColor: 'color-mix(in srgb, #d9a326 14%, transparent)' }
+    content = <Archive className={glyph} />
+  } else if (engine) {
     style = { color: engine.color, backgroundColor: `color-mix(in srgb, ${engine.color} 14%, transparent)` }
     content = <Database className={glyph} />
   } else if (source?.type === 'repo') {

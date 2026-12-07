@@ -149,7 +149,7 @@ export function ProjectPage() {
           projectId={projectId}
           environmentId={env.id}
           services={services}
-          onCreated={(id) => selectService(id, 'deployments')}
+          onCreated={(id, kind) => selectService(id, kind === 'bucket' ? 'bucket' : 'deployments')}
           onSelectService={(id) => selectService(id)}
         />
       )}

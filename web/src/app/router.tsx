@@ -108,7 +108,7 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 })
 
-export const SERVICE_TABS = ['deployments', 'logs', 'variables', 'metrics', 'settings', 'backups'] as const
+export const SERVICE_TABS = ['deployments', 'logs', 'variables', 'metrics', 'settings', 'backups', 'bucket'] as const
 export type ServiceTab = (typeof SERVICE_TABS)[number]
 
 export interface ProjectSearch {

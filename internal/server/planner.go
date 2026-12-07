@@ -269,6 +269,9 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	}
 	if s.cfg.PanelDomain != "" && s.cfg.PanelUpstream != "" && s.isControlPlaneNode(ctx, nodeID) {
 		ds.Routes = append(ds.Routes, protocol.Route{Host: s.cfg.PanelDomain, Upstreams: []string{s.cfg.PanelUpstream}, TLS: s.tlsMode(s.cfg.PanelDomain)})
+		if s.storageEnabled() {
+			ds.Routes = append(ds.Routes, protocol.Route{Host: s.storageHost(), Upstreams: []string{s.cfg.StorageGatewayUpstream}, TLS: s.tlsMode(s.storageHost())})
+		}
 	}
 
 	// Mesh.

@@ -62,6 +62,11 @@ export SERVERA_URL=$URL SERVERA_TOKEN
 # Builds must run on this node (the probes below target its containers): other nodes are
 # cordoned for the duration of the test. In the dev stack, node 2 is itself a container on the
 # system network, so its builds would reach it through Docker's NAT.
+# A test that ran before may have restarted the control plane: wait for this node's agent.
+for _ in $(seq 1 60); do
+  [ "$(api GET /nodes | json "[n['online'] for n in d if n['name']=='local'][0]")" = True ] && break
+  sleep 2
+done
 CORDONED=$(api GET /nodes | json "' '.join(n['id'] for n in d if n['name']!='local' and n['schedulable'])")
 for n in $CORDONED; do api PATCH "/nodes/$n" '{"schedulable":false}' >/dev/null; done
 

@@ -50,6 +50,11 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 		return nil, nil, err
 	}
 
+	buckets, err := s.store.EnvironmentBuckets(ctx, envID)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	byID := map[uuid.UUID]Service{}
 	bySlugOrName := map[string]Service{}
 	for _, sv := range services {
@@ -113,6 +118,11 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 			}
 		}
 		m["RAILWAY_PRIVATE_DOMAIN"] = sv.Slug + ".railway.internal"
+		if b, ok := buckets[sv.ID]; ok {
+			for k, v := range s.bucketVariables(b) {
+				m[k] = v
+			}
+		}
 		return m
 	}
 

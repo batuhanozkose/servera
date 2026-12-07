@@ -170,6 +170,10 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.fail(dep, fmt.Errorf("service not found"))
 		return
 	}
+	if sv.Kind == "bucket" {
+		d.deployBucket(ctx, dep, sv)
+		return
+	}
 	cfg := dep.Config.Defaults()
 
 	nodeID, err := d.srv.placeService(ctx, dep.ServiceID, dep.EnvironmentID)

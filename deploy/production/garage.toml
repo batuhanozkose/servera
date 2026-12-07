@@ -1,0 +1,19 @@
+# Garage, Servera's object storage (ADR 0017). Secrets come from the environment:
+# GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+# sqlite survives unclean shutdowns and is portable between architectures (LMDB is neither).
+db_engine = "sqlite"
+metadata_auto_snapshot_interval = "6h"
+# One node for now; raised to 3 when storage runs on several nodes.
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+api_bind_addr = "[::]:3900"
+s3_region = "servera"
+
+[admin]
+api_bind_addr = "[::]:3903"

@@ -63,7 +63,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `tcp-proxy create --port N` | ✅ | plus `tcp-proxy list`, `tcp-proxy delete` |
 | `private-network status`, `outbound-network …` | ⏳ / ✖ | private networking is always on; static egress IP is the server's IP |
 | `cdn …`, `waf …` | ✖ | put a CDN/WAF in front of the edge if needed |
-| `bucket …` | ⏳ | object storage (S3-compatible) service template |
+| `bucket …` | ✅ | `servera bucket create/list/credentials [--reset]/delete` ([buckets](../guides/buckets.md)) |
 | `functions …` | ✖ | deploy a service instead |
 | `sandbox …` | ✖ | |
 | `trace …` | ⏳ M7 | OpenTelemetry collection |
@@ -108,7 +108,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `get-trace`, `list-traces`, `get-tracing`, `get-tracing-coverage`, `set-service-tracing` | ⏳ M7 | |
 | `create-webhook`, `list-webhooks`, `update-webhook`, `delete-webhook`, `test-webhook` | ✅ | [alerts guide](../guides/alerts.md); Slack and Discord formats |
 | `create-monitor`, `list-monitors`, `update-monitor`, `delete-monitor` | ✅ | CPU, memory, restarts, HTTP error rate/latency/traffic |
-| `create-bucket`, `update-bucket`, `delete-bucket`, `get-bucket-credentials`, `reset-bucket-credentials` | ⏳ | object storage template |
+| `create-bucket`, `delete-bucket`, `get-bucket-credentials`, `reset-bucket-credentials` | ✅ | plus `list-buckets`; `update-bucket` has nothing to update yet (no region choice) |
 | `get-staged-changes`, `accept-deploy`, `discard-staged-changes` | ✖ | Servera applies changes directly; config as code (M9) covers review |
 | `list-feature-flags`, `get-feature-flag`, `set-feature-flag`, `delete-feature-flag`, `list-beta-features`, `set-beta-feature` | ✖ | Railway product features |
 | `create-function`, `get-function-source-code`, `update-function-source-code` | ✖ | |

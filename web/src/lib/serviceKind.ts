@@ -13,6 +13,7 @@ export function engineInfo(service: Pick<Service, 'template' | 'icon'>): { label
 }
 
 export function serviceKindLabel(service: Pick<Service, 'template' | 'icon'>, source?: SourceConfig): string {
+  if (service.template === 'bucket') return 'S3 bucket'
   const engine = engineInfo(service)
   if (engine) return engine.label
   if (source?.type === 'repo') return 'GitHub repository'

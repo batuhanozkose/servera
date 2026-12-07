@@ -20,6 +20,14 @@ import type { ServicePanelContext } from './ServicePanel'
 export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: () => void }) {
   const { service } = ctx.node
   const config = useServiceConfig(service.id, ctx.environment.id)
+  if (service.kind === 'bucket') {
+    return (
+      <div className="flex flex-col gap-8 p-5 pb-24">
+        <ServiceNameSection ctx={ctx} />
+        <DangerZone ctx={ctx} onDeleted={onDeleted} />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-8 p-5 pb-24">
       <ServiceNameSection ctx={ctx} />

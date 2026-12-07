@@ -280,6 +280,8 @@ elif [ "$UPGRADE" -eq 0 ]; then
     echo "SERVERA_NODE_TOKEN=$(rand_hex 32)"
     echo "# Needed once, to create the owner account in the dashboard."
     echo "SERVERA_SETUP_TOKEN=$(rand_hex 16)"
+    echo "SERVERA_STORAGE_RPC_SECRET=$(rand_hex 32)"
+    echo "SERVERA_STORAGE_ADMIN_TOKEN=$(rand_hex 32)"
     echo "SERVERA_NODE_NAME=$(hostname -s)"
     echo "SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN"
     echo "SERVERA_BASE_DOMAIN=$APPS_DOMAIN"
@@ -294,6 +296,9 @@ elif [ "$UPGRADE" -eq 0 ]; then
 else
   sed -i "s|^SERVERA_PANEL_DOMAIN=.*|SERVERA_PANEL_DOMAIN=$PANEL_DOMAIN|; s|^SERVERA_BASE_DOMAIN=.*|SERVERA_BASE_DOMAIN=$APPS_DOMAIN|; s|^SERVERA_ACME_EMAIL=.*|SERVERA_ACME_EMAIL=$EMAIL|" "$SERVERA_DIR/.env"
   grep -q '^SERVERA_MESH_ENDPOINT=' "$SERVERA_DIR/.env" || echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820" >> "$SERVERA_DIR/.env"
+  # Added in later versions: generate what an older .env lacks.
+  grep -q '^SERVERA_STORAGE_RPC_SECRET=' "$SERVERA_DIR/.env" || echo "SERVERA_STORAGE_RPC_SECRET=$(rand_hex 32)" >> "$SERVERA_DIR/.env"
+  grep -q '^SERVERA_STORAGE_ADMIN_TOKEN=' "$SERVERA_DIR/.env" || echo "SERVERA_STORAGE_ADMIN_TOKEN=$(rand_hex 32)" >> "$SERVERA_DIR/.env"
   if [ -n "$TLS_MODE" ]; then
     grep -q '^SERVERA_TLS_MODE=' "$SERVERA_DIR/.env" && sed -i "s|^SERVERA_TLS_MODE=.*|SERVERA_TLS_MODE=$TLS_MODE|" "$SERVERA_DIR/.env" ||
       echo "SERVERA_TLS_MODE=$TLS_MODE" >> "$SERVERA_DIR/.env"
@@ -359,6 +364,10 @@ else
   install -m 0644 "$SHARE/compose.yaml" "$SERVERA_DIR/compose.yaml"
 fi
 [ -f "$SERVERA_DIR/caddy.json" ] || install -m 0644 "$SHARE/caddy.json" "$SERVERA_DIR/caddy.json"
+if [ -z "$JOIN_URL" ]; then
+  install -m 0644 "$SHARE/garage.toml" "$SERVERA_DIR/garage.toml"
+  install -d -m 0700 "$DATA_DIR/storage" "$DATA_DIR/storage/meta" "$DATA_DIR/storage/data"
+fi
 
 # ---- 6. start ----------------------------------------------------------------------------
 

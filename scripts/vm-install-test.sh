@@ -93,6 +93,8 @@ fetch() { vmsh "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$
 for _ in $(seq 1 60); do grep -q Hostname <<<"$(fetch)" && break; sleep 3; done
 check "app answers on https://$HOST (internal CA)" "Hostname" "curl -fsSk --max-time 10 --resolve $HOST:443:127.0.0.1 https://$HOST/"
 check "dashboard served by the edge over HTTPS" "needsSetup" "curl -fsSk --resolve servera.test:443:127.0.0.1 https://servera.test/api/v1/setup"
+check "object storage running" "servera-storage" "docker ps --format '{{.Names}}'"
+check "S3 endpoint served by the edge over HTTPS" "AccessDenied" "curl -sSk --resolve s3.apps.servera.test:443:127.0.0.1 https://s3.apps.servera.test/any-bucket/key"
 
 step "Run the installer again (idempotent)"
 vmsh "bash /tmp/install.sh --version $V1 --images /tmp/servera-$V1.tar --yes" 2>&1 | tail -3

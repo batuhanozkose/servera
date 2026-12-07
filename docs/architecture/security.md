@@ -56,6 +56,15 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-tes
 - GitHub webhooks are accepted only with a configured secret and a valid signature, and only for a
   full commit id.
 
+## Object storage
+
+See [ADR 0017](../adr/0017-object-storage.md); checked by `scripts/storage-test.sh`.
+
+- Each bucket and environment has its own access key, limited to that bucket; there are no public
+  buckets. Garage's admin API is reachable on the system network only.
+- Deleting a bucket, its environment or project revokes the keys at once; data goes 48 hours later.
+- Off-site copies of bucket contents are encrypted with the installation's recovery key.
+
 ## Runtime
 
 - Health checks do not follow redirects (a redirect counts as healthy), so an app cannot point the

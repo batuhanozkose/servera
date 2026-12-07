@@ -34,6 +34,15 @@ type Config struct {
 	// loopback, private and link-local addresses (receivers on the local network). Off by
 	// default: those requests are made from the control plane, inside its network.
 	AllowPrivateDestinations bool
+	// Object storage (ADR 0017). Disabled when StorageAdminToken is empty.
+	StorageAdminURL   string // Garage admin API, e.g. http://servera-storage:3903
+	StorageAdminToken string
+	StorageS3Addr     string // Garage S3 API host:port on the system network (edge upstream)
+	StoragePublicURL  string // overrides https://s3.<BaseDomain>
+	// StorageGatewayListen serves the S3 gateway the edge forwards to (see storagegw.go), and
+	// StorageGatewayUpstream is how the edge reaches it.
+	StorageGatewayListen   string
+	StorageGatewayUpstream string
 	// SetupToken must accompany the owner account's creation on a fresh installation, so the
 	// first visitor of a new server cannot claim it. Empty: one is generated at start and
 	// written to DataDir/setup-token while no user exists.
@@ -79,6 +88,7 @@ type Server struct {
 	// refuse private destinations unless the installation allows them.
 	outbound *http.Client
 	gitHTTP  *http.Client
+	garage   *garageClient
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
@@ -91,6 +101,19 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s.platform = newPlatformMonitor()
 	s.accountLimiter = newLimiter(20, 15*time.Minute)
 	s.proxies = newTrustedProxies(edgeHost)
+	if s.cfg.StorageAdminURL == "" {
+		s.cfg.StorageAdminURL = "http://servera-storage:3903"
+	}
+	if s.cfg.StorageS3Addr == "" {
+		s.cfg.StorageS3Addr = "servera-storage:3900"
+	}
+	if s.cfg.StorageGatewayListen == "" {
+		s.cfg.StorageGatewayListen = ":8081"
+	}
+	if s.cfg.StorageGatewayUpstream == "" {
+		s.cfg.StorageGatewayUpstream = "servera-server:8081"
+	}
+	s.garage = &garageClient{url: s.cfg.StorageAdminURL, token: s.cfg.StorageAdminToken, http: &http.Client{Timeout: 30 * time.Second}}
 	s.outbound = netguard.Client(10*time.Second, cfg.AllowPrivateDestinations, false)
 	s.gitHTTP = netguard.Client(20*time.Second, cfg.AllowPrivateDestinations, true)
 	if s.cfg.DataDir == "" {
@@ -113,6 +136,9 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
 	go s.runPlatformMonitor(ctx)
+	go s.runBucketJanitor(ctx)
+	go s.runBucketMirror(ctx)
+	go s.serveStorageGateway(ctx)
 	if s.cfg.ControlPlaneDBContainer != "" {
 		go s.runControlPlaneBackups(ctx)
 	}

@@ -97,6 +97,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Security hardening from the first review: setup token, outbound request guard (SSRF), sign-in
   limits per address and account, session lifetime, CLI login phishing protection, scoped
   installation endpoints, container limits, CSP ([security model](architecture/security.md))
+- ✅ Buckets: S3-compatible object storage on Garage, one bucket and key per environment, hourly
+  encrypted off-site copies with restore ([guide](guides/buckets.md), [ADR 0017](adr/0017-object-storage.md))
 - ⏳ Next: shared certificates across nodes, network/DNS logs
 
 ---

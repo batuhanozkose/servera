@@ -43,6 +43,7 @@ services:
       SERVERA_PANEL_UPSTREAM: servera-server:8080
       SERVERA_GITHUB_TOKEN: ${SERVERA_GITHUB_TOKEN:-}
       SERVERA_SETUP_TOKEN: ${SERVERA_SETUP_TOKEN:-}
+      SERVERA_STORAGE_ADMIN_TOKEN: ${SERVERA_STORAGE_ADMIN_TOKEN:?set by the installer}
       SERVERA_ALLOW_PRIVATE_DESTINATIONS: ${SERVERA_ALLOW_PRIVATE_DESTINATIONS:-false}
       SERVERA_PUBLIC_URL: https://${SERVERA_PANEL_DOMAIN}
       SERVERA_TLS_MODE: ${SERVERA_TLS_MODE:-acme}
@@ -86,6 +87,21 @@ services:
       - servera-edge-config:/config
       - servera-edge-admin:/run/servera-edge
     ports: ["80:80", "443:443", "443:443/udp"]
+    networks: [servera-system]
+
+  # Object storage (ADR 0017): S3 API on 3900 behind the edge, admin API on 3903 for the
+  # control plane only.
+  servera-storage:
+    <<: [*restart, *logging]
+    image: dxflrs/garage:v2.6.0
+    container_name: servera-storage
+    environment:
+      GARAGE_RPC_SECRET: ${SERVERA_STORAGE_RPC_SECRET:?set by the installer}
+      GARAGE_ADMIN_TOKEN: ${SERVERA_STORAGE_ADMIN_TOKEN:?set by the installer}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - /var/lib/servera/storage/meta:/var/lib/garage/meta
+      - /var/lib/servera/storage/data:/var/lib/garage/data
     networks: [servera-system]
 
   servera-buildkit:

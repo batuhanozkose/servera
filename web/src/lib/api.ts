@@ -50,6 +50,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
+  BucketInfo,
 } from './types'
 
 export const API_BASE = '/api/v1'
@@ -231,6 +232,19 @@ export const api = {
   deleteMonitor: (id: UUID) => request<void>('DELETE', `/monitors/${id}`),
   resetDatabasePassword: (id: UUID, environmentId: UUID) =>
     request<PasswordRotation>('POST', `/services/${id}/database/reset-password`, { query: env(environmentId) }),
+  bucket: (id: UUID, environmentId: UUID) => request<BucketInfo>('GET', `/services/${id}/bucket`, { query: env(environmentId) }),
+  resetBucketCredentials: (id: UUID, environmentId: UUID) =>
+    request<{ accessKeyId: string; secretAccessKey: string; redeployed: string[] | null }>(
+      'POST',
+      `/services/${id}/bucket/credentials`,
+      { query: env(environmentId) },
+    ),
+  mirrorBucket: (id: UUID, environmentId: UUID) =>
+    request<{ objects: number; uploaded: number; deleted: number }>('POST', `/services/${id}/bucket/mirror`, {
+      query: env(environmentId),
+    }),
+  restoreBucket: (id: UUID, environmentId: UUID) =>
+    request<void>('POST', `/services/${id}/bucket/restore`, { query: env(environmentId) }),
   passwordRotation: (id: UUID, environmentId: UUID) =>
     request<PasswordRotation>('GET', `/services/${id}/database/password-rotation`, { query: env(environmentId) }),
   tokens: () => request<APIToken[]>('GET', '/tokens'),

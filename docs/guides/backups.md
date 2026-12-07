@@ -6,7 +6,7 @@ storage and keep the recovery key.
 | Layer | What it gives you |
 |---|---|
 | Daily backups (default for every database) | a restorable copy per day, kept 14 days |
-| Off-site copies | backups survive the loss of the whole server |
+| Off-site copies | backups survive the loss of the whole server; buckets are copied hourly too ([buckets](buckets.md#off-site-copies-and-restore)) |
 | Continuous WAL archiving (Postgres) | restore to any second, not just to the last backup |
 | Safety backups | taken automatically before every restore and before deleting a database |
 | Restore drills (weekly by default) | proof that the latest backup actually restores, from the off-site copy |

@@ -13,6 +13,7 @@ import { useDeploy } from '@/lib/queries'
 import { serviceStatusInfo } from '@/lib/status'
 import type { CanvasService, Environment } from '@/lib/types'
 import { BackupsTab } from './BackupsTab'
+import { BucketTab } from './BucketTab'
 import { DeploymentsTab } from './DeploymentsTab'
 import { LogsTab } from './LogsTab'
 import { useMetricsHistory, type MetricsHistory } from './metricsHistory'
@@ -58,18 +59,26 @@ export function ServicePanel({
 }) {
   const { service, config, deployment, domains } = node
   const isDatabase = service.kind === 'database'
+  const isBucket = service.kind === 'bucket'
   const [pending, setPending] = useState(false)
   const deploy = useDeploy(projectId, environment.id)
   const status = serviceStatusInfo(deployment)
-  const tabs: Array<{ id: ServiceTab; label: string }> = [
-    { id: 'deployments', label: 'Deployments' },
-    { id: 'logs', label: 'Logs' },
-    { id: 'variables', label: 'Variables' },
-    { id: 'metrics', label: 'Metrics' },
-    { id: 'settings', label: 'Settings' },
-    ...(isDatabase ? [{ id: 'backups' as const, label: 'Backups' }] : []),
-  ]
-  const activeTab = tabs.some((t) => t.id === tab) ? tab : 'deployments'
+  // A bucket runs nothing: no logs, metrics or variables of its own.
+  const tabs: Array<{ id: ServiceTab; label: string }> = isBucket
+    ? [
+        { id: 'bucket', label: 'Bucket' },
+        { id: 'deployments', label: 'Deployments' },
+        { id: 'settings', label: 'Settings' },
+      ]
+    : [
+        { id: 'deployments', label: 'Deployments' },
+        { id: 'logs', label: 'Logs' },
+        { id: 'variables', label: 'Variables' },
+        { id: 'metrics', label: 'Metrics' },
+        { id: 'settings', label: 'Settings' },
+        ...(isDatabase ? [{ id: 'backups' as const, label: 'Backups' }] : []),
+      ]
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id
   const history = useMetricsHistory(node)
   const ctx: ServicePanelContext = {
     projectId,
@@ -142,8 +151,8 @@ export function ServicePanel({
           icon={<Rocket className="size-3.5" />}
           loading={deploy.isPending}
           onClick={runDeploy}
-          disabled={!config.source.type}
-          title={!config.source.type ? 'Connect a repository or an image in Settings first' : undefined}
+          disabled={!config.source.type && !isBucket}
+          title={!config.source.type && !isBucket ? 'Connect a repository or an image in Settings first' : undefined}
         >
           Deploy
         </Button>
@@ -197,6 +206,11 @@ export function ServicePanel({
           <TabsContent value="settings" className="h-full overflow-y-auto focus:outline-none">
             <SettingsTab ctx={ctx} onDeleted={onClose} />
           </TabsContent>
+          {isBucket && (
+            <TabsContent value="bucket" className="h-full overflow-y-auto focus:outline-none">
+              <BucketTab ctx={ctx} />
+            </TabsContent>
+          )}
           {isDatabase && (
             <TabsContent value="backups" className="h-full overflow-y-auto focus:outline-none">
               <BackupsTab ctx={ctx} />

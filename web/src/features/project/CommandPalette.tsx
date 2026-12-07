@@ -34,7 +34,7 @@ export function CommandPalette({
   projectId: string
   environmentId: string
   services: CanvasService[]
-  onCreated: (serviceId: string) => void
+  onCreated: (serviceId: string, kind: string) => void
   onSelectService: (serviceId: string) => void
 }) {
   const [mode, setMode] = useState<Mode>('root')
@@ -67,13 +67,18 @@ export function CommandPalette({
       void qc.invalidateQueries({ queryKey: keys.projects })
       toast.success(`${svc.name} created`)
       close()
-      onCreated(svc.id)
+      onCreated(svc.id, svc.kind)
     },
     onError: (err) => {
       // Template creations have no form to show the error in.
       if (mode === 'root') toast.error(errorMessage(err))
     },
   })
+
+  const createBucket = () => {
+    if (create.isPending) return
+    create.mutate({ input: { template: 'bucket' }, deploy: false }) // the server creates the bucket
+  }
 
   const createTemplate = (t: Template) => {
     if (create.isPending) return
@@ -135,6 +140,20 @@ export function CommandPalette({
                       )}
                     </Item>
                   ))}
+                </Group>
+                <Group heading="Storage">
+                  <Item value="bucket s3 object storage files uploads" onSelect={createBucket}>
+                    <ServiceIcon service={{ template: 'bucket', icon: 'bucket', kind: 'bucket' }} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">Bucket</span>
+                      <span className="block truncate text-xs text-fg-subtle">
+                        S3-compatible object storage, one bucket per environment
+                      </span>
+                    </span>
+                    {create.isPending && create.variables?.input.template === 'bucket' && (
+                      <span className="text-xs text-fg-muted">Creating…</span>
+                    )}
+                  </Item>
                 </Group>
                 {services.length > 0 && (
                   <Group heading="Go to service">

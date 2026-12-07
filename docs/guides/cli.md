@@ -104,6 +104,9 @@ servera domain status shop.example.com   # attached? DNS? certificate?
 servera domain delete shop.example.com -y
 
 servera tcp-proxy create -s Postgres      # public port, see the TCP proxy guide
+servera bucket create Uploads            # S3-compatible bucket, see the buckets guide
+servera bucket credentials Uploads       # BUCKET=… ACCESS_KEY_ID=… as a .env block (--reset for a new key)
+servera bucket list
 servera volume add --mount-path /data
 servera volume list
 servera volume delete -v /data -y        # the service must be stopped first

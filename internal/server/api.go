@@ -255,6 +255,10 @@ func (s *Server) routes() http.Handler {
 			r.Delete("/monitors/{monitorID}", s.deleteMonitor)
 			r.Post("/services/{serviceID}/database/reset-password", s.resetDatabasePassword)
 			r.Get("/services/{serviceID}/database/password-rotation", s.passwordRotationStatus)
+			r.Get("/services/{serviceID}/bucket", s.getBucket)
+			r.Post("/services/{serviceID}/bucket/credentials", s.resetBucketCredentials)
+			r.Post("/services/{serviceID}/bucket/mirror", s.mirrorBucketNow)
+			r.Post("/services/{serviceID}/bucket/restore", s.restoreBucketNow)
 			r.Get("/services/{serviceID}/backups/drills", s.listDrills)
 			r.Post("/services/{serviceID}/backups/drills", s.createDrill)
 			r.Get("/settings/notifications", s.listChannels)
@@ -582,6 +586,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &p.ID, "project.delete", "project", &p.ID, nil)
+	go s.reconcileBuckets(context.Background()) // revoke its buckets' keys now
 	s.hub.PushAll(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -642,6 +647,17 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &p.ID, "environment.create", "environment", &env.ID, in)
+	// Buckets cost nothing until used: give the new environment its own right away, so its
+	// services' references resolve to its own credentials.
+	if svcs, err := s.store.ListServices(r.Context(), p.ID); err == nil {
+		for _, sv := range svcs {
+			if sv.Kind == "bucket" {
+				if _, err := s.enqueueDeployment(r.Context(), sv.ID, env.ID, "create", nil); err != nil {
+					s.log.Warn("bucket for new environment", "err", err)
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusCreated, env)
 }
 
@@ -746,7 +762,16 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns := NewService{ProjectID: p.ID, Name: strings.TrimSpace(in.Name), Kind: "app", CanvasX: in.CanvasX, CanvasY: in.CanvasY, Variables: in.Variables}
-	if in.Template != "" {
+	if in.Template == bucketTemplate {
+		if !s.storageEnabled() {
+			writeError(w, http.StatusUnprocessableEntity, errStorageDisabled.Error())
+			return
+		}
+		ns.Kind, ns.Template, ns.Icon, ns.Config = "bucket", bucketTemplate, "bucket", bucketConfig()
+		if ns.Name == "" {
+			ns.Name = "Bucket"
+		}
+	} else if in.Template != "" {
 		t, ok := templateByKey(in.Template)
 		if !ok {
 			writeError(w, http.StatusUnprocessableEntity, "unknown template")
@@ -781,7 +806,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if ns.Template != "" && model.Slugify(ns.Name) != sv.Slug {
+	if ns.Template != "" && ns.Template != bucketTemplate && model.Slugify(ns.Name) != sv.Slug {
 		// The slug was made unique; regenerate references to the right slug.
 		envs, _ := s.store.ListEnvironments(r.Context(), p.ID)
 		t, _ := templateByKey(ns.Template)
@@ -897,6 +922,9 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &sv.ProjectID, "service.delete", "service", &sv.ID, map[string]string{"name": sv.Name})
+	if sv.Kind == "bucket" {
+		go s.reconcileBuckets(context.Background()) // revoke the keys now; data goes after 48 hours
+	}
 	s.hub.PushAll(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -1072,7 +1100,13 @@ func (s *Server) enqueueDeployment(ctx context.Context, serviceID, envID uuid.UU
 		return Deployment{}, err
 	}
 	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: trigger, TriggeredBy: by, Config: inst.Config, NodeID: inst.NodeID}
+	isBucket := false
 	if inst.Config.Source.Type == "" {
+		if sv, err := s.store.GetService(ctx, serviceID); err == nil && sv.Kind == "bucket" {
+			isBucket = true // nothing to build: deploying creates the environment's bucket
+		}
+	}
+	if inst.Config.Source.Type == "" && !isBucket {
 		// A service deployed with `servera up` has no configured source: deploy its latest
 		// upload again with the current configuration.
 		deps, _ := s.store.ListDeployments(ctx, serviceID, envID, 20)

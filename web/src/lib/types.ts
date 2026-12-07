@@ -670,3 +670,24 @@ export interface GitHubRepo {
   htmlUrl: string
   pushedAt: string
 }
+
+/** An environment's S3 bucket of a bucket service (credentials only for members). */
+export interface BucketInfo {
+  bucket: string
+  endpoint: string
+  region: string
+  urlStyle: string
+  createdAt: string
+  accessKeyId?: string
+  secretAccessKey?: string
+  objects?: number
+  sizeBytes?: number
+  /** The off-site copy (backup target) and the last restore from it. */
+  backup?: {
+    mirroredAt: string | null
+    mirrorError: string
+    mirroredObjects: number
+    restoreState: '' | 'running' | 'succeeded' | 'failed'
+    restoreDetail: string
+  }
+}

@@ -41,12 +41,14 @@ services:
       SERVERA_DEV_ORIGIN: http://localhost:5173
       SERVERA_GITHUB_TOKEN: ${SERVERA_GITHUB_TOKEN:-}
       SERVERA_SETUP_TOKEN: ${SERVERA_SETUP_TOKEN:-}
+      SERVERA_STORAGE_ADMIN_TOKEN: ${SERVERA_STORAGE_ADMIN_TOKEN:?run make dev to generate deploy/dev/.env}
       SERVERA_BOOTSTRAP_NODE_NAME: local
       SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?run make dev to generate deploy/dev/.env}
       # Test hooks (scripts/notifications-test.sh): alert thresholds and a fake Telegram API.
       SERVERA_ALERT_DISK_PERCENT: ${SERVERA_ALERT_DISK_PERCENT:-}
       SERVERA_ALERT_OFFLINE_SECONDS: ${SERVERA_ALERT_OFFLINE_SECONDS:-}
       SERVERA_TELEGRAM_API: ${SERVERA_TELEGRAM_API:-}
+      SERVERA_BUCKET_PURGE_SECONDS: ${SERVERA_BUCKET_PURGE_SECONDS:-}
       # Local stack: webhook receivers in the tests run on the Docker network.
       SERVERA_ALLOW_PRIVATE_DESTINATIONS: ${SERVERA_ALLOW_PRIVATE_DESTINATIONS:-true}
     ports: ["127.0.0.1:8080:8080"]
@@ -88,6 +90,20 @@ services:
     ports: ["80:80", "443:443"]
     networks: [servera-system]
 
+  # Object storage (ADR 0017): S3 API on 3900 behind the edge, admin API on 3903 for the
+  # control plane only.
+  servera-storage:
+    restart: unless-stopped
+    image: dxflrs/garage:v2.6.0
+    container_name: servera-storage
+    environment:
+      GARAGE_RPC_SECRET: ${SERVERA_STORAGE_RPC_SECRET:?run make dev to generate deploy/dev/.env}
+      GARAGE_ADMIN_TOKEN: ${SERVERA_STORAGE_ADMIN_TOKEN:?run make dev to generate deploy/dev/.env}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - servera-storage:/var/lib/garage
+    networks: [servera-system]
+
   servera-buildkit:
     image: moby/buildkit:v0.35.1
     container_name: servera-buildkit
@@ -116,3 +132,4 @@ volumes:
   servera-edge-admin:
   servera-buildkit:
   servera-buildkit-run:
+  servera-storage:

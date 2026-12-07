@@ -37,6 +37,7 @@ make test                    # Go unit tests
 SERVERA_NET_TESTS=1 make test  # include tests that reach GitHub
 scripts/smoke-test.sh        # end-to-end test against the running stack
 scripts/security-test.sh     # build, runtime and API security checks (needs make build-cli)
+scripts/storage-test.sh      # buckets end to end with the AWS CLI (needs make build-cli)
 make dev-down                # stop (data stays in Docker volumes)
 ```
 

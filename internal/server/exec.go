@@ -251,6 +251,7 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, &p.ID, "environment.delete", "environment", &env.ID, map[string]string{"name": env.Name})
+	go s.reconcileBuckets(context.Background())
 	s.hub.PushAll(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
