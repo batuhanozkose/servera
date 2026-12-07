@@ -19,6 +19,7 @@ const EVENT_LABELS: Record<string, string> = {
   'deployment.crashed': 'Crashed',
   'deployment.recovered': 'Recovered',
   'backup.failed': 'Backup failed',
+  'backup.drill_failed': 'Restore drill failed',
   'monitor.triggered': 'Monitor alert',
   'monitor.resolved': 'Monitor resolved',
 }

@@ -14,6 +14,7 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  RestoreDrill,
   APIToken,
   Webhook,
   WebhookDelivery,
@@ -224,6 +225,10 @@ export const api = {
   createToken: (input: { name: string; role: string; projects: string[]; expiresInDays: number }) =>
     request<{ id: UUID; token: string }>('POST', '/tokens', { body: input }),
   deleteToken: (id: UUID) => request<void>('DELETE', `/tokens/${id}`),
+  drills: (id: UUID, environmentId: UUID) =>
+    request<RestoreDrill[]>('GET', `/services/${id}/backups/drills`, { query: env(environmentId) }),
+  runDrill: (id: UUID, environmentId: UUID) =>
+    request<{ status: string }>('POST', `/services/${id}/backups/drills`, { query: env(environmentId) }),
   tcpProxies: (id: UUID, environmentId: UUID) =>
     request<TCPProxy[]>('GET', `/services/${id}/tcp-proxies`, { query: env(environmentId) }),
   createTCPProxy: (id: UUID, environmentId: UUID, applicationPort?: number) =>

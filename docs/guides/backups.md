@@ -9,6 +9,7 @@ storage and keep the recovery key.
 | Off-site copies | backups survive the loss of the whole server |
 | Continuous WAL archiving (Postgres) | restore to any second, not just to the last backup |
 | Safety backups | taken automatically before every restore and before deleting a database |
+| Restore drills (weekly by default) | proof that the latest backup actually restores, from the off-site copy |
 
 ## What gets backed up
 
@@ -76,6 +77,28 @@ service (change its `DATABASE_URL` reference) or copy the rows you need back.
 Postgres services created before WAL archiving existed do not have it; create a new Postgres service
 and import the data (Backups → Import data from URL) to enable it.
 
+## Restore drills
+
+A backup nobody has restored is a hope. Every 7 days (per database, `backup.drillIntervalDays`;
+`-1` turns drills off) Servera takes the latest successful logical backup and:
+
+1. fetches it, from the **off-site copy** when one exists (the path a real disaster takes), otherwise
+   from the node's disk, and verifies its SHA-256;
+2. starts a throwaway container of the database's own image, with no network and its own volume;
+3. restores the backup into it with the same tools as a real restore;
+4. counts what came back (tables/collections and rows/documents; for Redis the RDB file is checked
+   with `valkey-check-rdb` and its keys counted);
+5. removes the container and its volume.
+
+Production databases are never touched. Results are listed under the database's Backups tab
+(*Restore drills*), with `servera backup drills`, and with the MCP tool `list-restore-drills`. A failed
+drill is sent to the project's webhooks as `backup.drill_failed` ([alerts](alerts.md)). Run one any
+time with *Run drill*, `servera backup drill` or the MCP tool `run-restore-drill`.
+
+Drills need temporary disk space for one restored copy and are limited to 2 GB of memory and two
+at a time per installation. Base backups (for point-in-time recovery) are exercised by
+`scripts/durability-test.sh`, not by drills.
+
 ## Retention
 
 Scheduled backups older than the service's retention (default 14 days) are deleted locally and
@@ -85,5 +108,5 @@ kept one day longer than the retention.
 ## Tests
 
 `scripts/durability-test.sh` proves the whole chain against the local stack: off-site target, base
-backup, WAL shipping, point-in-time restore, restore from off-site after deleting local files, and a
-full disaster recovery from off-site storage only.
+backup, WAL shipping, point-in-time restore, restore from off-site after deleting local files, a
+restore drill from the off-site copy, and a full disaster recovery from off-site storage only.

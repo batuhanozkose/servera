@@ -14,6 +14,7 @@ import { absoluteTime, bytes, relativeTime } from '@/lib/format'
 import { finishedBackup, keys, useBackups, useRecovery, type BackupWatch } from '@/lib/queries'
 import { backupStatusInfo, type Tone } from '@/lib/status'
 import type { Backup } from '@/lib/types'
+import { DrillsCard } from './DrillsCard'
 import { PitrCard } from './PitrCard'
 import type { ServicePanelContext } from './ServicePanel'
 
@@ -154,6 +155,8 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
           ))}
         </ul>
       )}
+
+      <DrillsCard ctx={ctx} intervalDays={config.backup.drillIntervalDays} />
 
       {isPostgres && <PitrCard ctx={ctx} recovery={recovery.data} recoveryError={recovery.error} />}
 

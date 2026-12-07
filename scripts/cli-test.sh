@@ -182,7 +182,15 @@ step "Postgres: connect and backups"
 wait_active PostgreSQL
 OUT=$(printf 'select 40 + 2 as answer;\n' | "$CLI" connect PostgreSQL)
 expect "connect runs psql with stdin" "42" "$OUT"
+printf 'create table drill_check (id int primary key, note text); insert into drill_check select g, md5(g::text) from generate_series(1,250) g;\n' | "$CLI" connect PostgreSQL >/dev/null
 expect "backup create" '"status": "succeeded"' "$("$CLI" backup create -s PostgreSQL --json)"
+DRILL=$("$CLI" backup drill -s PostgreSQL --json)
+expect "restore drill succeeds" '"status": "succeeded"' "$DRILL"
+expect "restore drill restored the table" "restored 1 tables" "$DRILL"
+expect "restore drill rows" '"rows": 250' "$DRILL"
+expect "restore drills list" "manual" "$("$CLI" backup drills -s PostgreSQL)"
+if docker ps -a --format '{{.Names}}' | grep -q '^srv-drill-'; then fail "drill container left behind"; fi
+echo "ok: drill containers are removed"
 expect "backup list" "manual" "$("$CLI" backup list -s PostgreSQL)"
 expect "postgres pitr status" "PITR enabled" "$("$CLI" postgres pitr status -s PostgreSQL)"
 expect "volume browse" "18" "$("$CLI" volume browse -s PostgreSQL)"

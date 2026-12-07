@@ -944,10 +944,28 @@ func NewMCPServer() *mcp.Server {
 		return "restored " + in.BackupID, cl.Do(ctx, http.MethodPost, "/backups/"+in.BackupID+"/restore", nil, nil)
 	}, destructive)
 
+	tool(s, "run-restore-drill", "Restore a database's latest backup into a throwaway container (from the off-site copy when there is one), verify it and report tables/rows. Production data is not touched.", func(ctx context.Context, in serviceIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var out map[string]any
+		return out, tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/backups/drills"+q("environment", tg.env.ID, "wait", "true"), nil, &out)
+	})
+	tool(s, "list-restore-drills", "Results of past restore drills of a database.", func(ctx context.Context, in serviceIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		var out []map[string]any
+		return out, tg.client.Do(ctx, http.MethodGet, "/services/"+tg.service.Service.ID+"/backups/drills"+tg.envQ(), nil, &out)
+	}, readOnly)
+
 	type scheduleIn struct {
 		serviceIn
-		Schedule      *string `json:"schedule,omitempty" jsonschema:"Cron expression for logical backups, e.g. '0 3 * * *'. An empty string turns scheduled backups off."`
-		RetentionDays int     `json:"retentionDays,omitempty" jsonschema:"Days to keep backups (default 14)"`
+		Schedule          *string `json:"schedule,omitempty" jsonschema:"Cron expression for logical backups, e.g. '0 3 * * *'. An empty string turns scheduled backups off."`
+		RetentionDays     int     `json:"retentionDays,omitempty" jsonschema:"Days to keep backups (default 14)"`
+		DrillIntervalDays int     `json:"drillIntervalDays,omitempty" jsonschema:"Days between automatic restore drills (default 7, -1 turns them off)"`
 	}
 	tool(s, "update-service-backup-schedule", "Change the backup schedule and retention of a database.", func(ctx context.Context, in scheduleIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), true)
@@ -960,6 +978,9 @@ func NewMCPServer() *mcp.Server {
 		}
 		if in.RetentionDays > 0 {
 			b["retentionDays"] = in.RetentionDays
+		}
+		if in.DrillIntervalDays != 0 {
+			b["drillIntervalDays"] = in.DrillIntervalDays
 		}
 		patch, _ := json.Marshal(map[string]any{"backup": b})
 		cfg, err := patchConfig(ctx, tg, patch)

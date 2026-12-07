@@ -195,11 +195,11 @@ func color(code string) func(string) string {
 
 func statusColor(s string) string {
 	switch s {
-	case "active":
+	case "active", "succeeded":
 		return green(s)
 	case "failed", "crashed":
 		return red(s)
-	case "building", "deploying", "queued":
+	case "building", "deploying", "queued", "running":
 		return yell(s)
 	}
 	return dim(s)

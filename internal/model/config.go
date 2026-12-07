@@ -83,6 +83,9 @@ type NetworkingConfig struct {
 type BackupConfig struct {
 	Schedule      string `json:"schedule,omitempty"`      // cron expression; empty = no scheduled backups
 	RetentionDays int    `json:"retentionDays,omitempty"` // default 14
+	// DrillIntervalDays: how often the latest backup is restored into a throwaway database
+	// to prove it works. 0 = every 7 days, -1 = never.
+	DrillIntervalDays int `json:"drillIntervalDays,omitempty"`
 }
 
 // Defaults returns the config with defaults filled in. It never mutates c.
@@ -104,6 +107,9 @@ func (c ServiceConfig) Defaults() ServiceConfig {
 	}
 	if c.Deploy.DrainSeconds == 0 {
 		c.Deploy.DrainSeconds = 10
+	}
+	if c.Backup.DrillIntervalDays == 0 {
+		c.Backup.DrillIntervalDays = 7
 	}
 	if c.Backup.RetentionDays == 0 {
 		c.Backup.RetentionDays = 14
@@ -175,6 +181,9 @@ func (c ServiceConfig) Validate() error {
 	}
 	if c.Deploy.Resources.CPUs < 0 || c.Deploy.Resources.MemoryMB < 0 {
 		errs = append(errs, errors.New("deploy.resources must not be negative"))
+	}
+	if c.Backup.DrillIntervalDays < -1 || c.Backup.DrillIntervalDays > 365 {
+		errs = append(errs, errors.New("backup.drillIntervalDays must be -1 (off), 0 (default, 7) or 1-365"))
 	}
 	return errors.Join(errs...)
 }

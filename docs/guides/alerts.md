@@ -27,6 +27,7 @@ MCP tools: `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`
 | `deployment.crashed` | a running deployment's containers stopped |
 | `deployment.recovered` | a crashed deployment is healthy again |
 | `backup.failed` | a database backup failed, or its off-site copy failed |
+| `backup.drill_failed` | a [restore drill](backups.md#restore-drills) could not restore the latest backup |
 | `monitor.triggered` / `monitor.resolved` | a monitor changed state |
 | `test` | `servera webhook test` / *Send a test event* |
 

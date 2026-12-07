@@ -5,7 +5,8 @@
 #   3. waits until the WAL is shipped off-site
 #   4. point-in-time restores to between A and B into a new service: A present, B absent
 #   5. deletes the local copy of a logical backup and restores it from the off-site copy
-#   6. simulates losing the database and the node's backup files, then restores to the same
+#   6. runs a restore drill, which must use the off-site copy
+#   7. simulates losing the database and the node's backup files, then restores to the same
 #      point in time from off-site storage only
 #
 # Usage: SERVERA_URL=http://servera.localhost scripts/durability-test.sh
@@ -65,10 +66,18 @@ api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/n
 step "Off-site target (SFTP)"
 docker rm -f servera-test-sftp >/dev/null 2>&1 || true
 docker run -d --name servera-test-sftp --network servera-system atmoz/sftp:alpine servera:servera:::backups >/dev/null
-sleep 3
 # By address: every node (including a simulated one) can reach it, like an internet host.
-SFTP_IP=$(docker inspect servera-test-sftp -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}')
-api PUT /settings/backup-target "{\"type\":\"sftp\",\"prefix\":\"backups/servera\",\"sftp\":{\"host\":\"$SFTP_IP\",\"port\":22,\"user\":\"servera\",\"password\":\"servera\",\"insecureIgnoreHostKey\":true}}" >/dev/null
+# The image may run emulated and start slowly: retry until the server accepts the target.
+SAVED=""
+for _ in $(seq 1 30); do
+  SFTP_IP=$(docker inspect servera-test-sftp -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}' 2>/dev/null || true)
+  if [ -n "$SFTP_IP" ] && api PUT /settings/backup-target "{\"type\":\"sftp\",\"prefix\":\"backups/servera\",\"sftp\":{\"host\":\"$SFTP_IP\",\"port\":22,\"user\":\"servera\",\"password\":\"servera\",\"insecureIgnoreHostKey\":true}}" >/dev/null 2>&1; then
+    SAVED=1
+    break
+  fi
+  sleep 2
+done
+[ -n "$SAVED" ] || fail "could not save the SFTP target"
 ok "target saved after a write/read/delete test"
 [ "$(api GET /settings/recovery-key | json 'd["identity"][:17]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available"
 
@@ -127,6 +136,12 @@ on_agents "rm -f /var/lib/servera/backups/$LOC"
 psql_in "$DB" "delete from events" >/dev/null
 api POST "/backups/$LID/restore" >/dev/null
 [ "$(psql_in "$DB" "select string_agg(name, ',' order by name) from events")" = "A,B,C" ] && ok "restored from off-site after the local file was deleted"
+
+step "Restore drill from the off-site copy"
+D=$(api POST "/services/$DB/backups/drills?environment=$ENV&wait=true")
+[ "$(echo "$D" | json 'd["status"]')" = "succeeded" ] || fail "drill failed: $(echo "$D" | json 'd["detail"]')"
+[ "$(echo "$D" | json 'd["source"]')" = "off-site" ] && ok "drill restored the off-site copy: $(echo "$D" | json 'd["detail"]')" || fail "drill did not use the off-site copy"
+[ "$(echo "$D" | json 'd["tables"]')" -ge 1 ] && ok "drill found the restored tables"
 
 step "Disaster: database and local backup files lost, recover from off-site only"
 SRC_DEP=$(api GET "/services/$DB/deployments?environment=$ENV&limit=1" | json 'd[0]["id"]')

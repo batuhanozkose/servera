@@ -343,6 +343,11 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.Backup(ctx, a.cfg.DataDir+"/backups", p)
 		}
+	case protocol.RequestRestoreDrill:
+		var p protocol.RestoreDrillRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.RestoreDrill(ctx, a.cfg.DataDir+"/backups", p, logf)
+		}
 	case protocol.RequestRestore:
 		var p protocol.RestoreRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {

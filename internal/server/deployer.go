@@ -631,6 +631,9 @@ func (s *Server) runScheduler(ctx context.Context) {
 		if now.Minute() == 23 {
 			go s.pruneUploads(context.Background())
 		}
+		if now.Minute() == 47 {
+			go s.scheduleDrills(context.Background())
+		}
 	}
 }
 

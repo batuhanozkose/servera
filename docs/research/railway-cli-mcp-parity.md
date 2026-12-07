@@ -74,7 +74,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | `api` (GraphQL) | ≈ `api METHOD PATH [JSON]` | Servera's API is REST |
 | `completion` | ✅ | |
 | `upgrade`, `autoupdate`, `starship` | ⏳ | release packaging comes with M14 |
-| ➕ | `backup list/create/restore` | |
+| ➕ | `backup list/create/restore/drill/drills` | |
 | ➕ | `webhook list/add/test/delete`, `monitor list/add/delete` | Railway has these in the dashboard and MCP only |
 | ➕ | `node list`, `metrics --all` | |
 
@@ -116,7 +116,7 @@ Legend: ✅ same behaviour · ≈ equivalent with a noted difference · ➕ Serv
 | cloud agents (`run-cloud-agent-task`, …), `railway-agent` | ✖ | |
 | forks (`fork-create`, `fork-exec`, `fork-push`, …), `release-fork` | ✖ | use `create-environment` with `duplicate` |
 | `list-dashboard-items`, `purge-cdn-cache` | ✖ | |
-| ➕ | `exec-command`, `move-service`, `list-nodes` | |
+| ➕ | `exec-command`, `move-service`, `list-nodes`, `run-restore-drill`, `list-restore-drills` | |
 
 ## Keeping this current
 

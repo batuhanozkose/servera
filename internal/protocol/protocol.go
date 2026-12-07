@@ -244,8 +244,9 @@ const (
 	RequestExecTTY       = "exec_tty" // interactive command in a running container (ssh, connect)
 	RequestRestart       = "restart"  // restart a deployment's containers without rebuilding
 	RequestVolumeSend    = "volume_send"
-	RequestHTTPLogs      = "http_logs"    // recent edge access log entries of a service
-	RequestHTTPMetrics   = "http_metrics" // per-minute request metrics of a service
+	RequestRestoreDrill  = "restore_drill" // restore a backup into a throwaway container and verify it
+	RequestHTTPLogs      = "http_logs"     // recent edge access log entries of a service
+	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
 )
 
 // HTTPLogsRequest filters the edge access log of one service. Zero values match all.
@@ -420,6 +421,28 @@ type RestoreRequest struct {
 	SHA256    string            `json:"sha256"`
 	// Offsite is used when the local file is missing (e.g. the node was replaced).
 	Offsite *OffsiteRef `json:"offsite,omitempty"`
+}
+
+// RestoreDrillRequest restores a backup into a throwaway container of the same image.
+type RestoreDrillRequest struct {
+	BackupID string      `json:"backupId"`
+	Engine   string      `json:"engine"`
+	Image    string      `json:"image"`
+	Location string      `json:"location"`
+	SHA256   string      `json:"sha256"`
+	Offsite  *OffsiteRef `json:"offsite,omitempty"`
+	// PreferOffsite restores from the off-site copy even when the local file exists, which
+	// exercises the disaster-recovery path.
+	PreferOffsite bool `json:"preferOffsite"`
+	MemoryMB      int  `json:"memoryMB,omitempty"`
+}
+
+type RestoreDrillResult struct {
+	Source     string `json:"source"` // local | off-site
+	SizeBytes  int64  `json:"sizeBytes"`
+	Tables     int    `json:"tables"` // tables or collections
+	Rows       int64  `json:"rows"`   // rows, documents or keys (estimates)
+	DurationMS int64  `json:"durationMs"`
 }
 
 // DeleteBackupRequest removes a backup locally and off-site.

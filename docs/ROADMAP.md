@@ -87,7 +87,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ File browse/download for services and volumes from the CLI
 - ✅ Config as code: typed `servera.ts` (or `servera.json`) and `railway.json` ([guide](guides/config-as-code.md))
 - ✅ Scoped API tokens with revocation ([guide](guides/api-tokens.md))
-- ⏳ Next: automated restore drills, shared certificates across nodes, email/Telegram alerts,
+- ✅ Automated restore drills (weekly, off-site copy first, alert on failure) ([backups](guides/backups.md#restore-drills))
+- ⏳ Next: shared certificates across nodes, email/Telegram alerts,
   network/DNS logs, stored metrics history
 
 ---
@@ -173,7 +174,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - Continuous WAL archiving and point-in-time recovery for Postgres (and binlog-based for MySQL)
 - Optional replicas on another node with automatic failover (high availability)
 - Scheduled backups to S3-compatible storage / SFTP (Hetzner Storage Box), 3-2-1 policy, retention, encryption
-- One-click restore into the same or a new service; restore drills run automatically and alert on failure
+- ✅ One-click restore into the same or a new service; ✅ restore drills run automatically and alert on failure
 - Volume snapshots, backups and replication for arbitrary services
 - Guard rails: soft delete with a grace period for services, volumes and databases; confirmation
   and automatic final backup before any destructive action

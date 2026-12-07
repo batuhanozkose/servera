@@ -37,13 +37,14 @@ const (
 	EventDeploymentCrashed   = "deployment.crashed"
 	EventDeploymentRecovered = "deployment.recovered"
 	EventBackupFailed        = "backup.failed"
+	EventDrillFailed         = "backup.drill_failed"
 	EventMonitorTriggered    = "monitor.triggered"
 	EventMonitorResolved     = "monitor.resolved"
 	EventTest                = "test"
 )
 
 var allEvents = []string{EventDeploymentSucceeded, EventDeploymentFailed, EventDeploymentCrashed, EventDeploymentRecovered,
-	EventBackupFailed, EventMonitorTriggered, EventMonitorResolved}
+	EventBackupFailed, EventDrillFailed, EventMonitorTriggered, EventMonitorResolved}
 
 // Event is the JSON body of a webhook delivery.
 type Event struct {

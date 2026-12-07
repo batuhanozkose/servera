@@ -113,6 +113,7 @@ export interface NetworkingConfig {
 export interface BackupConfig {
   schedule?: string
   retentionDays?: number
+  drillIntervalDays?: number
 }
 
 export interface ServiceConfig {
@@ -315,6 +316,20 @@ export interface APIToken {
   createdAt: ISODate
   lastUsedAt: ISODate | null
   expiresAt: ISODate | null
+}
+
+export interface RestoreDrill {
+  id: UUID
+  backupId: UUID | null
+  trigger: string
+  status: 'running' | 'succeeded' | 'failed' | string
+  detail: string
+  source: string
+  tables: number
+  rows: number
+  durationMs: number
+  startedAt: ISODate
+  finishedAt: ISODate | null
 }
 
 export interface TCPProxy {

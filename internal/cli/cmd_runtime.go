@@ -1131,7 +1131,50 @@ func backupCmd() *cobra.Command {
 		addTargetFlags(sc, &t, true)
 		sc.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	}
-	c.AddCommand(list, create, restore)
+	drill := &cobra.Command{Use: "drill", Short: "Restore the latest backup into a throwaway database and verify it (production is untouched)", RunE: func(cmd *cobra.Command, _ []string) error {
+		tg, err := resolve(cmd.Context(), t, true)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Running a restore drill (this restores the whole backup; large databases take a while) …")
+		var d map[string]any
+		if err := tg.client.Do(cmd.Context(), http.MethodPost, "/services/"+tg.service.Service.ID+"/backups/drills"+q("environment", tg.env.ID, "wait", "true"), nil, &d); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(d)
+		}
+		if d["status"] != "succeeded" {
+			fmt.Println(red("✖ " + fmt.Sprint(d["detail"])))
+			return &exitError{code: 1}
+		}
+		fmt.Printf("%s %s in %.1fs\n", green("✔"), d["detail"], d["durationMs"].(float64)/1000)
+		return nil
+	}}
+	drills := &cobra.Command{Use: "drills", Short: "List restore drill results", RunE: func(cmd *cobra.Command, _ []string) error {
+		tg, err := resolve(cmd.Context(), t, true)
+		if err != nil {
+			return err
+		}
+		var ds []map[string]any
+		if err := tg.client.Do(cmd.Context(), http.MethodGet, "/services/"+tg.service.Service.ID+"/backups/drills"+tg.envQ(), nil, &ds); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(ds)
+		}
+		rows := [][]string{{dim("STARTED"), dim("TRIGGER"), dim("STATUS"), dim("SOURCE"), dim("DETAIL")}}
+		for _, d := range ds {
+			rows = append(rows, []string{ago(fmt.Sprint(d["startedAt"])), fmt.Sprint(d["trigger"]), statusColor(fmt.Sprint(d["status"])), fmt.Sprint(d["source"]), truncate(fmt.Sprint(d["detail"]), 70)})
+		}
+		table(rows)
+		return nil
+	}}
+	for _, sc := range []*cobra.Command{drill, drills} {
+		addTargetFlags(sc, &t, true)
+		sc.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
+	}
+	c.AddCommand(list, create, restore, drill, drills)
 	return c
 }
 
