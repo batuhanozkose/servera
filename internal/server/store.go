@@ -471,9 +471,45 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 			JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL WHERE si.environment_id=$1`, *from, env.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO variables (id,project_id,environment_id,service_id,key,value_enc)
-			SELECT gen_random_uuid(), project_id, $2, service_id, key, value_enc FROM variables WHERE environment_id=$1`, *from, env.ID); err != nil {
+		// Values are encrypted bound to their row id: re-encrypt each copy for its new id (a
+		// plain copy of the ciphertext could never be decrypted).
+		rows, err := tx.Query(ctx, `SELECT id, project_id, service_id, key, value_enc FROM variables WHERE environment_id=$1`, *from)
+		if err != nil {
 			return err
+		}
+		type copied struct {
+			project uuid.UUID
+			service *uuid.UUID
+			key     string
+			value   []byte
+		}
+		var vars []copied
+		for rows.Next() {
+			var id uuid.UUID
+			var c copied
+			var enc []byte
+			if err := rows.Scan(&id, &c.project, &c.service, &c.key, &enc); err != nil {
+				rows.Close()
+				return err
+			}
+			pt, err := s.box.Open(enc, id[:])
+			if err != nil {
+				rows.Close()
+				return fmt.Errorf("copy variable %s: %w", c.key, err)
+			}
+			c.value = pt
+			vars = append(vars, c)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, c := range vars {
+			vid := ids.New()
+			if _, err := tx.Exec(ctx, `INSERT INTO variables (id,project_id,environment_id,service_id,key,value_enc) VALUES ($1,$2,$3,$4,$5,$6)`,
+				vid, c.project, env.ID, c.service, c.key, s.box.Seal(c.value, vid[:])); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path)
 			SELECT gen_random_uuid(), project_id, $2, service_id, name, mount_path FROM volumes WHERE environment_id=$1 AND deleted_at IS NULL`, *from, env.ID)
