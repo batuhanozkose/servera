@@ -954,9 +954,9 @@ func remoteExec(ctx context.Context, tg *target, mode string, command []string) 
 		if err == nil {
 			defer term.Restore(int(os.Stdin.Fd()), old)
 		}
-		winch := make(chan os.Signal, 1)
-		signal.Notify(winch, syscall.SIGWINCH)
-		defer signal.Stop(winch)
+		resizeCtx, stopResize := context.WithCancel(ctx)
+		defer stopResize()
+		winch := watchResize(resizeCtx)
 		go func() {
 			for range winch {
 				if w, h, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 && h > 0 {

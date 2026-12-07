@@ -26,6 +26,11 @@ jobs:
         run: go test -race ./...
       - name: Build
         run: CGO_ENABLED=0 go build ./cmd/...
+      - name: Cross-compile the CLI (release targets)
+        run: |
+          for target in linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./cmd/servera
+          done
 
   scripts:
     runs-on: ubuntu-latest
