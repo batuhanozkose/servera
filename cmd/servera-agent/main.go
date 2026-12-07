@@ -63,6 +63,9 @@ func main() {
 func subcommand(ctx context.Context, log *slog.Logger, name string, args []string) error {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	switch name {
+	case "version":
+		fmt.Println("servera-agent", version)
+		return nil
 	case "proxy":
 		listen := fs.String("listen", "", "address to listen on")
 		target := fs.String("target", "", "ip:port to forward to")

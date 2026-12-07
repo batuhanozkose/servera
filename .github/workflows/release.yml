@@ -70,8 +70,39 @@ jobs:
       - name: Sign the image
         run: cosign sign --yes "${{ env.REGISTRY }}/servera-${{ matrix.target }}@${{ steps.build.outputs.digest }}"
 
+  verify:
+    # Pull the published images like a fresh server would, on both architectures, check the
+    # signature and that they report the released version.
+    needs: [images]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@v3
+      - name: Verify signatures
+        run: |
+          for t in server agent; do
+            cosign verify "$REGISTRY/servera-$t:$GITHUB_REF_NAME" \
+              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            echo "signature ok: servera-$t"
+          done
+      - name: Run the images on both architectures
+        run: |
+          for arch in amd64 arm64; do
+            v=$(docker run --rm --platform linux/$arch --entrypoint sh "$REGISTRY/servera-agent:$GITHUB_REF_NAME" -c \
+              'test -f /usr/local/share/servera/upgrade.sh && test -f /usr/local/share/servera/compose.yaml && servera-agent version')
+            echo "agent $arch: $v"; case "$v" in *"$GITHUB_REF_NAME"*) ;; *) exit 1 ;; esac
+            v=$(docker run --rm --platform linux/$arch --entrypoint /usr/local/bin/servera-server "$REGISTRY/servera-server:$GITHUB_REF_NAME" version)
+            echo "server $arch: $v"; case "$v" in *"$GITHUB_REF_NAME"*) ;; *) exit 1 ;; esac
+          done
+
   cli:
-    needs: [test, images] # publish the release only once its images exist
+    needs: [test, images, verify] # publish the release only once its images exist and work
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
