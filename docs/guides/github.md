@@ -51,3 +51,12 @@ needed.
 `SERVERA_GITHUB_TOKEN` (a fine-grained personal access token with read access) still works for
 cloning private repositories. The app takes precedence when it is installed on the repository's
 owner.
+
+## How credentials are used
+
+- A token is sent only to `https://github.com/<owner>/` of the repository being built. Submodules
+  from the same owner can use it; submodules elsewhere are cloned without credentials, and only over
+  HTTPS.
+- Repositories on other hosts never receive a GitHub token; public ones build as usual.
+- Repository URLs with embedded credentials (`https://user:token@...`) are rejected: they would be
+  stored in the service configuration. Use the app or `SERVERA_GITHUB_TOKEN` instead.

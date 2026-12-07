@@ -64,22 +64,26 @@ up() {
   docker exec -i "$NODE" sh -c 'rm -rf /etc/servera-caddy.json && cat > /etc/servera-caddy.json' < deploy/dev/caddy.json
 
   inner network create servera-system >/dev/null 2>&1 || true
+  inner network create servera-build >/dev/null 2>&1 || true
   inner volume create servera-edge-admin >/dev/null 2>&1 || true
-  inner run -d --name servera-buildkit --network servera-system --restart unless-stopped --privileged \
-    moby/buildkit:v0.35.1 --addr tcp://0.0.0.0:1234 >/dev/null
+  inner volume create servera-buildkit-run >/dev/null 2>&1 || true
+  inner run -d --name servera-buildkit --network servera-build --restart unless-stopped --privileged \
+    -v servera-buildkit-run:/run/buildkit \
+    moby/buildkit:v0.35.1 --addr unix:///run/buildkit/buildkitd.sock >/dev/null
   inner run -d --name servera-edge --network servera-system --restart unless-stopped -p 80:80 \
     -v /etc/servera-caddy.json:/etc/servera/caddy.json:ro -v servera-edge-admin:/run/servera-edge \
     caddy:2.11-alpine caddy run --config /etc/servera/caddy.json --resume >/dev/null
   inner run -d --name servera-agent --network servera-system --restart unless-stopped \
     -e SERVERA_SERVER_URL="ws://$SERVER_IP:8080/api/agent/connect" \
     -e SERVERA_NODE_TOKEN="$TOKEN" \
-    -e SERVERA_BUILDKIT_ADDR=tcp://servera-buildkit:1234 \
+    -e SERVERA_BUILDKIT_ADDR=unix:///run/buildkit/buildkitd.sock \
     -e SERVERA_EDGE_ADMIN=unix:///run/servera-edge/admin.sock \
     -e SERVERA_ASK_URL=http://servera-agent:9090/ask \
     -e SERVERA_AGENT_IMAGE=servera/agent:dev \
     -e SERVERA_MESH_ENDPOINT="$NODE_IP:51820" \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v servera-edge-admin:/run/servera-edge \
+    -v servera-buildkit-run:/run/buildkit \
     servera/agent:dev >/dev/null
   echo "Node 2 is up (mesh endpoint $NODE_IP:51820). Node 1 mesh endpoint $GW:51820."
 }

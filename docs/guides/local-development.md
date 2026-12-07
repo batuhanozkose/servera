@@ -36,6 +36,7 @@ make dev-logs                # follow logs of all Servera containers
 make test                    # Go unit tests
 SERVERA_NET_TESTS=1 make test  # include tests that reach GitHub
 scripts/smoke-test.sh        # end-to-end test against the running stack
+scripts/build-security-test.sh  # build isolation (needs make build-cli)
 make dev-down                # stop (data stays in Docker volumes)
 ```
 

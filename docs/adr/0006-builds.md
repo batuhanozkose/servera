@@ -12,7 +12,8 @@
   Deno, .NET, static sites and more.
 - If the repository has a `Dockerfile` (or one is configured) and no builder is forced, it is used.
 - Sources are fetched as a **shallow clone of the exact commit**; credentials go in a per-command HTTP
-  header and are never written to disk or logs. All variables are available to the build as BuildKit
+  header scoped to the repository owner and are never written to disk or logs (see
+  [ADR 0016](0016-build-isolation.md) for build isolation). All variables are available to the build as BuildKit
   secrets (Railpack) or build args (Dockerfile).
 - Images are loaded into the node's Docker. A registry for multi-node is added with M13.
 

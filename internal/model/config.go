@@ -4,6 +4,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -201,6 +202,13 @@ func NormalizeRepoURL(repo string) (string, error) {
 	case strings.HasPrefix(r, "github.com/"):
 		return "https://" + strings.TrimSuffix(r, ".git") + ".git", nil
 	case strings.HasPrefix(r, "https://"):
+		u, err := url.Parse(r)
+		if err != nil || u.Host == "" {
+			return "", fmt.Errorf("source.repo %q is not a valid URL", repo)
+		}
+		if u.User != nil {
+			return "", fmt.Errorf("source.repo must not contain credentials: connect the GitHub App or set SERVERA_GITHUB_TOKEN instead")
+		}
 		return r, nil
 	}
 	return "", fmt.Errorf("source.repo %q must be owner/name or an https URL", repo)

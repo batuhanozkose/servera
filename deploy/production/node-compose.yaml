@@ -20,7 +20,7 @@ services:
     environment:
       SERVERA_SERVER_URL: ${SERVERA_SERVER_URL:?}
       SERVERA_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?}
-      SERVERA_BUILDKIT_ADDR: tcp://servera-buildkit:1234
+      SERVERA_BUILDKIT_ADDR: unix:///run/buildkit/buildkitd.sock
       SERVERA_EDGE_ADMIN: unix:///run/servera-edge/admin.sock
       SERVERA_ASK_URL: http://servera-agent:9090/ask
       SERVERA_ACME_EMAIL: ${SERVERA_ACME_EMAIL:-}
@@ -30,6 +30,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/servera:/var/lib/servera
       - servera-edge-admin:/run/servera-edge
+      - servera-buildkit-run:/run/buildkit
     networks: [servera-system]
 
   servera-edge:
@@ -50,17 +51,23 @@ services:
     image: moby/buildkit:v0.35.1
     container_name: servera-buildkit
     privileged: true
-    command: ["--addr", "tcp://0.0.0.0:1234"]
+    # Reachable only through a unix socket shared with the agent, and on its own network: build
+    # steps (RUN) cannot reach the database, the control plane or the builder's API.
+    command: ["--addr", "unix:///run/buildkit/buildkitd.sock"]
     volumes:
       - servera-buildkit:/var/lib/buildkit
-    networks: [servera-system]
+      - servera-buildkit-run:/run/buildkit
+    networks: [servera-build]
 
 networks:
   servera-system:
     name: servera-system
+  servera-build:
+    name: servera-build
 
 volumes:
   servera-edge-data:
   servera-edge-config:
   servera-edge-admin:
   servera-buildkit:
+  servera-buildkit-run:

@@ -242,15 +242,18 @@ func repoOwner(repo string) (owner, name string, ok bool) {
 
 // tokenForRepo returns a token that can read repo: an installation token of the app on the
 // repository's owner, else the static SERVERA_GITHUB_TOKEN, else "" (public repositories).
+// Repositories that are not on github.com get no token: a GitHub credential must never be
+// sent to another host.
 func (s *Server) tokenForRepo(ctx context.Context, repo string) string {
 	owner, _, ok := repoOwner(repo)
-	if ok {
-		if insts, err := s.github.installations(ctx, false); err == nil {
-			for _, in := range insts {
-				if strings.EqualFold(in.Account, owner) {
-					if tok, err := s.github.installationToken(ctx, in.ID); err == nil {
-						return tok
-					}
+	if !ok {
+		return ""
+	}
+	if insts, err := s.github.installations(ctx, false); err == nil {
+		for _, in := range insts {
+			if strings.EqualFold(in.Account, owner) {
+				if tok, err := s.github.installationToken(ctx, in.ID); err == nil {
+					return tok
 				}
 			}
 		}

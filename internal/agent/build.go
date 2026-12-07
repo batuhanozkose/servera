@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -41,7 +40,7 @@ import (
 // Railpack (zero-config) or the repository's Dockerfile. The image is loaded into the
 // node's Docker engine.
 type Builder struct {
-	BuildKitAddr string // e.g. tcp://servera-buildkit:1234
+	BuildKitAddr string // e.g. unix:///run/buildkit/buildkitd.sock
 	WorkDir      string // scratch space for checkouts
 	Docker       *client.Client
 	// ServerHTTP and NodeToken let the builder download uploaded source archives.
@@ -77,9 +76,30 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		logf("system", fmt.Sprintf("Checked out %s %s", shortSHA(commit), message))
 	}
 
-	appDir := dir
+	// The source is untrusted: a symlink to a path outside it (say /var/lib/servera) must not
+	// let this process read node files while it prepares the build.
+	srcDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := removeEscapingSymlinks(srcDir)
+	if err != nil {
+		return nil, fmt.Errorf("inspect source: %w", err)
+	}
+	for i, r := range removed {
+		if i == 10 {
+			logf("system", fmt.Sprintf("warning: removed %d more symlinks that point outside the source", len(removed)-10))
+			break
+		}
+		logf("system", "warning: removed symlink "+r+": it points outside the source")
+	}
+
+	appDir := srcDir
 	if req.RootDir != "" {
-		appDir = filepath.Join(dir, filepath.Clean("/"+req.RootDir))
+		appDir, err = containedPath(srcDir, req.RootDir)
+		if err != nil {
+			return nil, fmt.Errorf("root directory %q does not exist in the repository", req.RootDir)
+		}
 		if st, err := os.Stat(appDir); err != nil || !st.IsDir() {
 			return nil, fmt.Errorf("root directory %q does not exist in the repository", req.RootDir)
 		}
@@ -162,7 +182,12 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 	switch builder {
 	case model.BuilderDockerfile:
 		logf("system", "Building with Dockerfile "+dockerfile)
-		dfDir := filepath.Dir(filepath.Join(appDir, filepath.Clean("/"+dockerfile)))
+		dfDir, err := b.prepareDockerfile(appDir, dockerfile, cacheScope(req), logf)
+		if err != nil {
+			close(statusCh)
+			return nil, err
+		}
+		defer os.RemoveAll(dfDir)
 		dfFS, err := fsutil.NewFS(dfDir)
 		if err != nil {
 			close(statusCh)
@@ -173,6 +198,9 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		solve.FrontendAttrs = map[string]string{
 			"filename": filepath.Base(dockerfile),
 			"platform": platforms.Format(platform),
+			// Setting cmdline stops the built-in frontend from handing the build to the image a
+			// "# syntax=" line names: such a frontend could use any cache mount on the builder.
+			"cmdline": "servera",
 		}
 		for k, v := range req.Env {
 			solve.FrontendAttrs["build-arg:"+k] = v
@@ -217,7 +245,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		state, image, err := buildkit.ConvertPlanToLLB(result.Plan, buildkit.ConvertPlanOptions{
 			BuildPlatform: platform,
 			SecretsHash:   secretsHash(req.Env),
-			CacheKey:      "servera",
+			CacheKey:      cacheScope(req),
 		})
 		if err != nil {
 			close(statusCh)
@@ -252,11 +280,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 // gitCheckout fetches exactly one commit with depth 1. Credentials are passed in an
 // HTTP header for this command only and never written to disk or the remote URL.
 func gitCheckout(ctx context.Context, dir string, req protocol.BuildRequest, logf LogFunc) (string, string, error) {
-	var auth []string
-	if req.GitToken != "" {
-		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + req.GitToken))
-		auth = []string{"-c", "http.extraHeader=Authorization: Basic " + cred}
-	}
+	auth := gitAuthArgs(req)
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append(auth, args...)...)
 		cmd.Dir = dir

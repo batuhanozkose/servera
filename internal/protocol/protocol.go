@@ -330,6 +330,8 @@ type BuildRequest struct {
 	Env            map[string]string `json:"env"` // available to the build as variables/secrets
 	Image          string            `json:"image"`
 	GitToken       string            `json:"gitToken,omitempty"`
+	// CacheID keeps this service's build caches apart from every other service's.
+	CacheID string `json:"cacheId,omitempty"`
 	// ArchiveID, when set, builds from an uploaded source archive (servera up) instead of Git.
 	ArchiveID     string `json:"archiveId,omitempty"`
 	ArchiveSHA256 string `json:"archiveSha256,omitempty"`

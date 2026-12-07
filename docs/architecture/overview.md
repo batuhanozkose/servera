@@ -118,15 +118,8 @@ with failover, automated restore drills.
 
 ## Security
 
-- Passwords: argon2id. Sessions and API tokens: random 256-bit, stored as SHA-256 hashes.
-- Cookie sessions are `HttpOnly`, `SameSite=Lax`; state-changing requests also require a
-  same-origin `Origin` header (CSRF defense in depth). Login is rate-limited.
-- Variables and frozen deployment environments are encrypted with AES-256-GCM, bound to their
-  row id (a ciphertext cannot be moved to another row).
-- Containers run with `no-new-privileges` and an init process; Servera only touches Docker
-  objects labelled `dev.servera.managed=true`.
-- Agents authenticate with per-node tokens; the agent is the only component with access to
-  the Docker socket.
+The [security model](security.md) lists the trust boundaries and the controls behind each one
+(builds, control plane, runtime) with the tests that check them.
 
 ## Repository layout
 

@@ -208,6 +208,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 			DeploymentID: dep.ID.String(), ArchiveID: dep.Source.Upload, ArchiveSHA256: dep.Source.UploadSHA256,
 			Builder: cfg.Build.Builder, DockerfilePath: cfg.Build.DockerfilePath,
 			BuildCommand: cfg.Build.BuildCommand, StartCommand: cfg.Deploy.StartCommand, Env: env, Image: image,
+			CacheID: dep.ServiceID.String(),
 		}
 		var res protocol.BuildResult
 		err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestBuild, req, func(lines []protocol.LogLine) {
@@ -238,6 +239,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 			RootDir: cfg.Source.RootDir, Builder: cfg.Build.Builder, DockerfilePath: cfg.Build.DockerfilePath,
 			BuildCommand: cfg.Build.BuildCommand, StartCommand: cfg.Deploy.StartCommand, Env: env, Image: image,
 			GitToken: d.srv.tokenForRepo(ctx, cfg.Source.Repo),
+			CacheID:  dep.ServiceID.String(),
 		}
 		var res protocol.BuildResult
 		err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestBuild, req, func(lines []protocol.LogLine) {
