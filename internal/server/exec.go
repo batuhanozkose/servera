@@ -243,6 +243,9 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(r.Context(), `DELETE FROM domains WHERE environment_id=$1`, env.ID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(r.Context(), `DELETE FROM tcp_proxies WHERE environment_id=$1`, env.ID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(r.Context(), `UPDATE environments SET deleted_at=now() WHERE id=$1`, env.ID)
 		return err
 	})

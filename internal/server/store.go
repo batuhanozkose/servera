@@ -421,6 +421,14 @@ func (s *Store) SoftDeleteProject(ctx context.Context, id uuid.UUID) error {
 			FROM services s WHERE d.service_id=s.id AND s.project_id=$1 AND d.status IN ('queued','building','deploying','active')`, id); err != nil {
 			return err
 		}
+		// Domains and public TCP ports belong to running services: a deleted project releases
+		// them, so they can be used again (for example by the same project imported again).
+		if _, err := tx.Exec(ctx, `DELETE FROM domains WHERE service_id IN (SELECT id FROM services WHERE project_id=$1)`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tcp_proxies WHERE service_id IN (SELECT id FROM services WHERE project_id=$1)`, id); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `UPDATE projects SET deleted_at=now() WHERE id=$1`, id)
 		return err
 	})
@@ -633,6 +641,9 @@ func (s *Store) SoftDeleteService(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM domains WHERE service_id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tcp_proxies WHERE service_id=$1`, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE services SET deleted_at=now() WHERE id=$1`, id)

@@ -427,5 +427,12 @@ expect "down stopped the service" "removed" "$("$CLI" deployment list --json -s 
 LINKED=
 expect "project is gone" "" "$( "$CLI" list | grep "$PROJECT" || true)"
 if "$CLI" list | grep -c "$PROJECT" >/dev/null; then fail "project still listed"; fi
+# A deleted project releases its domains: a new project can take the same host name (a project
+# imported again, a domain moved between projects).
+"$CLI" init "$PROJECT-again" >/dev/null
+"$CLI" add -s again >/dev/null
+"$CLI" domain "$DOMAIN" -s again >/dev/null || fail "the deleted project's domain $DOMAIN is still taken"
+echo "ok: a deleted project's domain can be used again"
+"$CLI" delete -y >/dev/null
 
 printf '\n\033[1;32mCLI and MCP end-to-end test passed\033[0m\n'
