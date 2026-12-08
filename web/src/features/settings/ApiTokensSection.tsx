@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyField } from '@/components/ui/CopyField'
+import { DrawnCheck } from '@/components/ui/DoneButton'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
+import { withViewTransition } from '@/lib/motion'
 import { useProjects } from '@/lib/queries'
 import type { APIToken } from '@/lib/types'
 
@@ -46,9 +47,10 @@ export function ApiTokensSection() {
   })
   const revoke = useMutation({
     mutationFn: api.deleteToken,
-    onSuccess: () => {
+    onSuccess: (_r, id) => {
       setToRevoke(null)
-      toast.success('Token revoked')
+      // The row leaves in place before the list is fetched again.
+      withViewTransition(() => qc.setQueryData<APIToken[]>(['tokens'], (list) => list?.filter((t) => t.id !== id)))
       void qc.invalidateQueries({ queryKey: ['tokens'] })
     },
   })
@@ -87,8 +89,16 @@ export function ApiTokensSection() {
         )
       )}
       {created && (
-        <div className="flex flex-col gap-2.5 rounded-[14px] bg-surface-2/60 p-4 shadow-[inset_0_0_0_1px_var(--border)]" role="status">
-          <p className="text-[13.5px] font-semibold">Token created, shown only now</p>
+        <div className="flex flex-col gap-3 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)] animate-expand" role="status">
+          <div className="flex items-center gap-3">
+            <span className="flex size-8 items-center justify-center rounded-full bg-success text-white animate-pop">
+              <DrawnCheck className="size-4" />
+            </span>
+            <div>
+              <p className="text-[14px] font-semibold">Token created</p>
+              <p className="text-[12.5px] text-fg-muted">Shown only now. Copy it into your CI secrets or agent config.</p>
+            </div>
+          </div>
           <CopyField value={created} label="Copy token" />
         </div>
       )}
@@ -177,7 +187,7 @@ function TokenList({
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
       {tokens.map((t) => (
-        <li key={t.id} className="group flex items-center gap-3.5 px-4 py-3 text-[13px]">
+        <li key={t.id} style={{ viewTransitionName: `token-${t.id}` }} className="group flex items-center gap-3.5 px-4 py-3 text-[13px]">
           <KeyRound className="size-4 shrink-0 text-fg-subtle" aria-hidden />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[14px] font-medium">{t.name}</div>

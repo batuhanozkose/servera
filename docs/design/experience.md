@@ -348,6 +348,26 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 - Motion: short and physical (spring-like ease-out, 200–280 ms). Things move from where they come
   from: the inspector from the right edge, dialogs scale up from 98 %. Reduced Motion turns it off.
 
+### Feedback
+
+Success is confirmed where the person acted, briefly, and never makes them wait (NN/g on animation
+duration, Apple's motion guidance, GitLab's feedback animation):
+
+- **Buttons answer in place.** A save, test or backup button turns for about a second and a half
+  into a drawn check and what happened ("Saved", "Backed Up", "Downloaded"), then returns. The
+  check draws in 320 ms; the label rises in 180 ms. No toast for these.
+- **New rows mark their place.** A channel, webhook, environment or backup that was just added
+  rises in and glows green once (1.8 s) where it landed in the list.
+- **Removed rows leave in place.** Revoking a token or deleting a channel, webhook or environment
+  removes the row as a view transition: the row fades out in 160 ms (ease-in) and the rest close
+  up in 240 ms (ease-out), exits faster than entries.
+- **Results stay on their object.** A channel's test delivery shows on its row ("Delivered in
+  120 ms" or the error) for a few seconds; a saved backup target shows the test it passed under
+  the button, and its status card switches with a pop.
+- **Toasts** remain for what happens away from the current place (a deploy that started, an
+  error from a background action).
+- Reduced Motion collapses all of this to instant state changes; the words still change.
+
 ### Controls
 
 - **Primary button**: filled with the accent (black / white), one per view at most.

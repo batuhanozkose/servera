@@ -7,7 +7,9 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { Input } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { relativeTime } from '@/lib/format'
+import { useFresh, withViewTransition } from '@/lib/motion'
 import { keys } from '@/lib/queries'
 import type { Environment } from '@/lib/types'
 import { NewEnvironmentDialog } from '../EnvironmentSwitcher'
@@ -28,22 +30,23 @@ export function EnvironmentsSection({
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState<Environment | null>(null)
   const qc = useQueryClient()
+  const [fresh, markFresh] = useFresh()
   const refresh = () => void qc.invalidateQueries({ queryKey: keys.project(projectId) })
   const rename = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.renameEnvironment(projectId, id, name),
-    onSuccess: () => {
+    onSuccess: (_d, v) => {
       refresh()
       setEditing(null)
-      toast.success('Environment renamed')
+      markFresh(v.id)
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
   const del = useMutation({
     mutationFn: (e: Environment) => api.deleteEnvironment(projectId, e.id, e.name),
     onSuccess: (_d, e) => {
-      refresh()
       setDeleting(null)
-      toast.success(`${e.name} deleted`)
+      withViewTransition(() => qc.setQueryData<{ project: unknown; environments: Environment[] }>(keys.project(projectId), (d) => (d ? { ...d, environments: d.environments.filter((x) => x.id !== e.id) } : d)))
+      refresh()
     },
   })
 
@@ -60,7 +63,7 @@ export function EnvironmentsSection({
       />
       <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
         {environments.map((e) => (
-          <li key={e.id} className="flex min-h-[60px] items-center gap-3 px-5">
+          <li key={e.id} style={{ viewTransitionName: `env-${e.id}` }} className={cn('flex min-h-[60px] items-center gap-3 px-5', fresh === e.id && 'animate-row-fresh')}>
             {editing === e.id ? (
               <form
                 className="flex flex-1 items-center gap-2"
@@ -116,7 +119,7 @@ export function EnvironmentsSection({
         projectId={projectId}
         environments={environments}
         defaultFrom={current.id}
-        onCreated={() => toast.success('Environment created')}
+        onCreated={(envId) => markFresh(envId)}
       />
       <ConfirmDialog
         open={deleting !== null}

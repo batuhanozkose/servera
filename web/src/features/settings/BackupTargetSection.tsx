@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CloudCheck, CloudOff, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
+import { DoneButton, DrawnCheck } from '@/components/ui/DoneButton'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input, Switch, Textarea } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage, isApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { useFlash, withViewTransition } from '@/lib/motion'
 import { keys, useBackupTarget } from '@/lib/queries'
 import { REDACTED, type BackupTarget, type S3Config, type SFTPConfig } from '@/lib/types'
 
@@ -20,7 +21,7 @@ export function BackupTargetSection() {
     mutationFn: api.deleteBackupTarget,
     onSuccess: () => {
       setConfirmRemove(false)
-      toast.success('Off-site target removed')
+      withViewTransition(() => qc.setQueryData(keys.backupTarget, { configured: false }))
       void qc.invalidateQueries({ queryKey: keys.backupTarget })
     },
   })
@@ -38,12 +39,20 @@ export function BackupTargetSection() {
   return (
     <div className="flex flex-col gap-4">
       <div
+        style={{ viewTransitionName: 'backup-target-state' }}
         className={cn(
-          'flex items-center gap-3 rounded-xl border p-4',
-          current ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface',
+          'flex items-center gap-3.5 rounded-[18px] p-4 transition-[background-color,box-shadow] duration-300',
+          current
+            ? 'bg-success-soft/40 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--success)_30%,transparent)]'
+            : 'bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]',
         )}
       >
-        {current ? <CloudCheck className="size-5 text-success" /> : <CloudOff className="size-5 text-fg-muted" />}
+        <span
+          key={current ? 'on' : 'off'}
+          className={cn('flex size-9 shrink-0 items-center justify-center rounded-full animate-pop', current ? 'bg-success text-white' : 'bg-surface-3 text-fg-muted')}
+        >
+          {current ? <CloudCheck className="size-4" /> : <CloudOff className="size-4" />}
+        </span>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium">{current ? 'Off-site backups are on' : 'No off-site target'}</p>
           <p className="truncate text-xs text-fg-muted">
@@ -89,12 +98,13 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
   const [auth, setAuth] = useState<'password' | 'key'>(current?.sftp?.privateKey ? 'key' : 'password')
   const [advanced, setAdvanced] = useState(!!(current?.sftp?.insecureIgnoreHostKey || current?.s3?.insecure))
   const qc = useQueryClient()
+  const [saved, flashSaved] = useFlash(2400)
   const save = useMutation({
     mutationFn: api.putBackupTarget,
     meta: { silent: true },
     onSuccess: (state) => {
-      qc.setQueryData(keys.backupTarget, state)
-      toast.success('Off-site target saved', { description: 'The write, read and delete test passed.' })
+      withViewTransition(() => qc.setQueryData(keys.backupTarget, state))
+      flashSaved()
     },
   })
   const setS = (p: Partial<SFTPConfig>) => setSftp((v) => ({ ...v, ...p }))
@@ -276,12 +286,17 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
 
       {save.error && <ErrorState message={errorMessage(save.error)} />}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-fg-muted">Saving writes, reads back and deletes a small encrypted test file first.</p>
-        <div className="flex items-center gap-2">
-          <Button type="submit" variant="primary" loading={save.isPending}>
-            {save.isPending ? 'Testing…' : 'Test and save'}
-          </Button>
-        </div>
+        {saved ? (
+          <p className="flex items-center gap-1.5 text-[12.5px] text-success animate-label-in">
+            <DrawnCheck className="size-3.5" />
+            Wrote, read back and deleted a test file
+          </p>
+        ) : (
+          <p className="text-[12.5px] text-fg-muted">Saving writes, reads back and deletes a small encrypted test file first.</p>
+        )}
+        <DoneButton type="submit" variant="primary" loading={save.isPending} done={saved} doneLabel="Saved">
+          {save.isPending ? 'Testing…' : 'Test and Save'}
+        </DoneButton>
       </div>
     </form>
   )

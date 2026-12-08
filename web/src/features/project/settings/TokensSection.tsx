@@ -12,6 +12,7 @@ import { Field, Input, Select } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
+import { withViewTransition } from '@/lib/motion'
 import type { APIToken } from '@/lib/types'
 import { SectionHeader } from './SettingsPage'
 
@@ -47,10 +48,10 @@ export function TokensSection({ projectId }: { projectId: string }) {
   })
   const revoke = useMutation({
     mutationFn: (t: APIToken) => api.deleteToken(t.id),
-    onSuccess: () => {
+    onSuccess: (_r, t) => {
       setRevoking(null)
+      withViewTransition(() => qc.setQueryData<APIToken[]>(['tokens'], (list) => list?.filter((x) => x.id !== t.id)))
       void qc.invalidateQueries({ queryKey: ['tokens'] })
-      toast.success('Token revoked')
     },
   })
 
@@ -107,7 +108,7 @@ export function TokensSection({ projectId }: { projectId: string }) {
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
           {mine.map((t) => (
-            <li key={t.id} className="flex min-h-[60px] items-center gap-4 px-5">
+            <li key={t.id} style={{ viewTransitionName: `token-${t.id}` }} className="flex min-h-[60px] items-center gap-4 px-5">
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-medium">{t.name}</p>
                 <p className="mt-0.5 font-mono text-[12px] text-fg-subtle">{t.prefix}…</p>

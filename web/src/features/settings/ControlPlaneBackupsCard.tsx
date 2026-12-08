@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cloud, CloudOff, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
+import { DoneButton } from '@/components/ui/DoneButton'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { useFlash, useFresh } from '@/lib/motion'
 import { absoluteTime, bytes, relativeTime } from '@/lib/format'
 import type { ControlPlaneBackup } from '@/lib/types'
 
@@ -16,12 +18,17 @@ const queryKey = ['settings', 'control-plane-backups'] as const
 export function ControlPlaneBackupsCard() {
   const list = useQuery({ queryKey, queryFn: api.controlPlaneBackups })
   const qc = useQueryClient()
+  const [done, flashDone] = useFlash()
+  const [fresh, markFresh] = useFresh(2400)
   const create = useMutation({
     mutationFn: api.createControlPlaneBackup,
     meta: { silent: true },
     onSuccess: (b) => {
       if (b.error) toast.error(b.error)
-      else toast.success('Servera database backed up')
+      else {
+        flashDone()
+        markFresh(b.location)
+      }
       void qc.invalidateQueries({ queryKey })
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -42,9 +49,9 @@ export function ControlPlaneBackupsCard() {
           </p>
           <p className="mt-1 text-xs text-fg-subtle">Backed up automatically every day; the last 14 are kept.</p>
         </div>
-        <Button size="sm" loading={create.isPending} onClick={() => create.mutate()}>
+        <DoneButton size="sm" loading={create.isPending} done={done} doneLabel="Backed Up" onClick={() => create.mutate()}>
           Back Up Now
-        </Button>
+        </DoneButton>
       </div>
       {list.isPending ? (
         <SkeletonRows rows={2} />
@@ -57,7 +64,7 @@ export function ControlPlaneBackupsCard() {
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
           {list.data.map((b) => (
-            <li key={b.location} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+            <li key={b.location} className={cn('flex items-center gap-3 px-4 py-2.5 text-[13px]', fresh === b.location && 'animate-row-fresh')}>
               <time dateTime={b.createdAt} title={absoluteTime(b.createdAt)} className="flex-1">
                 {relativeTime(b.createdAt)}
               </time>

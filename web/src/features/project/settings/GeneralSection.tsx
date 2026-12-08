@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { toast } from 'sonner'
-import { Button } from '@/components/ui/Button'
+import { DoneButton } from '@/components/ui/DoneButton'
 import { CopyField } from '@/components/ui/CopyField'
 import { Field, Input, Textarea } from '@/components/ui/Input'
 import { api } from '@/lib/api'
+import { useFlash } from '@/lib/motion'
 import { keys } from '@/lib/queries'
 import type { Project } from '@/lib/types'
 import { SectionHeader } from './SettingsPage'
@@ -13,12 +13,13 @@ export function GeneralSection({ project }: { project: Project }) {
   const [name, setName] = useState(project.name)
   const [description, setDescription] = useState(project.description)
   const qc = useQueryClient()
+  const [saved, flashSaved] = useFlash()
   const save = useMutation({
     mutationFn: () => api.updateProject(project.id, { name: name.trim(), description }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.project(project.id) })
       void qc.invalidateQueries({ queryKey: keys.projects })
-      toast.success('Project updated')
+      flashSaved()
     },
   })
   const dirty = name.trim() !== project.name || description !== project.description
@@ -44,9 +45,9 @@ export function GeneralSection({ project }: { project: Project }) {
           </Field>
         </div>
         <div className="flex justify-end">
-          <Button type="submit" variant="primary" disabled={!dirty || !name.trim()} loading={save.isPending}>
+          <DoneButton type="submit" variant="primary" disabled={!saved && (!dirty || !name.trim())} loading={save.isPending} done={saved} doneLabel="Saved">
             Save Changes
-          </Button>
+          </DoneButton>
         </div>
       </form>
     </>

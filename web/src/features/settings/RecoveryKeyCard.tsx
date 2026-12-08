@@ -3,8 +3,10 @@ import { Download, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { CopyField } from '@/components/ui/CopyField'
+import { DoneButton } from '@/components/ui/DoneButton'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { api, errorMessage } from '@/lib/api'
+import { useFlash } from '@/lib/motion'
 
 function download(text: string, filename: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
@@ -18,6 +20,7 @@ function download(text: string, filename: string) {
 /** The age identity that decrypts off-site backups. Fetched only on demand (the reveal is audited). */
 export function RecoveryKeyCard() {
   const [revealed, setRevealed] = useState(false)
+  const [downloaded, flashDownloaded] = useFlash()
   const key = useQuery({
     queryKey: ['settings', 'recovery-key'],
     queryFn: api.recoveryKey,
@@ -54,15 +57,24 @@ export function RecoveryKeyCard() {
       </div>
       {revealed && key.error && <ErrorState message={errorMessage(key.error)} />}
       {revealed && key.data && (
-        <div className="mt-4 flex flex-col gap-3">
+        <div className="mt-4 flex flex-col gap-3 animate-expand">
           <CopyField value={key.data.identity} label="Copy recovery key" />
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 truncate text-xs text-fg-muted" title={key.data.recipient}>
               Public key: <span className="font-mono">{key.data.recipient}</span>
             </p>
-            <Button size="sm" icon={<Download className="size-3.5" />} onClick={() => download(file, 'servera-recovery-key.txt')}>
+            <DoneButton
+              size="sm"
+              icon={<Download className="size-3.5" />}
+              done={downloaded}
+              doneLabel="Downloaded"
+              onClick={() => {
+                download(file, 'servera-recovery-key.txt')
+                flashDownloaded()
+              }}
+            >
               Download
-            </Button>
+            </DoneButton>
           </div>
         </div>
       )}

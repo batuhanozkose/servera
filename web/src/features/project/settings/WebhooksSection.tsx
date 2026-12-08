@@ -10,7 +10,9 @@ import { Switch } from '@/components/ui/Input'
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { relativeTime } from '@/lib/format'
+import { useFresh, withViewTransition } from '@/lib/motion'
 import type { Environment, Webhook } from '@/lib/types'
 import { SectionHeader } from './SettingsPage'
 import { WebhookSheet } from './WebhookSheet'
@@ -20,6 +22,7 @@ const formatLabel: Record<string, string> = { slack: 'Slack', discord: 'Discord'
 /** The project's outgoing webhooks: what each sends, where, and how its last delivery went. */
 export function WebhooksSection({ projectId, environments }: { projectId: string; environments: Environment[] }) {
   const qc = useQueryClient()
+  const [fresh, markFresh] = useFresh()
   const key = ['project', projectId, 'webhooks']
   const hooks = useQuery({ queryKey: key, queryFn: () => api.webhooks(projectId) })
   const [sheet, setSheet] = useState<Webhook | 'new' | null>(null)
@@ -43,10 +46,12 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
   })
   const del = useMutation({
     mutationFn: (w: Webhook) => api.deleteWebhook(w.id),
-    onSuccess: () => {
+    onSuccess: (_r, w) => {
       setDeleting(null)
+      withViewTransition(() =>
+        qc.setQueryData<{ webhooks: Webhook[] }>(key, (d) => (d ? { ...d, webhooks: d.webhooks.filter((x) => x.id !== w.id) } : d)),
+      )
       refresh()
-      toast.success('Webhook deleted')
     },
   })
 
@@ -94,7 +99,11 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
           {hooks.data.webhooks.map((w) => (
-            <li key={w.id} className="flex min-h-[72px] items-center gap-4 px-5 py-3">
+            <li
+              key={w.id}
+              style={{ viewTransitionName: `webhook-${w.id}` }}
+              className={cn('flex min-h-[72px] items-center gap-4 px-5 py-3', fresh === w.id && 'animate-row-fresh')}
+            >
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-[14.5px] font-medium">
                   <span className="truncate">{w.name || w.url}</span>
@@ -153,7 +162,7 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
             setSheet(null)
             refresh()
             if (res.secret && res.webhook.format === 'servera') setSecret(res.secret)
-            toast.success(res.secret ? 'Webhook created' : 'Webhook saved')
+            markFresh(res.webhook.id)
           }}
         />
       )}

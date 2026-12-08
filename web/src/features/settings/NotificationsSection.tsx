@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellRing, Plus, Send, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { DoneButton, DrawnCheck } from '@/components/ui/DoneButton'
 import { CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select, Switch } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { useFlash, useFresh, withViewTransition } from '@/lib/motion'
 import { relativeTime } from '@/lib/format'
+import type { NotificationSettings } from '@/lib/types'
 
 const KINDS = [
   { value: 'slack', label: 'Slack', hint: 'Incoming webhook URL (hooks.slack.com/services/…)' },
@@ -63,27 +66,40 @@ export function NotificationsSection() {
       setBotToken('')
       setChatId('')
       setEmail('')
-      toast.success('Channel added')
+      markFresh(r.channel.id)
       refresh()
     },
   })
   const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.updateNotificationChannel(id, { enabled }), onSuccess: refresh })
-  const del = useMutation({ mutationFn: api.deleteNotificationChannel, onSuccess: refresh })
-  const test = useMutation({
-    mutationFn: api.testNotificationChannel,
-    onSuccess: (r) => {
-      if (r.error) toast.error(`Delivery failed: ${r.error}`)
-      else toast.success(`Delivered in ${r.durationMs} ms`)
+  const del = useMutation({
+    mutationFn: api.deleteNotificationChannel,
+    // The row leaves in place (a view transition) before the list is fetched again.
+    onSuccess: (_r, id) => {
+      withViewTransition(() =>
+        qc.setQueryData<NotificationSettings>(key, (d) => (d ? { ...d, channels: d.channels.filter((c) => c.id !== id) } : d)),
+      )
       refresh()
     },
   })
+  const [tested, setTested] = useState<{ id: string; text: string; ok: boolean } | null>(null)
+  const test = useMutation({
+    mutationFn: api.testNotificationChannel,
+    onSuccess: (r, id) => {
+      // The result shows on the channel's own row, for a few seconds.
+      setTested({ id, ok: !r.error, text: r.error ? `Failed: ${r.error}` : `Delivered in ${r.durationMs} ms` })
+      setTimeout(() => setTested((t) => (t?.id === id ? null : t)), 4000)
+      refresh()
+    },
+  })
+  const [fresh, markFresh] = useFresh()
+  const [smtpSaved, flashSmtp] = useFlash()
 
   const smtp = data.data?.smtp
   const [smtpForm, setSmtpForm] = useState({ host: '', port: '587', username: '', password: '', from: '', tls: 'starttls' })
   const saveSMTP = useMutation({
     mutationFn: () => api.putSMTP({ ...smtpForm, port: Number(smtpForm.port) }),
     onSuccess: () => {
-      toast.success('SMTP saved')
+      flashSmtp()
       refresh()
     },
   })
@@ -120,7 +136,11 @@ export function NotificationsSection() {
       {d.channels.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
           {d.channels.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
+            <li
+              key={c.id}
+              style={{ viewTransitionName: `channel-${c.id}` }}
+              className={cn('flex items-center gap-3 px-4 py-3 text-[13px]', fresh === c.id && 'animate-row-fresh')}
+            >
               <BellRing className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -134,7 +154,13 @@ export function NotificationsSection() {
                     : c.events.every((e) => e in PLATFORM_LABELS)
                       ? 'Platform alerts'
                       : `${c.events.length} events`}
-                  {c.lastDeliveryAt && (
+                  {tested?.id === c.id ? (
+                    <span key={tested.text} className={cn('inline-flex items-center gap-1 animate-label-in', tested.ok ? 'text-success' : 'text-danger')}>
+                      {' · '}
+                      {tested.ok && <DrawnCheck className="size-3" />}
+                      {tested.text}
+                    </span>
+                  ) : c.lastDeliveryAt && (
                     <>
                       {' · last '}
                       <span className={c.lastError ? 'text-danger' : 'text-success'}>{c.lastError ? `failed: ${c.lastError}` : 'ok'}</span>{' '}
@@ -144,8 +170,8 @@ export function NotificationsSection() {
                 </div>
               </div>
               <Switch checked={c.enabled} onChange={(v) => toggle.mutate({ id: c.id, enabled: v })} label="Enabled" />
-              <IconButton size="sm" label="Send a test notification" onClick={() => test.mutate(c.id)}>
-                <Send className="size-3.5" />
+              <IconButton size="sm" label="Send a test notification" disabled={test.isPending && test.variables === c.id} onClick={() => test.mutate(c.id)}>
+                <Send className={cn('size-3.5', test.isPending && test.variables === c.id && 'animate-pulse')} />
               </IconButton>
               <IconButton size="sm" label="Delete channel" onClick={() => del.mutate(c.id)}>
                 <Trash2 className="size-3.5" />
@@ -260,9 +286,9 @@ export function NotificationsSection() {
         </div>
         {saveSMTP.error && <ErrorState message={errorMessage(saveSMTP.error)} />}
         <div>
-          <Button type="submit" size="sm" loading={saveSMTP.isPending}>
-            Save SMTP
-          </Button>
+          <DoneButton type="submit" size="sm" loading={saveSMTP.isPending} done={smtpSaved} doneLabel="Saved">
+            Save
+          </DoneButton>
         </div>
       </form>
     </section>
