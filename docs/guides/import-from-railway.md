@@ -111,11 +111,12 @@ A generated domain outside the main environment gets the environment's name:
 | Docker image | image source |
 | Postgres / Redis / MySQL / Mongo template images | Servera database templates (Postgres 18, Valkey, MySQL 8.4, MongoDB 8) with the **same user names, passwords and database names**, so connection strings stay valid |
 | Builder `RAILPACK` / `DOCKERFILE` (+ path) / `NIXPACKS` | Railpack / Dockerfile / Railpack (with a warning) |
+| `RAILWAY_DOCKERFILE_PATH` variable | Dockerfile build with that path (Railway uses it whatever the builder setting says) |
 | Build, start and pre-deploy commands | same (multiple pre-deploy commands are joined with `&&`) |
 | Health check path and timeout, restart policy and retries, replicas, cron, draining seconds | same |
 | Variables and shared variables | same, references kept: `${{Postgres.DATABASE_URL}}`, `${{shared.X}}`, `${{VAR}}` |
 | `RAILWAY_PRIVATE_DOMAIN`, `RAILWAY_PUBLIC_DOMAIN`, IDs and names | provided by Servera under the same names (plus `SERVERA_*`) |
-| `<service>.railway.internal` private hostnames | resolve on Servera's private network |
+| `<service>.railway.internal` private hostnames | resolve on Servera's private network; a Railway private name that differs from the service name (`precious-elegance`, `acmeapi`) is kept as an alias (`networking.aliases`) |
 | Custom domains (+ target port) | custom domains |
 | `*.up.railway.app` domains | a generated `<service>-<project>.<base domain>` domain |
 | Volume mount paths | volumes |

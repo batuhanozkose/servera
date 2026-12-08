@@ -40,8 +40,19 @@ func proxyName(slug string, envID uuid.UUID) string {
 	return fmt.Sprintf("srv-proxy-%s-%s", strings.Trim(slug, "-"), compactID(envID))
 }
 
-func serviceAliases(slug string) []string {
-	return []string{slug, slug + ".servera.internal", slug + ".railway.internal"}
+// serviceAliases are the private hostnames of a service: its slug and any extra aliases (such as
+// its Railway private name), each bare and under .servera.internal and .railway.internal.
+func serviceAliases(slug string, extra []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range append([]string{slug}, extra...) {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name, name+".servera.internal", name+".railway.internal")
+	}
+	return out
 }
 
 // planDeployment is a running deployment with everything the planner needs.
@@ -172,7 +183,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 				Image:         d.Image,
 				Env:           d.env,
 				Network:       net.Name,
-				Aliases:       serviceAliases(d.service.Slug),
+				Aliases:       serviceAliases(d.service.Slug, cfg.Networking.Aliases),
 				Mounts:        mounts,
 				Port:          d.port,
 				Restart:       cfg.Deploy.RestartPolicy,
@@ -220,7 +231,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		ds.Proxies = append(ds.Proxies, protocol.Proxy{
 			Name:    proxyName(d.service.Slug, d.EnvironmentID),
 			Network: networkName(d.EnvironmentID),
-			Aliases: serviceAliases(d.service.Slug),
+			Aliases: serviceAliases(d.service.Slug, d.Config.Networking.Aliases),
 			Port:    d.port,
 			Target:  ips[0] + ":" + strconv.Itoa(d.port),
 		})

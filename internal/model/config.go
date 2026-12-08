@@ -79,7 +79,14 @@ type Resources struct {
 type NetworkingConfig struct {
 	// Port the service listens on. If zero, the PORT variable is injected and used.
 	Port int `json:"port,omitempty"`
+	// Aliases are extra private hostnames the service answers to, besides its slug: each one
+	// resolves as itself, <alias>.servera.internal and <alias>.railway.internal. The Railway
+	// importer sets the service's Railway private name here when it differs from the slug, so
+	// apps that call it by that name keep working.
+	Aliases []string `json:"aliases,omitempty"`
 }
+
+var aliasRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 type BackupConfig struct {
 	Schedule      string `json:"schedule,omitempty"`      // cron expression; empty = no scheduled backups
@@ -163,6 +170,14 @@ func (c ServiceConfig) Validate() error {
 	}
 	if c.Deploy.Replicas < 0 || c.Deploy.Replicas > 50 {
 		errs = append(errs, errors.New("deploy.replicas must be between 1 and 50"))
+	}
+	if len(c.Networking.Aliases) > 10 {
+		errs = append(errs, errors.New("networking.aliases: at most 10"))
+	}
+	for _, a := range c.Networking.Aliases {
+		if !aliasRe.MatchString(a) {
+			errs = append(errs, fmt.Errorf("networking.aliases: %q is not a lowercase DNS label", a))
+		}
 	}
 	if c.Deploy.HealthcheckPath != "" && !strings.HasPrefix(c.Deploy.HealthcheckPath, "/") {
 		errs = append(errs, errors.New("deploy.healthcheckPath must start with /"))

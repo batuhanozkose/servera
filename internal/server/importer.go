@@ -385,6 +385,12 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 			sp.Warnings = append(sp.Warnings, "builder "+rs.Build.Builder+" mapped to Railpack")
 		}
 		sp.Config.Build.DockerfilePath = strings.TrimPrefix(rs.Build.DockerfilePath, "/")
+		// Railway also takes a Dockerfile from the RAILWAY_DOCKERFILE_PATH variable, which wins over
+		// the builder setting (the service's settings can say Railpack while every build uses it).
+		if p := strings.TrimSpace(sp.vars["RAILWAY_DOCKERFILE_PATH"]); p != "" && !strings.Contains(p, "${{") && sp.Config.Build.DockerfilePath == "" {
+			sp.Config.Build.Builder = model.BuilderDockerfile
+			sp.Config.Build.DockerfilePath = strings.TrimPrefix(p, "/")
+		}
 		sp.Config.Build.BuildCommand = rs.Build.BuildCommand
 
 		d := rs.Deploy
@@ -444,8 +450,11 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 	if len(sp.TCPProxyPorts) > 0 {
 		sp.Warnings = append(sp.Warnings, "TCP proxy gets a new host and port; update external clients (the *_PUBLIC_URL variables follow automatically)")
 	}
-	if ep := rs.Networking.PrivateNetworkEndpoint; ep != "" && ep != model.Slugify(name) {
-		sp.Warnings = append(sp.Warnings, fmt.Sprintf("private hostname %q differs from %q", ep+".railway.internal", model.Slugify(name)+".railway.internal"))
+	// Railway's private name can differ from the name (a generated "precious-elegance", or
+	// "acmeapi" for "@acme/api"); keep it as an alias so apps that call the service by it
+	// still reach it.
+	if ep := strings.ToLower(rs.Networking.PrivateNetworkEndpoint); ep != "" && ep != model.Slugify(name) {
+		sp.Config.Networking.Aliases = append(sp.Config.Networking.Aliases, ep)
 	}
 	for k := range sp.vars {
 		sp.Variables = append(sp.Variables, k)
