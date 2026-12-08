@@ -200,6 +200,12 @@ bar at the top of the inspector with **Deploy Now**. A bar over the canvas names
 waiting for a deploy and deploys them all with one **Deploy**. The server tells variables apart by
 a fingerprint taken when each deployment is built, so a value edited and put back is no change.
 
+The inspector's bar names each change (`DATABASE_URL edited`, `Deploy settings`), and changed rows
+in Variables carry a blue edge and "Edited · not deployed". **Discard** sits beside Deploy: after a
+centred alert that lists what will be restored, the service's own variables and its settings go
+back to those of its running deployment, and nothing is redeployed. Shared variables are not
+discarded from one service, since every service uses them (ADR 0018).
+
 ### Type
 
 The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for code and values.

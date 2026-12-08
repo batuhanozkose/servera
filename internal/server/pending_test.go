@@ -52,3 +52,21 @@ func TestVariablesChangedSince(t *testing.T) {
 		t.Fatal("old deployment: newer variable not detected")
 	}
 }
+
+func TestDiffVariables(t *testing.T) {
+	then := map[string]string{"A": "1", "B": "2", "C": "3"}
+	now := map[string]string{"A": "1", "B": "two", "D": "4"}
+	got := diffVariables(then, now)
+	want := []VariableChange{{"B", "edited"}, {"C", "removed"}, {"D", "added"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if d := diffVariables(then, then); len(d) != 0 {
+		t.Fatalf("no change, got %v", d)
+	}
+}

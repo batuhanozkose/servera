@@ -981,10 +981,40 @@ func (s *Store) SetDeploymentEnv(ctx context.Context, id uuid.UUID, env map[stri
 	return err
 }
 
-// SetDeploymentVarsHash stores the fingerprint of the variables a deployment was built with.
-func (s *Store) SetDeploymentVarsHash(ctx context.Context, id uuid.UUID, hash string) error {
-	_, err := s.db.Exec(ctx, `UPDATE deployments SET vars_hash=$2 WHERE id=$1`, id, hash)
+// VariablesSnapshot is what a deployment's variables were made of, references unexpanded.
+type VariablesSnapshot struct {
+	Own    map[string]string `json:"own"`
+	Shared map[string]string `json:"shared"`
+}
+
+func varsSnapshotAAD(id uuid.UUID) []byte { return append(id[:], "vars"...) }
+
+// SetDeploymentVariables stores the variables fingerprint and the encrypted raw snapshot of
+// the variables a deployment is built with.
+func (s *Store) SetDeploymentVariables(ctx context.Context, id uuid.UUID, hash string, snap VariablesSnapshot) error {
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE deployments SET vars_hash=$2, vars_enc=$3 WHERE id=$1`, id, hash, s.box.Seal(raw, varsSnapshotAAD(id)))
 	return err
+}
+
+// DeploymentVariables returns the raw variables a deployment was built with; ok is false for
+// deployments made before snapshots were kept.
+func (s *Store) DeploymentVariables(ctx context.Context, id uuid.UUID) (snap VariablesSnapshot, ok bool, err error) {
+	var enc []byte
+	if err := s.db.QueryRow(ctx, `SELECT vars_enc FROM deployments WHERE id=$1`, id).Scan(&enc); err != nil {
+		return snap, false, mapErr(err)
+	}
+	if enc == nil {
+		return snap, false, nil
+	}
+	raw, err := s.box.Open(enc, varsSnapshotAAD(id))
+	if err != nil {
+		return snap, false, err
+	}
+	return snap, true, json.Unmarshal(raw, &snap)
 }
 
 // DeploymentVarsHashes returns the variables fingerprints of deployments, by id.

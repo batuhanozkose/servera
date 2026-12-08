@@ -23,6 +23,7 @@ record supersedes an earlier one.
 | [0015](0015-releases-and-upgrades.md) | Release images and safe upgrades | Accepted |
 | [0016](0016-build-isolation.md) | Build isolation | Accepted |
 | [0017](0017-object-storage.md) | Object storage: S3-compatible buckets on Garage | Accepted |
+| [0018](0018-deployment-variable-snapshots.md) | Deployments keep an encrypted copy of their variables | Accepted |
 
 ## Template
 

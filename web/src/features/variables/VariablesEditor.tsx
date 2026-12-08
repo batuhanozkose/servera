@@ -22,6 +22,8 @@ export interface VariablesEditorProps {
   saving: boolean
   referenceSources?: ReferenceSource[]
   emptyHint: string
+  /** Variables changed since the running deployment, marked in blue. */
+  changed?: Record<string, 'added' | 'edited' | 'removed'>
 }
 
 export function VariablesEditor({
@@ -32,6 +34,7 @@ export function VariablesEditor({
   saving,
   referenceSources,
   emptyHint,
+  changed,
 }: VariablesEditorProps) {
   const [raw, setRaw] = useState(false)
   const [revealAll, setRevealAll] = useState(false)
@@ -125,6 +128,7 @@ export function VariablesEditor({
               variable={v}
               resolved={resolved?.[v.key]}
               revealAll={revealAll}
+              change={changed?.[v.key]}
               referenceSources={referenceSources}
               saving={saving}
               onSave={(value) => onPatch({ set: { [v.key]: value } })}
@@ -144,6 +148,7 @@ function VariableRow({
   variable,
   resolved,
   revealAll,
+  change,
   referenceSources,
   saving,
   onSave,
@@ -152,6 +157,7 @@ function VariableRow({
   variable: Variable
   resolved?: string
   revealAll: boolean
+  change?: 'added' | 'edited' | 'removed'
   referenceSources?: ReferenceSource[]
   saving: boolean
   onSave: (value: string) => Promise<unknown>
@@ -183,9 +189,20 @@ function VariableRow({
   }
 
   return (
-    <li className="group flex min-h-[52px] items-start gap-4 px-5 py-3.5 transition-colors hover:bg-surface-3/40">
+    <li
+      className={cn(
+        'group relative flex min-h-[52px] items-start gap-4 px-5 py-3.5 transition-colors hover:bg-surface-3/40',
+        change && 'bg-change-soft/60',
+      )}
+    >
+      {change && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-change" />}
       <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[13px] font-medium" title={variable.key}>
         {variable.key}
+        {change && (
+          <span className="mt-1 block font-sans text-[11px] font-semibold text-change">
+            {change === 'added' ? 'Added' : 'Edited'} · not deployed
+          </span>
+        )}
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
         <p className={cn('font-mono text-[13px] break-all', show ? 'text-fg' : 'text-fg-subtle')}>

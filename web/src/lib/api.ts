@@ -1,6 +1,7 @@
 // The only module that talks to the Servera HTTP API. Everything else goes through
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
 import type {
+  ServiceChanges,
   Backup,
   BackupAccepted,
   BackupTarget,
@@ -195,6 +196,10 @@ export const api = {
     request<void>('DELETE', `/services/${id}`, { body: { confirmName } }),
   config: (id: UUID, environmentId: UUID) =>
     request<ServiceConfig>('GET', `/services/${id}/config`, { query: env(environmentId) }),
+  serviceChanges: (id: UUID, environmentId: UUID) =>
+    request<ServiceChanges>('GET', `/services/${id}/changes`, { query: env(environmentId) }),
+  discardChanges: (id: UUID, environmentId: UUID, what?: { variables?: boolean; settings?: boolean }) =>
+    request<ServiceChanges>('POST', `/services/${id}/changes/discard`, { query: env(environmentId), body: what ?? {} }),
   putConfig: (id: UUID, environmentId: UUID, config: ServiceConfig) =>
     request<ServiceConfig>('PUT', `/services/${id}/config`, { query: env(environmentId), body: config }),
   variables: (id: UUID, environmentId: UUID) =>

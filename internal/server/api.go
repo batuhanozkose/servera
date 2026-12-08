@@ -217,6 +217,8 @@ func (s *Server) routes() http.Handler {
 			r.Put("/services/{serviceID}/config", s.putConfig)
 			r.Get("/services/{serviceID}/variables", s.getVariables)
 			r.Patch("/services/{serviceID}/variables", s.patchVariables)
+			r.Get("/services/{serviceID}/changes", s.getServiceChanges)
+			r.Post("/services/{serviceID}/changes/discard", s.discardServiceChanges)
 			r.Get("/services/{serviceID}/deployments", s.listDeployments)
 			r.Post("/services/{serviceID}/deployments", s.deploy)
 			r.Get("/services/{serviceID}/domains", s.listDomains)

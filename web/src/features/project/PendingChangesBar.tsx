@@ -1,9 +1,10 @@
-import { Rocket } from 'lucide-react'
+import { Rocket, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { errorMessage } from '@/lib/api'
 import { pendingChanges } from '@/lib/pending'
-import { useDeploy } from '@/lib/queries'
+import { useDeploy, useDiscardChanges } from '@/lib/queries'
 import { isInProgress } from '@/lib/status'
 import type { CanvasService } from '@/lib/types'
 
@@ -23,7 +24,10 @@ export function PendingChangesBar({
   onSelect: (id: string) => void
 }) {
   const deploy = useDeploy(projectId, environmentId)
+  const discard = useDiscardChanges(projectId, environmentId)
   const [deploying, setDeploying] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const [confirm, setConfirm] = useState(false)
   const waiting = services.filter((s) => pendingChanges(s).any && !isInProgress(s.deployment?.status ?? ''))
   if (waiting.length === 0) return null
 
@@ -34,6 +38,20 @@ export function PendingChangesBar({
     const failed = results.filter((r) => r.status === 'rejected')
     if (failed.length > 0) toast.error(errorMessage((failed[0] as PromiseRejectedResult).reason))
     else toast.success(waiting.length === 1 ? `Deploying ${waiting[0].service.name}` : `Deploying ${waiting.length} services`)
+  }
+
+  const discardAll = async () => {
+    setDiscarding(true)
+    const results = await Promise.allSettled(waiting.map((s) => discard.mutateAsync(s.service.id)))
+    setDiscarding(false)
+    setConfirm(false)
+    const failed = results
+      .map((r, i) => ({ r, name: waiting[i].service.name }))
+      .filter((x) => x.r.status === 'rejected')
+    if (failed.length > 0) {
+      const f = failed[0]
+      toast.error(`${f.name}: ${errorMessage((f.r as PromiseRejectedResult).reason)}`)
+    } else toast.success('Changes discarded')
   }
 
   return (
@@ -67,6 +85,14 @@ export function PendingChangesBar({
       </p>
       <button
         type="button"
+        onClick={() => setConfirm(true)}
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-change transition-colors hover:bg-change-soft"
+      >
+        <Undo2 className="size-3.5" />
+        Discard
+      </button>
+      <button
+        type="button"
         onClick={() => void deployAll()}
         disabled={deploying}
         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-change px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
@@ -74,6 +100,17 @@ export function PendingChangesBar({
         <Rocket className="size-3.5" />
         {deploying ? 'Deploying…' : 'Deploy'}
       </button>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={waiting.length === 1 ? `Discard changes to ${waiting[0].service.name}?` : `Discard changes to ${waiting.length} services?`}
+        description="Each service goes back to the variables and settings of its running deployment. Shared variables are not touched. Nothing is redeployed."
+        confirmLabel="Discard Changes"
+        danger
+        icon={<Undo2 />}
+        loading={discarding}
+        onConfirm={() => void discardAll()}
+      />
     </div>
   )
 }

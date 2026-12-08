@@ -1,0 +1,196 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/google/uuid"
+)
+
+// ServiceChanges is what a service has changed since its deployment and would get on the next
+// deploy (docs/design/experience.md, "Change"). Names only, never values.
+type ServiceChanges struct {
+	DeploymentID *uuid.UUID       `json:"deploymentId"`
+	Variables    []VariableChange `json:"variables"`
+	Shared       []VariableChange `json:"shared"`
+	// Settings lists the changed sections: source, build, deploy, networking.
+	Settings []string `json:"settings"`
+	// VariablesRestorable: the deployment kept a snapshot, so variable changes can be discarded.
+	VariablesRestorable bool `json:"variablesRestorable"`
+}
+
+// settingsSections are the parts of a service's configuration a deploy applies.
+var settingsSections = []string{"source", "build", "deploy", "networking"}
+
+func configSections(c any) map[string]string {
+	raw, _ := json.Marshal(c)
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &m)
+	out := map[string]string{}
+	for _, k := range settingsSections {
+		out[k] = string(m[k])
+	}
+	return out
+}
+
+// pendingDeployment is the deployment changes are measured against: the one the canvas shows.
+func (s *Server) pendingDeployment(ctx context.Context, serviceID, envID uuid.UUID) (*Deployment, error) {
+	latest, err := s.store.LatestDeployments(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range latest {
+		if latest[i].ServiceID == serviceID && latest[i].Status != "removed" {
+			return &latest[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) serviceChanges(ctx context.Context, sv Service, envID uuid.UUID) (ServiceChanges, *VariablesSnapshot, error) {
+	out := ServiceChanges{Variables: []VariableChange{}, Shared: []VariableChange{}, Settings: []string{}}
+	dep, err := s.pendingDeployment(ctx, sv.ID, envID)
+	if err != nil || dep == nil || sv.Kind == "bucket" {
+		return out, nil, err
+	}
+	out.DeploymentID = &dep.ID
+	inst, err := s.store.GetInstance(ctx, sv.ID, envID)
+	if err != nil {
+		return out, nil, err
+	}
+	now, then := configSections(inst.Config), configSections(dep.Config)
+	for _, k := range settingsSections {
+		if now[k] != then[k] {
+			out.Settings = append(out.Settings, k)
+		}
+	}
+	vars, err := s.store.ListVariables(ctx, envID, nil, true)
+	if err != nil {
+		return out, nil, err
+	}
+	current := snapshotOf(vars, sv.ID)
+	snap, ok, err := s.store.DeploymentVariables(ctx, dep.ID)
+	if err != nil {
+		return out, nil, err
+	}
+	if ok {
+		out.VariablesRestorable = true
+		out.Variables = diffVariables(snap.Own, current.Own)
+		out.Shared = diffVariables(snap.Shared, current.Shared)
+		return out, &snap, nil
+	}
+	// Before snapshots: edits are known by time only, deletions not at all.
+	for _, v := range vars {
+		if !v.UpdatedAt.After(dep.CreatedAt) {
+			continue
+		}
+		c := VariableChange{Key: v.Key, Change: "edited"}
+		if v.ServiceID == nil {
+			out.Shared = append(out.Shared, c)
+		} else if *v.ServiceID == sv.ID {
+			out.Variables = append(out.Variables, c)
+		}
+	}
+	return out, nil, nil
+}
+
+func (s *Server) getServiceChanges(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out, _, err := s.serviceChanges(r.Context(), sv, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// discardServiceChanges puts a service's own variables and its settings back to what its
+// deployment uses. Shared variables are left alone: they belong to every service.
+func (s *Server) discardServiceChanges(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "member", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	in := struct {
+		Variables *bool `json:"variables"`
+		Settings  *bool `json:"settings"`
+	}{}
+	if r.ContentLength != 0 {
+		if err := decode(r, &in); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	wantVars := in.Variables == nil || *in.Variables
+	wantSettings := in.Settings == nil || *in.Settings
+
+	changes, snap, err := s.serviceChanges(r.Context(), sv, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if changes.DeploymentID == nil {
+		s.fail(w, validationError{errors.New("the service has no deployment to go back to")})
+		return
+	}
+	dep, err := s.pendingDeployment(r.Context(), sv.ID, env.ID)
+	if err != nil || dep == nil {
+		s.fail(w, ErrNotFound)
+		return
+	}
+
+	discarded := map[string]any{}
+	if wantSettings && len(changes.Settings) > 0 {
+		inst, err := s.store.GetInstance(r.Context(), sv.ID, env.ID)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		cfg := inst.Config
+		cfg.Source, cfg.Build, cfg.Deploy, cfg.Networking = dep.Config.Source, dep.Config.Build, dep.Config.Deploy, dep.Config.Networking
+		if err := s.store.UpdateInstanceConfig(r.Context(), sv.ID, env.ID, cfg); err != nil {
+			s.fail(w, err)
+			return
+		}
+		discarded["settings"] = changes.Settings
+	}
+	if wantVars && len(changes.Variables) > 0 {
+		if snap == nil {
+			s.fail(w, validationError{errors.New("this deployment was made before Servera kept a copy of its variables, so variable changes cannot be discarded; edit them back by hand")})
+			return
+		}
+		set := map[string]string{}
+		var remove []string
+		for _, c := range changes.Variables {
+			if c.Change == "added" {
+				remove = append(remove, c.Key)
+			} else {
+				set[c.Key] = snap.Own[c.Key]
+			}
+		}
+		if err := s.store.UpsertVariables(r.Context(), sv.ProjectID, env.ID, &sv.ID, set, remove); err != nil {
+			s.fail(w, err)
+			return
+		}
+		keys := make([]string, 0, len(changes.Variables))
+		for _, c := range changes.Variables {
+			keys = append(keys, c.Key)
+		}
+		discarded["variables"] = keys
+	}
+	s.audit(r, &sv.ProjectID, "service.changes.discard", "service", &sv.ID, discarded)
+
+	out, _, err := s.serviceChanges(r.Context(), sv, env.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

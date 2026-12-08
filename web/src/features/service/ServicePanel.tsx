@@ -15,6 +15,7 @@ import { serviceKindLabel } from '@/lib/serviceKind'
 import type { CanvasService, Environment } from '@/lib/types'
 import { BackupsTab } from './BackupsTab'
 import { BucketTab } from './BucketTab'
+import { ChangesBar } from './ChangesBar'
 import { DeploymentsTab } from './DeploymentsTab'
 import { LogsTab } from './LogsTab'
 import { useMetricsHistory, type MetricsHistory } from './metricsHistory'
@@ -198,27 +199,16 @@ export function ServicePanel({
       </header>
 
       {pending && (
-        <div
-          role="status"
-          className="mx-6 mb-4 flex items-center justify-between gap-3 rounded-[14px] bg-change-soft py-2 pr-2 pl-4 text-[13px]"
-        >
-          <span className="flex min-w-0 items-center gap-2.5">
-            <span className="size-2 shrink-0 rounded-full bg-change" aria-hidden />
-            <span className="min-w-0">
-              <span className="font-semibold text-change">{changes.label || 'Changes saved'}</span>
-              <span className="text-fg-muted"> · they take effect on the next deploy.</span>
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={runDeploy}
-            disabled={deploy.isPending}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-change px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-          >
-            <Rocket className="size-3.5" />
-            Deploy Now
-          </button>
-        </div>
+        <ChangesBar
+          projectId={projectId}
+          environmentId={environment.id}
+          serviceId={service.id}
+          serviceName={service.name}
+          pending={changes}
+          deploying={deploy.isPending}
+          onDeploy={runDeploy}
+          onDiscarded={() => setEdited(false)}
+        />
       )}
 
       <TabsRoot

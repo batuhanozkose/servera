@@ -16,6 +16,7 @@ export const keys = {
   serviceScoped: (id: UUID, envId: UUID) => ['service', id, envId] as const,
   config: (id: UUID, envId: UUID) => ['service', id, envId, 'config'] as const,
   variables: (id: UUID, envId: UUID) => ['service', id, envId, 'variables'] as const,
+  changes: (id: UUID, envId: UUID) => ['service', id, envId, 'changes'] as const,
   deployments: (id: UUID, envId: UUID) => ['service', id, envId, 'deployments'] as const,
   domains: (id: UUID, envId: UUID) => ['service', id, envId, 'domains'] as const,
   tcpProxies: (id: UUID, envId: UUID) => ['service', id, envId, 'tcp-proxies'] as const,
@@ -153,7 +154,29 @@ export function usePatchVariables(serviceId: UUID, envId: UUID) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (patch: VariablesPatch) => api.patchVariables(serviceId, envId, patch),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.variables(serviceId, envId) }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.variables(serviceId, envId) })
+      void qc.invalidateQueries({ queryKey: keys.changes(serviceId, envId) })
+      // The card shows when variables differ from the deployment's.
+      void qc.invalidateQueries({ queryKey: ['canvas'] })
+    },
+  })
+}
+
+/** What a service changed since its deployment; fetched only while there is something. */
+export function useServiceChanges(serviceId: UUID, envId: UUID, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.changes(serviceId, envId),
+    queryFn: () => api.serviceChanges(serviceId, envId),
+    enabled,
+  })
+}
+
+export function useDiscardChanges(projectId: UUID, envId: UUID) {
+  const invalidate = useInvalidateService()
+  return useMutation({
+    mutationFn: (serviceId: UUID) => api.discardChanges(serviceId, envId),
+    onSuccess: (_d, serviceId) => invalidate(serviceId, envId, projectId),
   })
 }
 
@@ -163,8 +186,9 @@ export function usePatchSharedVariables(projectId: UUID, envId: UUID) {
     mutationFn: (patch: VariablesPatch) => api.patchSharedVariables(projectId, envId, patch),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.sharedVariables(projectId, envId) })
-      // Resolved values of every service may change.
+      // Resolved values of every service may change, and so may what waits for a deploy.
       void qc.invalidateQueries({ queryKey: ['service'] })
+      void qc.invalidateQueries({ queryKey: keys.canvas(projectId, envId) })
     },
   })
 }
@@ -176,6 +200,7 @@ export function usePutConfig(projectId: UUID, serviceId: UUID, envId: UUID) {
     onSuccess: (cfg) => {
       qc.setQueryData(keys.config(serviceId, envId), cfg)
       void qc.invalidateQueries({ queryKey: keys.canvas(projectId, envId) })
+      void qc.invalidateQueries({ queryKey: keys.changes(serviceId, envId) })
     },
   })
 }

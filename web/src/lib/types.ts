@@ -219,6 +219,22 @@ export interface SharedVariables {
   variables: Variable[]
 }
 
+/** One difference between a deployment's variables and the current ones; never a value. */
+export interface VariableChange {
+  key: string
+  change: 'added' | 'edited' | 'removed'
+}
+
+/** What a service changed since its deployment (internal/server/changes.go). */
+export interface ServiceChanges {
+  deploymentId: UUID | null
+  variables: VariableChange[]
+  shared: VariableChange[]
+  settings: Array<'source' | 'build' | 'deploy' | 'networking'>
+  /** The deployment kept a copy of its variables, so variable changes can be discarded. */
+  variablesRestorable: boolean
+}
+
 export interface VariablesPatch {
   set?: Record<string, string>
   remove?: string[]

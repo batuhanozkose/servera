@@ -14,6 +14,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  icon,
   children,
   confirmLabel,
   confirmText,
@@ -29,6 +30,8 @@ export function ConfirmDialog({
   confirmLabel: string
   confirmText?: string
   danger?: boolean
+  /** Replaces the symbol (a bin for destructive alerts, a warning otherwise). */
+  icon?: ReactNode
   loading?: boolean
   onConfirm: () => void
 }) {
@@ -61,7 +64,7 @@ export function ConfirmDialog({
               danger ? 'bg-danger-soft text-danger' : 'bg-surface-2 text-fg',
             )}
           >
-            {danger ? <Trash2 /> : <AlertTriangle />}
+            {icon ?? (danger ? <Trash2 /> : <AlertTriangle />)}
           </div>
           <RD.Title className="mt-5 text-[19px] leading-snug font-bold">{title}</RD.Title>
           {description ? (
