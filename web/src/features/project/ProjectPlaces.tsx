@@ -1,4 +1,4 @@
-import { Activity, ScrollText } from 'lucide-react'
+import { ScrollText } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 /** A place of the project that is being designed next: says what it will hold. */
@@ -13,15 +13,6 @@ function Upcoming({ icon, title, children }: { icon: ReactNode; title: string; c
         <p className="mt-2 text-[14px] leading-relaxed text-fg-muted">{children}</p>
       </div>
     </div>
-  )
-}
-
-export function ObservabilityPage() {
-  return (
-    <Upcoming icon={<Activity />} title="Observability">
-      CPU, memory, network and HTTP traffic of every service in this environment, side by side. Coming next; each
-      service's own metrics are in its Overview on the canvas.
-    </Upcoming>
   )
 }
 

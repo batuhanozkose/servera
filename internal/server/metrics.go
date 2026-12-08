@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,25 +67,69 @@ func (s *Server) sampleMetrics(ctx context.Context, ts time.Time) {
 				continue
 			}
 			var cpu float64
-			var mem uint64
+			var mem, rx, tx uint64
 			running := 0
 			for _, w := range ws {
 				cpu += w.CPUPercent
 				mem += w.MemoryBytes
+				rx += w.NetRxBytes
+				tx += w.NetTxBytes
 				if w.State == protocol.StateHealthy || w.State == protocol.StateStarting {
 					running++
 				}
 			}
 			limit := int64(d.Config.Defaults().Deploy.Resources.MemoryMB) << 20 * int64(len(ws))
-			batch.Queue(`INSERT INTO metric_samples (ts,kind,target_id,environment_id,cpu_percent,memory_bytes,memory_total,replicas) VALUES ($1,'service',$2,$3,$4,$5,$6,$7)`,
-				ts, d.ServiceID, d.EnvironmentID, cpu, int64(mem), limit, running)
+			batch.Queue(`INSERT INTO metric_samples (ts,kind,target_id,environment_id,cpu_percent,memory_bytes,memory_total,replicas,net_rx_bytes,net_tx_bytes)
+				VALUES ($1,'service',$2,$3,$4,$5,$6,$7,$8,$9)`,
+				ts, d.ServiceID, d.EnvironmentID, cpu, int64(mem), limit, running, int64(rx), int64(tx))
 		}
 	}
+	s.sampleVolumes(ctx, ts, batch)
 	if batch.Len() == 0 {
 		return
 	}
 	if err := s.store.db.SendBatch(ctx, batch).Close(); err != nil {
 		s.log.Error("store metrics", "err", err)
+	}
+}
+
+// sampleVolumes records the size nodes last measured for each volume, and keeps the volume's
+// own used_bytes current for the canvas.
+func (s *Server) sampleVolumes(ctx context.Context, ts time.Time, batch *pgx.Batch) {
+	sizes := map[uuid.UUID]int64{}
+	for _, id := range s.hub.OnlineNodes() {
+		st, ok := s.hub.NodeStatus(id)
+		if !ok {
+			continue
+		}
+		for name, size := range st.VolumeSize {
+			if vid, err := uuid.Parse(strings.TrimPrefix(name, "servera-vol-")); err == nil {
+				sizes[vid] = size
+			}
+		}
+	}
+	if len(sizes) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(sizes))
+	for id := range sizes {
+		ids = append(ids, id)
+	}
+	rows, err := s.store.db.Query(ctx, `SELECT id, environment_id FROM volumes WHERE id = ANY($1) AND deleted_at IS NULL`, ids)
+	if err != nil {
+		return
+	}
+	envs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) ([2]uuid.UUID, error) {
+		var v [2]uuid.UUID
+		return v, r.Scan(&v[0], &v[1])
+	})
+	if err != nil {
+		return
+	}
+	for _, v := range envs {
+		size := sizes[v[0]]
+		batch.Queue(`INSERT INTO metric_samples (ts,kind,target_id,environment_id,disk_used) VALUES ($1,'volume',$2,$3,$4)`, ts, v[0], v[1], size)
+		batch.Queue(`UPDATE volumes SET used_bytes=$2 WHERE id=$1`, v[0], size)
 	}
 }
 

@@ -39,6 +39,15 @@
   --info-soft: rgb(255 255 255 / 0.08);
   --canvas-dot: rgb(255 255 255 / 0.11);
   --edge: rgb(255 255 255 / 0.32);
+  /* Chart series, in this fixed order (validated for colour-blind separation, dataviz skill). */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
   --overlay: rgb(0 0 0 / 0.55);
   --material: rgb(22 22 23 / 0.72);
   --segment: #3a3a3c;
@@ -81,6 +90,14 @@
   --info-soft: rgb(0 0 0 / 0.05);
   --canvas-dot: rgb(0 0 0 / 0.1);
   --edge: rgb(0 0 0 / 0.3);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
   --overlay: rgb(0 0 0 / 0.2);
   --material: rgb(246 246 248 / 0.78);
   --segment: #ffffff;

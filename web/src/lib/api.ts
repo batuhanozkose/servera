@@ -1,6 +1,12 @@
 // The only module that talks to the Servera HTTP API. Everything else goes through
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
 import type {
+  DashboardBlock,
+  EnvironmentUsage,
+  ObsHTTPLogEntry,
+  ObsLogEntry,
+  ObsMetric,
+  SeriesResult,
   ServiceChanges,
   Backup,
   BackupAccepted,
@@ -196,6 +202,44 @@ export const api = {
     request<void>('DELETE', `/services/${id}`, { body: { confirmName } }),
   config: (id: UUID, environmentId: UUID) =>
     request<ServiceConfig>('GET', `/services/${id}/config`, { query: env(environmentId) }),
+  observability: (projectId: UUID, environmentId: UUID, metric: ObsMetric, since: string, services?: UUID[]) =>
+    request<SeriesResult>('GET', `/projects/${projectId}/observability`, {
+      query: { ...env(environmentId), metric, since, services: services?.join(',') || undefined },
+    }),
+  environmentUsage: (projectId: UUID, environmentId: UUID, since: string) =>
+    request<EnvironmentUsage>('GET', `/projects/${projectId}/observability/usage`, { query: { ...env(environmentId), since } }),
+  observabilityLogs: (
+    projectId: UUID,
+    environmentId: UUID,
+    opts: { services?: UUID[]; q?: string; errors?: boolean; limit?: number },
+  ) =>
+    request<{ entries: ObsLogEntry[]; warnings: string[] }>('GET', `/projects/${projectId}/observability/logs`, {
+      query: {
+        ...env(environmentId),
+        services: opts.services?.join(',') || undefined,
+        q: opts.q || undefined,
+        errors: opts.errors ? 'true' : undefined,
+        limit: opts.limit,
+      },
+    }),
+  observabilityHTTPLogs: (
+    projectId: UUID,
+    environmentId: UUID,
+    opts: { services?: UUID[]; status?: string; since?: string; limit?: number },
+  ) =>
+    request<{ entries: ObsHTTPLogEntry[]; warnings: string[] }>('GET', `/projects/${projectId}/observability/http-logs`, {
+      query: {
+        ...env(environmentId),
+        services: opts.services?.join(',') || undefined,
+        status: opts.status || undefined,
+        since: opts.since,
+        limit: opts.limit,
+      },
+    }),
+  dashboard: (projectId: UUID, environmentId: UUID) =>
+    request<{ blocks: DashboardBlock[] }>('GET', `/projects/${projectId}/dashboard`, { query: env(environmentId) }),
+  saveDashboard: (projectId: UUID, environmentId: UUID, blocks: DashboardBlock[]) =>
+    request<{ blocks: DashboardBlock[] }>('PUT', `/projects/${projectId}/dashboard`, { query: env(environmentId), body: { blocks } }),
   serviceChanges: (id: UUID, environmentId: UUID) =>
     request<ServiceChanges>('GET', `/services/${id}/changes`, { query: env(environmentId) }),
   discardChanges: (id: UUID, environmentId: UUID, what?: { variables?: boolean; settings?: boolean }) =>

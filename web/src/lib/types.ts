@@ -750,3 +750,65 @@ export interface BucketInfo {
     restoreDetail: string
   }
 }
+
+// ---- observability ---------------------------------------------------------------------------
+
+export type ObsMetric = 'cpu' | 'memory' | 'egress' | 'ingress' | 'disk' | 'requests' | 'errors' | 'latency'
+
+/** One metric for every service on one time grid (internal/server/observability.go). */
+export interface SeriesResult {
+  metric: ObsMetric
+  since: ISODate
+  step: string
+  times: ISODate[]
+  series: Array<{ id: UUID; name: string; values: Array<number | null> }>
+  warnings: string[]
+}
+
+export interface EnvironmentUsage {
+  cpu: number
+  memoryBytes: number
+  diskBytes: number
+  egressBytes: number
+  requests: number
+  errors: number
+  running: number
+  services: number
+}
+
+export interface ObsLogEntry {
+  ts: ISODate
+  serviceId: UUID
+  service: string
+  stream: string
+  line: string
+}
+
+export interface ObsHTTPLogEntry {
+  ts: ISODate
+  serviceId: UUID
+  service: string
+  host: string
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  bytes: number
+  clientIp: string
+}
+
+export type BlockKind = ObsMetric | 'usage' | 'logs' | 'http_logs'
+
+/** A tile of an environment's dashboard. */
+export interface DashboardBlock {
+  id: string
+  kind: BlockKind
+  title: string
+  description?: string
+  /** Service ids; empty or missing: every service. */
+  services?: UUID[]
+  wide?: boolean
+  query?: string
+  errorsOnly?: boolean
+  status?: string
+}

@@ -553,7 +553,8 @@ func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error)
 			}
 		}
 		if c.State == container.StateRunning {
-			ws.CPUPercent, ws.MemoryBytes = r.usage(ctx, c.ID)
+			u := r.usage(ctx, c.ID)
+			ws.CPUPercent, ws.MemoryBytes, ws.NetRxBytes, ws.NetTxBytes = u.cpu, u.mem, u.rx, u.tx
 		}
 		out = append(out, ws)
 	}

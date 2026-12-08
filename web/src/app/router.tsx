@@ -152,7 +152,7 @@ export const projectObservabilityRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/projects/$projectId/observability',
   validateSearch: envSearch,
-  component: lazyRouteComponent(() => import('@/features/project/ProjectPlaces'), 'ObservabilityPage'),
+  component: lazyRouteComponent(() => import('@/features/observability/ObservabilityPage'), 'ObservabilityPage'),
 })
 
 export const projectLogsRoute = createRoute({

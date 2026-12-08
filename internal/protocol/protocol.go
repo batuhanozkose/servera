@@ -195,7 +195,7 @@ type NodeStatus struct {
 	Revision   int64            `json:"revision"` // last DesiredState revision applied
 	Capacity   Capacity         `json:"capacity"`
 	Workloads  []WorkloadStatus `json:"workloads"`
-	VolumeSize map[string]int64 `json:"volumeSize,omitempty"`
+	VolumeSize map[string]int64 `json:"volumeSize,omitempty"` // Docker volume name → bytes used
 	Error      string           `json:"error,omitempty"`
 }
 
@@ -218,7 +218,10 @@ type WorkloadStatus struct {
 	StartedAt    time.Time `json:"startedAt"`
 	CPUPercent   float64   `json:"cpuPercent"`
 	MemoryBytes  uint64    `json:"memoryBytes"`
-	IP           string    `json:"ip,omitempty"` // address on its environment network
+	// NetRxBytes and NetTxBytes count the container's traffic since it started.
+	NetRxBytes uint64 `json:"netRxBytes,omitempty"`
+	NetTxBytes uint64 `json:"netTxBytes,omitempty"`
+	IP         string `json:"ip,omitempty"` // address on its environment network
 }
 
 // Event is a notable change observed by the agent.

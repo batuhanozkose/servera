@@ -111,6 +111,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}()
 	}
 	go a.reconcileLoop(ctx)
+	go a.runtime.RunVolumeMeter(ctx)
 	backoff := time.Second
 	for {
 		started := time.Now()
@@ -279,7 +280,7 @@ func (a *Agent) statusLoop(ctx context.Context, conn *wire.Conn) {
 		ws, err := a.runtime.Status(ctx)
 		if err == nil {
 			a.desiredMu.Lock()
-			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx)}
+			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes()}
 			a.desiredMu.Unlock()
 			if err := conn.Send(ctx, protocol.TypeNodeStatus, "", st); err != nil {
 				return

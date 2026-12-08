@@ -84,8 +84,12 @@ Project window
 - The **project** and **environment** pickers are searchable lists ("Find a project…", "Find an
   environment…") ending in **New Project** / **New Environment**. Switching the environment keeps
   the place you are in.
-- **Architecture** is the canvas. **Observability** (every service's metrics side by side) and
-  **Logs** (one stream for the environment) are being designed next. **Settings** has its own table
+- **Architecture** is the canvas. **Observability** is the environment's own dashboard: blocks of
+  usage, resource and HTTP charts and logs, added from a sheet with a live preview, on one time
+  range, refreshing while Live is on (guide: `docs/guides/observability.md`). Charts draw one
+  line per service in a fixed colour slot (the series palette in `index.css`, validated for
+  colour-blind separation), one y axis, a legend, and a crosshair listing every value.
+  **Logs** (one stream for the environment) is being designed next. **Settings** has its own table
   of contents: General (with the danger zone), Shared Variables, Environments, Webhooks.
 - **Activity** lists each service's latest deployment, newest first. **Notifications** go out
   through the project's webhooks until an inbox exists.
