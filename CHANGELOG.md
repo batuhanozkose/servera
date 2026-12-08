@@ -51,6 +51,8 @@ How to write an entry:
 - Importing from Railway, every project of a real account was moved and checked end to end, and
   these now come over faithfully:
   - Redis data (copied by replication, every key type with its expiry), next to Postgres and MongoDB;
+  - Postgres roles, owners and grants, so apps that connect as their own role keep their access; a
+    copy also works when the app's migrations already created the schema (partitioned tables included);
   - variables that name a service's `*.up.railway.app` address now point at its Servera address;
   - references to services with dots or spaces in their names (`${{"api.example.com".URL}}`);
   - a Dockerfile chosen with the `RAILWAY_DOCKERFILE_PATH` variable;

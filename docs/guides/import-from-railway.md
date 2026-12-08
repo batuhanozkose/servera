@@ -79,9 +79,12 @@ POST /api/v1/services/{id}/import-data?environment={env}
 ```
 
 On Railway, the URL is the database's `DATABASE_PUBLIC_URL` variable (it needs the TCP proxy enabled).
-Servera first takes a **safety backup** of the target database, then streams `pg_dump` from the source
-directly into `pg_restore` inside the target container (`--clean --if-exists --single-transaction`, so a
-failed import leaves the target unchanged). The source URL is passed as an environment variable of the
+Servera first takes a **safety backup** of the target database, then replaces it with the source in
+**one transaction**: the source's roles are created (with their password hashes, so apps that connect
+as their own role keep working; roles that exist are left alone), the target's own schemas are
+dropped, and the source is loaded with its owners and grants. The transaction is committed only once
+the whole dump has arrived, so a failure anywhere leaves the target exactly as it was. A target that
+already has the schema (an app's migrations ran first) is fine. The source URL is passed as an environment variable of the
 command, never logged or stored. Stop writes on the source (or accept that later writes are not copied)
 and repeat the import right before switching DNS.
 

@@ -403,7 +403,7 @@ func (r *Runtime) DeleteBackup(ctx context.Context, backupDir string, req protoc
 func importCommand(engine string) ([]string, error) {
 	switch engine {
 	case "postgres":
-		return []string{"sh", "-c", `set -o pipefail; pg_dump "$SOURCE_URL" -Fc --no-owner --no-privileges | PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
+		return []string{"sh", "-c", postgresImportScript}, nil
 	case "mongo":
 		return []string{"sh", "-c", `set -o pipefail; mongodump --quiet --archive --uri "$SOURCE_URL" | mongorestore --quiet --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
 	case "redis":
@@ -414,6 +414,31 @@ func importCommand(engine string) ([]string, error) {
 	}
 	return nil, fmt.Errorf("data import is not supported for %q yet", engine)
 }
+
+// postgresImportScript replaces the target database with the source, atomically: the source's
+// roles are created (those that exist are left as they are), the target's own schemas are dropped
+// and the source is loaded as plain SQL with its owners and grants, all in one transaction, so a
+// failure anywhere leaves the target exactly as it was. Roles come with their password hashes, so
+// apps that connect as their own role keep working; a source that does not let its user read
+// them gets roles without passwords, and one that hides roles altogether is loaded without owners
+// and grants, as before. (pg_restore --clean drops object by object, which fails on a target that
+// already has the schema, for example partitioned tables an app's migrations created.)
+const postgresImportScript = `set -e -o pipefail
+export PGPASSWORD="$POSTGRES_PASSWORD"
+t() { psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q "$@"; }
+roles=$(pg_dumpall -d "$SOURCE_URL" --roles-only 2>/dev/null || pg_dumpall -d "$SOURCE_URL" --roles-only --no-role-passwords 2>/dev/null || true)
+own=""
+if [ -z "$roles" ]; then own="--no-owner --no-privileges"; fi
+# Every role but the connecting one; CREATE ROLE only where the role is missing.
+roles=$(printf '%s\n' "$roles" | grep -v -E "^(CREATE|ALTER) ROLE \"?$POSTGRES_USER\"?( |;)" | grep -E '^(CREATE ROLE|ALTER ROLE|GRANT|COMMENT ON ROLE)' \
+  | sed -E 's/^CREATE ROLE (.*);$/DO $$BEGIN CREATE ROLE \1; EXCEPTION WHEN duplicate_object THEN NULL; END$$;/' || true)
+drops=$(t -Atc "select coalesce(string_agg(format('DROP SCHEMA %I CASCADE;', nspname), ' '), '') from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'")
+# public is recreated as PostgreSQL creates it (pg_dump leaves a default public schema out).
+public="CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; COMMENT ON SCHEMA public IS 'standard public schema';"
+# One transaction, committed only when pg_dump finished: if the source fails half-way, psql reaches
+# the end of its input with the transaction open and PostgreSQL rolls it back, drops included.
+{ echo "BEGIN;"; printf '%s\n' "$roles"; echo "$drops $public"; pg_dump "$SOURCE_URL" --format=plain $own && echo "COMMIT;"; } | t >/dev/null
+`
 
 const redisImportScript = `set -e
 c() { valkey-cli --no-auth-warning -a "$REDIS_PASSWORD" "$@"; }
