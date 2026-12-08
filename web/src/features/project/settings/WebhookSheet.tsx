@@ -3,6 +3,7 @@ import { CircleAlert, Info, OctagonAlert, Plus, Send, TriangleAlert, X } from 'l
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
+import { CheckboxMark } from '@/components/ui/Checkbox'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
 import { Field, Input } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
@@ -24,10 +25,20 @@ function formatOf(url: string): { id: 'slack' | 'discord' | 'servera'; label: st
   return { id: 'servera', label: 'Signed JSON' }
 }
 
-const severityIcon: Record<WebhookEventInfo['severity'], ReactNode> = {
-  critical: <OctagonAlert className="size-4 text-danger" />,
-  warning: <TriangleAlert className="size-4 text-warning" />,
-  info: <Info className="size-4 text-[var(--series-1)]" />,
+const SEVERITY: Record<WebhookEventInfo['severity'], { label: string; icon: ReactNode; className: string }> = {
+  critical: { label: 'Critical', icon: <OctagonAlert className="size-3" />, className: 'bg-danger-soft text-danger' },
+  warning: { label: 'Warning', icon: <TriangleAlert className="size-3" />, className: 'bg-warning-soft text-warning' },
+  info: { label: 'Info', icon: <Info className="size-3" />, className: 'bg-surface-3 text-fg-muted' },
+}
+
+function SeverityTag({ severity }: { severity: WebhookEventInfo['severity'] }) {
+  const s = SEVERITY[severity]
+  return (
+    <span className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium', s.className)}>
+      {s.icon}
+      {s.label}
+    </span>
+  )
 }
 
 type HeaderRow = { name: string; value: string; existing: boolean; removed?: boolean }
@@ -52,7 +63,7 @@ export function WebhookSheet({
 }) {
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={webhook ? 'Edit Webhook' : 'New Webhook'} size="xl">
+      <DialogContent title={webhook ? 'Edit Webhook' : 'New Webhook'} size="lg">
         <WebhookForm
           projectId={projectId}
           environments={environments}
@@ -156,85 +167,90 @@ function WebhookForm({
       </div>
 
       <section>
-        <div className="mb-2.5 flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold">Events</h3>
-          <div className="inline-flex gap-1 rounded-[10px] bg-surface-2/70 p-1">
-            {[
-              ['problems', 'Problems', () => setEvents(problems)],
-              ['all', 'Everything', () => setEvents(catalog.map((e) => e.type))],
-            ].map(([id, label, go]) => (
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-[14px] font-semibold">
+            Events <span className="ml-1 font-normal text-fg-muted">{events.length} of {catalog.length}</span>
+          </h3>
+          <div className="inline-flex h-8 items-center gap-0.5 rounded-[10px] bg-surface-2 p-0.5" role="radiogroup" aria-label="Event presets">
+            {(
+              [
+                ['problems', 'Problems', problems],
+                ['all', 'Everything', catalog.map((e) => e.type)],
+              ] as const
+            ).map(([id, label, pick]) => (
               <button
-                key={id as string}
+                key={id}
                 type="button"
-                onClick={go as () => void}
+                role="radio"
+                aria-checked={preset === id}
+                onClick={() => setEvents([...pick])}
                 className={cn(
-                  'h-7 rounded-[7px] px-3 text-[12.5px] font-medium',
-                  preset === id ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.2)]' : 'text-fg-muted hover:text-fg',
+                  'h-7 rounded-[8px] px-3 text-[12.5px] font-medium transition-colors',
+                  preset === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
                 )}
               >
-                {label as string}
+                {label}
               </button>
             ))}
-            <span className={cn('flex h-7 items-center rounded-[7px] px-3 text-[12.5px] font-medium', preset === 'custom' ? 'bg-surface text-fg' : 'text-fg-subtle')}>
+            <span
+              aria-hidden
+              className={cn(
+                'flex h-7 items-center rounded-[8px] px-3 text-[12.5px] font-medium',
+                preset === 'custom' ? 'bg-surface-3 text-fg' : 'text-fg-subtle',
+              )}
+            >
               Custom
             </span>
           </div>
         </div>
-        <div className="flex flex-col gap-4">
-          {groups.map((g) => {
+        <div className="overflow-hidden rounded-[14px] shadow-[inset_0_0_0_1px_var(--border)]">
+          {groups.map((g, gi) => {
             const items = catalog.filter((e) => e.group === g)
             const on = items.filter((e) => events.includes(e.type)).length
+            const all = on === items.length
             return (
-              <div key={g} className="overflow-hidden rounded-[14px] bg-surface-2/60">
-                <div className="flex items-center justify-between px-4 pt-3 pb-1.5">
-                  <span className="text-[12px] font-semibold text-fg-muted">
-                    {g} <span className="font-normal text-fg-subtle">· {on} of {items.length}</span>
+              <div key={g} className={cn(gi > 0 && 'border-t border-border')}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={all ? true : on > 0 ? 'mixed' : false}
+                  aria-label={`All ${g.toLowerCase()} events`}
+                  onClick={() =>
+                    setEvents((es) =>
+                      all ? es.filter((e) => !items.some((i) => i.type === e)) : [...new Set([...es, ...items.map((i) => i.type)])],
+                    )
+                  }
+                  className="flex h-10 w-full items-center gap-3 bg-surface-2/60 px-4 text-left hover:bg-surface-2"
+                >
+                  <CheckboxMark checked={all} mixed={on > 0} />
+                  <span className="text-[13px] font-semibold">{g}</span>
+                  <span className="ml-auto text-[12px] text-fg-subtle">
+                    {on} of {items.length}
                   </span>
-                  <button
-                    type="button"
-                    className="text-[12px] font-medium text-fg-muted hover:text-fg"
-                    onClick={() =>
-                      setEvents((es) =>
-                        on === items.length ? es.filter((e) => !items.some((i) => i.type === e)) : [...new Set([...es, ...items.map((i) => i.type)])],
-                      )
-                    }
-                  >
-                    {on === items.length ? 'None' : 'All'}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 p-1.5 pt-0">
+                </button>
+                <ul>
                   {items.map((e) => {
                     const checked = events.includes(e.type)
                     return (
-                      <button
-                        key={e.type}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={checked}
-                        onClick={() => toggle(e.type)}
-                        className={cn(
-                          'flex items-start gap-3 rounded-[10px] px-3 py-2.5 text-left transition-colors',
-                          checked ? 'bg-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'hover:bg-surface/60',
-                        )}
-                      >
-                        <span className="mt-0.5">{severityIcon[e.severity]}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[13.5px] font-medium">{e.label}</span>
-                          <span className="mt-0.5 block text-[12px] leading-snug text-fg-muted">{e.description}</span>
-                        </span>
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
-                            checked ? 'border-accent bg-accent' : 'border-border-strong',
-                          )}
+                      <li key={e.type} className="border-t border-border">
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          onClick={() => toggle(e.type)}
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/50"
                         >
-                          {checked && <span className="size-1.5 rounded-full bg-accent-fg" />}
-                        </span>
-                      </button>
+                          <CheckboxMark checked={checked} />
+                          <span className="min-w-0 flex-1">
+                            <span className={cn('block text-[14px] font-medium', !checked && 'text-fg-muted')}>{e.label}</span>
+                            <span className="mt-0.5 block text-[12.5px] leading-snug text-fg-muted">{e.description}</span>
+                          </span>
+                          <SeverityTag severity={e.severity} />
+                        </button>
+                      </li>
                     )
                   })}
-                </div>
+                </ul>
               </div>
             )
           })}
@@ -242,7 +258,7 @@ function WebhookForm({
       </section>
 
       <section>
-        <h3 className="mb-2.5 text-[13px] font-semibold">Environments</h3>
+        <h3 className="mb-3 text-[14px] font-semibold">Environments</h3>
         <div className="flex flex-wrap gap-1.5">
           <Chip on={envs.length === 0} onClick={() => setEnvs([])}>
             All environments
@@ -260,8 +276,8 @@ function WebhookForm({
       </section>
 
       <section>
-        <div className="mb-2.5 flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold">Headers</h3>
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-[14px] font-semibold">Headers</h3>
           <Button
             size="sm"
             variant="ghost"
@@ -277,7 +293,7 @@ function WebhookForm({
           <div className="flex flex-col gap-2">
             {headers.map((h, i) =>
               h.removed ? null : (
-                <div key={i} className="grid grid-cols-[14rem_minmax(0,1fr)_auto] gap-2">
+                <div key={i} className="grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-2">
                   <Input
                     placeholder="Authorization"
                     value={h.name}
@@ -310,7 +326,7 @@ function WebhookForm({
 
       {webhook && (deliveries.data?.length ?? 0) > 0 && (
         <section>
-          <h3 className="mb-2.5 text-[13px] font-semibold">Recent deliveries</h3>
+          <h3 className="mb-3 text-[14px] font-semibold">Recent deliveries</h3>
           <ul className="divide-y divide-border overflow-hidden rounded-[12px] bg-surface-2/50 text-[12.5px]">
             {deliveries.data!.slice(0, 6).map((d) => (
               <li key={d.id} className="flex items-center gap-3 px-4 py-2">

@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Trash2 } from 'lucide-react'
+import { Check, KeyRound, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { Confetti } from '@/components/ui/Confetti'
+import { CodeBlock, CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select } from '@/components/ui/Input'
+import { cn } from '@/lib/cn'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
@@ -31,14 +33,14 @@ export function TokensSection({ projectId }: { projectId: string }) {
   const [name, setName] = useState('')
   const [role, setRole] = useState('member')
   const [days, setDays] = useState('90')
-  const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
+  const [created, setCreated] = useState<Created | null>(null)
   const [revoking, setRevoking] = useState<APIToken | null>(null)
   const mine = (tokens.data ?? []).filter((t) => t.projects?.length === 1 && t.projects[0] === projectId)
 
   const create = useMutation({
     mutationFn: () => api.createToken({ name: name.trim(), role, projects: [projectId], expiresInDays: Number(days) }),
     onSuccess: (res) => {
-      setCreated({ name: name.trim(), token: res.token })
+      setCreated({ name: name.trim(), token: res.token, role, days: Number(days) })
       setName('')
       void qc.invalidateQueries({ queryKey: ['tokens'] })
     },
@@ -91,18 +93,7 @@ export function TokensSection({ projectId }: { projectId: string }) {
         </Button>
       </form>
 
-      {created && (
-        <div className="mt-4 rounded-[18px] bg-success-soft p-5" role="status">
-          <p className="text-[14px] font-semibold">{created.name} is ready. Copy it now; it is not shown again.</p>
-          <div className="mt-3 flex gap-2">
-            <Input readOnly value={created.token} className="font-mono" onFocus={(e) => e.currentTarget.select()} />
-            <CopyButton value={created.token} label="Copy token" />
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-[10px] bg-surface/70 px-3 py-2 font-mono text-[12px] text-fg-muted">
-            {`export SERVERA_TOKEN=${created.token.slice(0, 12)}…\nservera status`}
-          </pre>
-        </div>
-      )}
+      {created && <TokenCreated created={created} onClose={() => setCreated(null)} />}
 
       <h2 className="mt-10 mb-3 px-1 text-[15px] font-semibold">This project’s tokens</h2>
       {tokens.isPending ? (
@@ -124,7 +115,7 @@ export function TokensSection({ projectId }: { projectId: string }) {
               </div>
               <span className="w-24 text-[12.5px] text-fg-muted">{ACCESS.find((a) => a.role === t.role)?.label ?? 'Full'}</span>
               <span className="w-32 text-[12.5px] text-fg-muted">{t.lastUsedAt ? `Used ${relativeTime(t.lastUsedAt)}` : 'Never used'}</span>
-              <span className="w-28 text-[12.5px] text-fg-muted">{t.expiresAt ? `Expires ${relativeTime(t.expiresAt)}` : 'No expiry'}</span>
+              <span className="w-36 text-[12.5px] whitespace-nowrap text-fg-muted">{t.expiresAt ? `Expires ${relativeTime(t.expiresAt)}` : 'No expiry'}</span>
               <IconButton label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>
                 <Trash2 className="size-4" />
               </IconButton>
@@ -144,5 +135,80 @@ export function TokensSection({ projectId }: { projectId: string }) {
         onConfirm={() => revoking && revoke.mutate(revoking)}
       />
     </>
+  )
+}
+
+type Created = { name: string; token: string; role: string; days: number }
+
+/** The one moment a token is visible: copy it, then see how to use it from a shell or an agent. */
+function TokenCreated({ created, onClose }: { created: Created; onClose: () => void }) {
+  const [tab, setTab] = useState<'shell' | 'mcp'>('shell')
+  const url = window.location.origin
+  const snippets = {
+    shell: `export SERVERA_URL=${url}\nexport SERVERA_TOKEN=${created.token}\nservera status`,
+    mcp: JSON.stringify(
+      { mcpServers: { servera: { command: 'servera', args: ['mcp'], env: { SERVERA_URL: url, SERVERA_TOKEN: created.token } } } },
+      null,
+      2,
+    ),
+  }
+  const access = ACCESS.find((a) => a.role === created.role)?.label ?? 'Full'
+  return (
+    <div className="mt-4 animate-rise rounded-[20px] bg-surface-2/60 p-6 shadow-[inset_0_0_0_1px_var(--border)]" role="status">
+      <div className="flex items-start gap-4">
+        <span className="relative flex size-11 shrink-0 animate-pop items-center justify-center rounded-full bg-success text-white">
+          <Check className="size-5" strokeWidth={3} />
+          <Confetti />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[16px] font-semibold tracking-tight">Token created</p>
+          <p className="mt-0.5 text-[13px] text-fg-muted">
+            {created.name} · {access} access · {created.days ? `expires in ${created.days} days` : 'never expires'}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Done"
+          onClick={onClose}
+          className="inline-flex size-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-3 hover:text-fg"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+
+      <CopyField value={created.token} label="Copy token" className="mt-5" />
+      <p className="mt-2 px-1 text-[12.5px] text-fg-subtle">Shown only now. Store it in your CI secrets or password manager.</p>
+
+      <div className="mt-6">
+        <CodeBlock
+          title={tab === 'shell' ? 'Shell' : 'MCP config'}
+          code={snippets[tab]}
+          tabs={
+            <div className="flex gap-1" role="tablist">
+              {(
+                [
+                  ['shell', 'Use with the CLI'],
+                  ['mcp', 'Use with an AI agent'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    'h-7 rounded-[7px] px-2.5 text-[12.5px] font-medium transition-colors',
+                    tab === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      </div>
+    </div>
   )
 }

@@ -4,9 +4,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
-import { Input, Switch } from '@/components/ui/Input'
+import { Switch } from '@/components/ui/Input'
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
@@ -76,12 +76,9 @@ export function WebhooksSection({ projectId, environments }: { projectId: string
       />
 
       {secret && (
-        <div className="mb-5 rounded-[18px] bg-success-soft p-5" role="status">
+        <div className="mb-5 rounded-[18px] bg-surface-2/60 p-5 shadow-[inset_0_0_0_1px_var(--border)]" role="status">
           <p className="text-[14px] font-semibold">Signing secret, shown once</p>
-          <div className="mt-3 flex gap-2">
-            <Input readOnly value={secret} className="font-mono" onFocus={(e) => e.currentTarget.select()} />
-            <CopyButton value={secret} label="Copy secret" />
-          </div>
+          <CopyField value={secret} label="Copy secret" className="mt-3" />
         </div>
       )}
 

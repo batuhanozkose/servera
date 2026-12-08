@@ -155,6 +155,8 @@
   --animate-slide-in: slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-scale-in: scale-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-rise: rise 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-confetti: confetti 900ms cubic-bezier(0.16, 0.8, 0.3, 1) forwards;
+  --animate-pop: pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 @keyframes pulse-dot {
@@ -177,6 +179,25 @@
 @keyframes scale-in {
   from { transform: scale(0.97); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+@keyframes confetti {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0) scale(0.4);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 10px)) rotate(var(--rot)) scale(1);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
 }
 @keyframes rise {
   from { transform: translateY(6px); opacity: 0; }

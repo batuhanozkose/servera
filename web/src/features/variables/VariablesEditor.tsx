@@ -6,6 +6,7 @@ import { CopyButton } from '@/components/ui/CopyButton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Input, Textarea } from '@/components/ui/Input'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
 import { isValidKey, parseDotenv, toDotenv } from '@/lib/dotenv'
 import type { Variable, VariablesPatch } from '@/lib/types'
@@ -82,12 +83,31 @@ export function VariablesEditor({
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <IconButton label={revealAll ? 'Hide all values' : 'Reveal all values'} onClick={() => setRevealAll((r) => !r)}>
-          {revealAll ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </IconButton>
-        <Button size="md" icon={<FileText className="size-3.5" />} onClick={() => setRaw(true)}>
-          Edit as Text
-        </Button>
+        <div className="flex h-9 items-center rounded-[11px] bg-surface-2 p-0.5">
+          <Tooltip content={revealAll ? 'Hide values' : 'Show values'}>
+            <button
+              type="button"
+              aria-label={revealAll ? 'Hide all values' : 'Reveal all values'}
+              aria-pressed={revealAll}
+              onClick={() => setRevealAll((r) => !r)}
+              className={cn(
+                'inline-flex h-8 w-9 items-center justify-center rounded-[9px] transition-colors',
+                revealAll ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+              )}
+            >
+              {revealAll ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </Tooltip>
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-border-strong" />
+          <button
+            type="button"
+            onClick={() => setRaw(true)}
+            className="inline-flex h-8 items-center gap-2 rounded-[9px] px-3 text-[13.5px] font-medium text-fg hover:bg-surface-3"
+          >
+            <FileText className="size-3.5" />
+            Edit as Text
+          </button>
+        </div>
         <Button size="md" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
           New Variable
         </Button>

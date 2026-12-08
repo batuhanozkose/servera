@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyField } from '@/components/ui/CopyField'
 import { Field, Input, Textarea } from '@/components/ui/Input'
 import { api } from '@/lib/api'
 import { keys } from '@/lib/queries'
@@ -40,10 +40,7 @@ export function GeneralSection({ project }: { project: Project }) {
             <Textarea id="ps-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
           <Field label="Project ID" htmlFor="ps-id">
-            <div className="flex gap-2">
-              <Input id="ps-id" readOnly value={project.id} className="font-mono text-fg-muted" />
-              <CopyButton value={project.id} label="Copy project ID" />
-            </div>
+            <CopyField id="ps-id" value={project.id} label="Copy project ID" />
           </Field>
         </div>
         <div className="flex justify-end">
