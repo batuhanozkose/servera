@@ -34,11 +34,12 @@ const luaScan = luaHex + `
 local pattern, cursor, limit = ARGV[1], ARGV[2], tonumber(ARGV[3])
 local found, iter = {}, 0
 repeat
-  local r = redis.call('SCAN', cursor, 'MATCH', pattern, 'COUNT', 200)
+  -- Steps of about the page's size: a step's keys are all kept (the cursor has moved past them).
+  local r = redis.call('SCAN', cursor, 'MATCH', pattern, 'COUNT', limit)
   cursor = r[1]
   for _, k in ipairs(r[2]) do found[#found + 1] = k end
   iter = iter + 1
-until cursor == '0' or #found >= limit or iter >= 500
+until cursor == '0' or #found >= limit or iter * limit >= 100000
 local keys = {}
 for i, k in ipairs(found) do
   local t = redis.call('TYPE', k)['ok']
