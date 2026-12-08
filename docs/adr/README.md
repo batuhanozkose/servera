@@ -32,6 +32,7 @@ record supersedes an earlier one.
 | [0024](0024-brand-mark.md) | The brand mark | Accepted |
 | [0025](0025-moving-from-railway.md) | Moving from Railway: a kept move, a guided cutover, Move Back | Accepted |
 | [0026](0026-database-browser.md) | The database browser runs inside the database's container | Accepted |
+| [0027](0027-database-images.md) | Servera's database images, declared extensions, stable collation and rebuilds | Accepted |
 
 ## Template
 

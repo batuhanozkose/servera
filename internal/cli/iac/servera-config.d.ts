@@ -74,6 +74,13 @@ declare module "servera/config" {
 
   interface DatabaseOptions extends Omit<ServiceOptions, "source" | "build"> {
     backup?: { schedule?: string; retentionDays?: number };
+    /** Postgres: the major version a new database runs ("18" by default). An existing database keeps its own. */
+    version?: "16" | "17" | "18";
+    /**
+     * Postgres: the extensions the database must have, e.g. ["vector", "postgis", "pg_cron"]. Ones that
+     * load at start are added to the start command; Servera creates the missing ones after each deploy.
+     */
+    extensions?: string[];
     /** Expose the database on a public TCP port (adds *_PUBLIC_URL). */
     tcpProxy?: boolean;
   }

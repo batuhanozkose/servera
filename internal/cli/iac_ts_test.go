@@ -126,3 +126,26 @@ func TestGenerateServeraTSRoundTrip(t *testing.T) {
 		t.Fatalf("round trip differs:\nwant %s\ngot  %s\n%s", a, b, src)
 	}
 }
+
+// A Postgres database's version and extensions (ADR 0027): the version goes with its creation, the
+// extensions into its configuration, sorted; they are refused on other services.
+func TestServeraTSPostgresExtensions(t *testing.T) {
+	path := writeTS(t, map[string]string{"servera.ts": `
+import { defineConfig, postgres } from "servera/config";
+export default defineConfig({ project: "shop", services: [postgres({ version: "17", extensions: ["vector", "pg_cron"] })] });`})
+	doc, err := evalServeraTS(path, "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := doc.Services["Postgres"]
+	exts, _ := json.Marshal(db.Config["database"])
+	if db.Version != "17" || string(exts) != `{"extensions":["pg_cron","vector"]}` {
+		t.Fatalf("db: version %q, database %s", db.Version, exts)
+	}
+	bad := writeTS(t, map[string]string{"servera.ts": `
+import { defineConfig, redis } from "servera/config";
+export default defineConfig({ project: "shop", services: [redis({ extensions: ["vector"] })] });`})
+	if _, err := evalServeraTS(bad, "production"); err == nil || !strings.Contains(err.Error(), "extensions are for Postgres") {
+		t.Fatalf("redis with extensions: %v", err)
+	}
+}

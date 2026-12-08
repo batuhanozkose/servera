@@ -187,7 +187,7 @@ func (s *Server) dbAction(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 // a deploy (shown as a change, like any other).
 func actionResult(msg string) map[string]any {
 	if msg == "pending-deploy" {
-		return map[string]any{"pendingDeploy": true, "message": "Deploy the database to load pg_stat_statements; Servera then turns it on."}
+		return map[string]any{"pendingDeploy": true, "message": "It loads when PostgreSQL starts: deploy the database, and Servera creates it once the deployment is live."}
 	}
 	return map[string]any{"pendingDeploy": false, "message": msg}
 }

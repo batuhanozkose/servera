@@ -13,8 +13,12 @@ deploy/dev/.env:
 	@chmod 600 $@
 
 .PHONY: dev
-dev: deploy/dev/.env ## Build and start the local stack (images build the dashboard)
+dev: deploy/dev/.env pg-images ## Build and start the local stack (images build the dashboard)
 	$(COMPOSE) up -d --build
+
+.PHONY: pg-images
+pg-images: ## Build Servera's PostgreSQL images for the local stack (ADR 0027; cached after the first)
+	for m in 16 17 18; do docker build -q --build-arg PG_MAJOR=$$m -t servera/postgres:$$m-dev images/postgres >/dev/null || exit 1; done
 	@echo "Dashboard: http://servera.localhost  (direct: http://localhost:8080)"
 
 .PHONY: dev-down

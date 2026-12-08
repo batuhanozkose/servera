@@ -50,6 +50,11 @@ How to write an entry:
   findings in words and their fixes (vacuum, query statistics, cancel a long query), slowest queries,
   table sizes and unused indexes. Settings → Database shows the credentials and manages Postgres
   extensions.
+- Servera's PostgreSQL image for 16, 17 and 18: the official image with pgvector, PostGIS,
+  pgRouting, H3, TimescaleDB (Apache edition), Apache AGE, pg_cron, pg_partman, pg_repack, pgaudit
+  and some 90 more extensions. New databases can choose their major, and sort text with a collation
+  no OS update can change. Extensions are declared with the service (also in `servera.ts`):
+  Servera loads those that need it at start and creates the missing ones after each deploy.
 
 ### Changed
 
@@ -60,6 +65,9 @@ How to write an entry:
   cutover's last copy and pause; finishing the move or "forget the token" drops it.
 - Copying a database from a URL answers with what it verified (counts on both sides).
 - New Postgres databases load `pg_stat_statements` at start, so Health can show the slowest queries.
+- New PostgreSQL databases run Servera's image (existing ones keep theirs); databases imported from
+  Railway keep Railway's `en_US.UTF-8` collation. Restore drills and point-in-time restores use the
+  database's own image and data directory.
 - The database password reset moved from Settings → Backups to Settings → Database.
 - When no Cloudflare token is set and a domain's DNS is on Cloudflare, the domain says so and
   offers to connect Cloudflare.

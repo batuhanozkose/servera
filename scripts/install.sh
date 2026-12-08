@@ -400,7 +400,16 @@ if [ "$BUILD" -eq 1 ]; then
     docker build -q -f "$SRC/deploy/docker/Dockerfile" --target server --build-arg VERSION="$VERSION" -t "$NEW_SERVER" "$SRC" >/dev/null
   fi
   docker build -q -f "$SRC/deploy/docker/Dockerfile" --target agent --build-arg VERSION="$VERSION" -t "$NEW_AGENT" "$SRC" >/dev/null
+  # Servera's PostgreSQL images (ADR 0027): every server may run a database, so every server builds
+  # them. Unchanged images come from the build cache.
+  for major in 16 17 18; do
+    log "Building PostgreSQL $major"
+    docker build -q --build-arg PG_MAJOR="$major" -t "servera/postgres:$major-$VERSION" "$SRC/images/postgres" >/dev/null ||
+      die "cannot build the PostgreSQL $major image"
+  done
+  POSTGRES_IMAGE='servera/postgres:<major>-<version>'
 else
+  POSTGRES_IMAGE="$REGISTRY-postgres:<major>-<version>"
   VERSION=$VERSION_TAG
   NEW_SERVER=$REGISTRY-server:$VERSION_TAG
   NEW_AGENT=$REGISTRY-agent:$VERSION_TAG
@@ -451,6 +460,11 @@ docker rm -f "$cid" >/dev/null
 
 # An existing installation is upgraded by the new version's own upgrade script, which backs up
 # the database and the current stack files before installing the new ones (ADR 0021).
+# The image new databases get (ADR 0027): the server fills in <major> and its own <version>.
+if [ -z "$JOIN_URL" ]; then
+  sed -i '/^SERVERA_POSTGRES_IMAGE=/d' "$SERVERA_DIR/.env"
+  echo "SERVERA_POSTGRES_IMAGE=$POSTGRES_IMAGE" >> "$SERVERA_DIR/.env"
+fi
 if [ "$UPGRADE" -eq 1 ] && [ -z "$JOIN_URL" ] && docker inspect servera-server >/dev/null 2>&1; then
   log "Upgrading to $VERSION (database backup first, automatic rollback if unhealthy)"
   SERVERA_UPGRADE_HANDOFF=1 SERVERA_UPGRADE_STACK="$SHARE" bash "$SHARE/upgrade.sh" \

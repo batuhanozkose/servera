@@ -21,7 +21,8 @@ export function pendingChanges(item: CanvasService): PendingChanges {
   if (!d || d.status === 'removed' || item.service.kind === 'bucket') return none
   const pick = (c: CanvasService['config']) =>
     JSON.stringify({ source: c.source, build: c.build, deploy: c.deploy, networking: c.networking })
-  const settings = pick(item.config) !== pick(d.config)
+  // The server knows best (it also counts the start libraries of declared extensions).
+  const settings = item.settingsChanged ?? pick(item.config) !== pick(d.config)
   const variables = item.variablesChanged
   if (!settings && !variables) return none
   return {

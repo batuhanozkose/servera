@@ -2,7 +2,10 @@ package server
 
 import (
 	"crypto/rand"
+	"fmt"
 	"math/big"
+	"slices"
+	"strings"
 
 	"github.com/tayfunerbilen/servera/internal/model"
 )
@@ -22,6 +25,8 @@ type Template struct {
 	// are expanded at deploy time.
 	variables func(slug string) map[string]string
 	command   string
+	// Versions a new database can run, newest (the default) first; empty for templates with one.
+	Versions []string `json:"versions,omitempty"`
 }
 
 func password(n int) string {
@@ -40,16 +45,18 @@ func password(n int) string {
 // Variable names follow Railway's templates so imported apps keep working.
 var templates = []Template{
 	{
-		Key: "postgres", Name: "PostgreSQL", Icon: "postgres", Image: "postgres:18-alpine", License: "PostgreSQL",
-		Description: "Relational database with continuous WAL archiving for point-in-time recovery and daily backups.",
-		Port:        5432, MountPath: "/var/lib/postgresql",
+		// The image is Servera's (ADR 0027), resolved per version by Server.instantiate.
+		Key: "postgres", Name: "PostgreSQL", Icon: "postgres", License: "PostgreSQL",
+		Description: "Relational database with pgvector, PostGIS, pg_cron, TimescaleDB and 90 more extensions, point-in-time recovery and daily backups.",
+		Port:        5432, MountPath: "/var/lib/postgresql", Versions: []string{"18", "17", "16"},
 		// Continuous WAL archiving for point-in-time recovery: every completed segment (and at
 		// least one per minute, archive_timeout) is copied to a local archive that the agent
 		// ships off-site. The archive lives on the same volume as the data; the off-site copy
 		// is what protects against losing the disk.
-		// pg_stat_statements is loaded from the start, so Health can show the slowest queries.
+		// The libraries loaded at start (pg_stat_statements and those of the declared extensions)
+		// are added at deploy time (pgStartCommand).
 		command: `mkdir -p ` + walArchiveDir + ` && chown postgres:postgres ` + walArchiveDir + ` && exec docker-entrypoint.sh postgres` +
-			` ` + preloadStatements + ` -c wal_level=replica -c archive_mode=on -c archive_timeout=60` +
+			` -c wal_level=replica -c archive_mode=on -c archive_timeout=60` +
 			` -c 'archive_command=test ! -f ` + walArchiveDir + `/%f && cp %p ` + walArchiveDir + `/%f'`,
 		variables: func(slug string) map[string]string {
 			pw := password(32)
@@ -57,7 +64,6 @@ var templates = []Template{
 				"POSTGRES_USER":     "postgres",
 				"POSTGRES_PASSWORD": pw,
 				"POSTGRES_DB":       "app",
-				"PGDATA":            "/var/lib/postgresql/18/docker",
 				"PGHOST":            "${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}",
 				"PGPORT":            "5432",
 				"PGUSER":            "postgres",
@@ -153,4 +159,43 @@ func (t Template) config() model.ServiceConfig {
 		// Durability by default: a daily logical backup kept for 14 days.
 		Backup: model.BackupConfig{Schedule: "17 3 * * *", RetentionDays: 14},
 	}
+}
+
+// pgLatest is the PostgreSQL major new databases get unless another is chosen.
+const pgLatest = "18"
+
+// postgresImage is Servera's PostgreSQL image for a major, as this installation names it.
+func (s *Server) postgresImage(major string) string {
+	ref := s.cfg.PostgresImage
+	if ref == "" {
+		ref = "ghcr.io/tayfunerbilen/servera-postgres:<major>-<version>"
+	}
+	return strings.NewReplacer("<major>", major, "<version>", s.cfg.Version).Replace(ref)
+}
+
+// instantiate is a template made concrete for a new database: its configuration and variables.
+// For Postgres the version picks the image and the data directory, and the collation is one no
+// operating system update can change (ADR 0027), unless an import asks for the source's.
+func (s *Server) instantiate(t Template, version, slug, collation string) (model.ServiceConfig, map[string]string, error) {
+	cfg, vars := t.config(), t.variables(slug)
+	if t.Key != "postgres" {
+		return cfg, vars, nil
+	}
+	if version == "" {
+		version = pgLatest
+	}
+	if !slices.Contains(t.Versions, version) {
+		return cfg, nil, validationError{fmt.Errorf("PostgreSQL %s is not offered; choose %s", version, strings.Join(t.Versions, ", "))}
+	}
+	cfg.Source.Image = s.postgresImage(version)
+	vars["PGDATA"] = "/var/lib/postgresql/" + version + "/docker"
+	switch {
+	case collation != "":
+		vars["POSTGRES_INITDB_ARGS"] = "--locale=" + collation + " --encoding=UTF8"
+	case version >= "17":
+		vars["POSTGRES_INITDB_ARGS"] = "--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8"
+	default:
+		vars["POSTGRES_INITDB_ARGS"] = "--locale=C.UTF-8 --encoding=UTF8"
+	}
+	return cfg, vars, nil
 }

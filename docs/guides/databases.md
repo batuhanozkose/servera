@@ -1,10 +1,56 @@
-# Browse, query and check a database
+# Databases: versions, extensions, browsing
+
+## PostgreSQL versions and image
+
+A new PostgreSQL database runs Servera's PostgreSQL image ([ADR 0027](../adr/0027-database-images.md)):
+the official Debian-based image, unchanged, with the extensions people need from PostgreSQL's own
+package repository. **Add → PostgreSQL** creates 18; search for "postgres 17" or "postgres 16" to
+choose an earlier major (config as code: `postgres({ version: "17" })`).
+
+A new database sorts text with PostgreSQL's builtin `C.UTF-8` collation (17 and 18; glibc's `C.UTF-8`
+on 16): code-point order, which no operating system or image update can change, so text indexes
+never need rebuilding after an update. To sort by a language, use an ICU collation where it matters:
+`ORDER BY name COLLATE "tr-x-icu"`, or a column created with one. A database imported from Railway
+keeps Railway's collation (`en_US.UTF-8`), so the imported app sorts as before.
+
+A database keeps the image it was deployed with; a newer Servera's image is applied by deploying.
+Databases created before Servera shipped its own image keep running `postgres:18-alpine`; moving
+them to Servera's image (a rebuild, verified and reversible) comes next.
+
+## Extensions
+
+Settings → Database → **Extensions** lists what is installed, then every extension the image
+ships, by category (AI & search, Geography, Time series & analytics, Graph, Jobs & partitions,
+Monitoring & tuning, Security, Foreign data, Languages & development, Data types), searchable.
+Among them: pgvector, PostGIS (raster, topology, SFCGAL), pgRouting, H3, TimescaleDB (the Apache
+edition), Apache AGE, pg_cron, pg_partman, pg_repack, pgaudit, hypopg, pg_hint_plan, pg_qualstats,
+pg_stat_kcache, pg_wait_sampling, plpgsql_check, http, pg_ivm, RUM, orafce, ip4r, pgTAP, pg_uuidv7,
+the MySQL, SQL Server and OGR foreign data wrappers, PL/Python and PL/Perl, and all of contrib.
+
+Installed extensions are **declared** with the service (`database.extensions` in its settings,
+`extensions` in `servera.ts`): after every deploy Servera creates the ones that are missing, so a
+restored or recreated database gets them back.
+
+- Most are created at once when you install them.
+- Those marked **Loads at start** (pg_cron, TimescaleDB, pgaudit, pg_stat_statements, pg_qualstats,
+  pg_stat_kcache, pg_wait_sampling, set_user) need PostgreSQL to load their library when it starts.
+  Installing one is a change to deploy ("Extensions loaded at start" in the changes bar); deploy it,
+  and Servera adds the library to the start command and creates the extension once the deployment is
+  live. pg_cron runs its jobs in the service's database; TimescaleDB's telemetry is off.
+- **Remove** drops the extension and takes it off the list; a library loaded at start leaves with
+  the next deploy. PostgreSQL refuses to drop one a table still uses.
+
+Extensions the image does not ship (Citus, PGroonga, pg_net, pgmq) need a custom image; that is
+coming with custom images for databases.
+
 
 A Postgres or Redis (Valkey) service has a **Database** tab next to Overview. It works inside the
 database's own container ([ADR 0026](../adr/0026-database-browser.md)): no port is opened and
 nothing is installed on your computer. The sheet widens while the tab is open, so the data has room.
 
-## Data
+## Browse, query and check
+
+### Data
 
 **Postgres.** The tables (and views) are on the left, grouped by schema, with an estimate of their
 rows. The chosen table shows 50 rows a page with each column's name and type, the primary key
@@ -24,7 +70,7 @@ JSON indented, a hash or a sorted set as a table, a list with its indexes, a str
 an image as an image. Binary values say what they are ("PNG image · 14 KB") instead of showing
 bytes. A string can be edited, any key can get an expiry or lose it, and **+ Key** creates one.
 
-## Query
+### Query
 
 SQL for Postgres (several statements run in one transaction; the last one's result is shown), a
 command for Redis (`HGETALL session:9`, `SCAN 0 MATCH user:* COUNT 100`). ⌘↵ runs it.
@@ -36,7 +82,7 @@ click. Writing needs a project admin and is recorded in the audit log (without t
 stops after 30 seconds; a result larger than the browser takes is shortened and says so. The last 20
 queries are kept in this browser under **History**.
 
-## Health
+### Health
 
 Findings first, in words, each with its fix where there is one:
 
@@ -57,14 +103,13 @@ keys, clients, persistence, the most called commands and each database.
 **Turn On** stages the change to its start command (blue, like any change); deploy it, then **Turn
 On** again creates the extension.
 
-## Settings → Database
+### Settings → Database
 
 **Credentials** (user, password shown on request, database; each copyable), **Password** (reset it in
 the database and every service that uses it, see [database passwords](database-passwords.md)), and
-for Postgres **Extensions**: the installed ones, then every one the image ships, searchable, with
-**Install** and **Remove** (PostgreSQL refuses to remove one that a table still uses).
+for Postgres **Extensions** (above).
 
-## API
+### API
 
 All under `/api/v1/services/{id}/database/…?environment={env}`:
 

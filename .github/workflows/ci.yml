@@ -48,6 +48,24 @@ jobs:
           docker compose -f deploy/production/compose.yaml --env-file /tmp/env config -q
           docker compose -f deploy/production/node-compose.yaml --env-file /tmp/env config -q
 
+  postgres-image:
+    # The PostgreSQL image Servera ships (ADR 0027): built and tested for the newest major on every
+    # change to it; the release workflow builds and tests every major.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changed
+        with:
+          filters: |
+            image:
+              - images/postgres/**
+              - scripts/pg-image-test.sh
+      - if: steps.changed.outputs.image == 'true'
+        run: docker build --build-arg PG_MAJOR=18 -t servera-postgres-test:18 images/postgres
+      - if: steps.changed.outputs.image == 'true'
+        run: scripts/pg-image-test.sh servera-postgres-test:18 18
+
   web:
     runs-on: ubuntu-latest
     defaults:

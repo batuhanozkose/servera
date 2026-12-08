@@ -80,9 +80,9 @@ export function CommandPalette({
     create.mutate({ input: { template: 'bucket' }, deploy: false }) // the server creates the bucket
   }
 
-  const createTemplate = (t: Template) => {
+  const createTemplate = (t: Template, version?: string) => {
     if (create.isPending) return
-    create.mutate({ input: { template: t.key }, deploy: false }) // the server deploys templates itself
+    create.mutate({ input: { template: t.key, version }, deploy: false }) // the server deploys templates itself
   }
 
   return (
@@ -127,19 +127,37 @@ export function CommandPalette({
                 </Group>
                 <Group heading="Databases">
                   {templates.isPending && <p className="px-3 py-2 text-[13px] text-fg-muted">Loading templates…</p>}
-                  {templates.data?.map((t) => (
-                    <Item key={t.key} value={`database ${t.name} ${t.key}`} onSelect={() => createTemplate(t)}>
+                  {templates.data?.flatMap((t) => [
+                    <Item key={t.key} value={`database ${t.name} ${t.key} ${t.versions?.[0] ?? ''}`} onSelect={() => createTemplate(t)}>
                       <ServiceIcon service={{ template: t.key, icon: t.icon, kind: 'database' }} size="sm" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{t.name}</span>
+                        <span className="block truncate">
+                          {t.name}
+                          {t.versions?.[0] && <span className="ml-1.5 text-fg-subtle">{t.versions[0]}</span>}
+                        </span>
                         <span className="block truncate text-xs text-fg-subtle">{t.description}</span>
                       </span>
                       <Badge tone={COPYLEFT_OR_SOURCE_AVAILABLE.test(t.license) ? 'warning' : 'neutral'}>{t.license}</Badge>
-                      {create.isPending && create.variables?.input.template === t.key && (
+                      {create.isPending && create.variables?.input.template === t.key && !create.variables.input.version && (
                         <span className="text-xs text-fg-muted">Creating…</span>
                       )}
-                    </Item>
-                  ))}
+                    </Item>,
+                    // Older majors, for apps that need one: offered once the person searches.
+                    ...(search.trim()
+                      ? (t.versions ?? []).slice(1).map((v) => (
+                          <Item key={`${t.key}-${v}`} value={`database ${t.name} ${t.key} ${v}`} onSelect={() => createTemplate(t, v)}>
+                            <ServiceIcon service={{ template: t.key, icon: t.icon, kind: 'database' }} size="sm" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">
+                                {t.name} <span className="text-fg-subtle">{v}</span>
+                              </span>
+                              <span className="block truncate text-xs text-fg-subtle">An earlier major, for apps that need it</span>
+                            </span>
+                            {create.isPending && create.variables?.input.version === v && <span className="text-xs text-fg-muted">Creating…</span>}
+                          </Item>
+                        ))
+                      : []),
+                  ])}
                 </Group>
                 <Group heading="Storage">
                   <Item value="bucket s3 object storage files uploads" onSelect={createBucket}>

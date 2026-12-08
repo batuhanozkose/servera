@@ -247,7 +247,7 @@ export interface ServiceChanges {
   deploymentId: UUID | null
   variables: VariableChange[]
   shared: VariableChange[]
-  settings: Array<'source' | 'build' | 'deploy' | 'networking'>
+  settings: Array<'source' | 'build' | 'deploy' | 'networking' | 'database'>
   /** The deployment kept a copy of its variables, so variable changes can be discarded. */
   variablesRestorable: boolean
 }
@@ -570,6 +570,8 @@ export interface CanvasService {
   variablesChanged: boolean
   /** How many changes wait for the next deploy (variables, shared variables, settings sections). */
   changes: number
+  /** The settings differ from the deployed ones (the server's verdict, start libraries included). */
+  settingsChanged?: boolean
   /** What works but needs a person: amber (experience.md, "Attention"). */
   attention: Attention[]
 }
@@ -683,6 +685,8 @@ export interface Template {
   license: string
   port: number
   mountPath: string
+  /** Versions a new database can run, newest (the default) first. */
+  versions?: string[]
 }
 
 // ---- log streams ----
@@ -709,6 +713,8 @@ export interface RuntimeLogLine {
 export interface CreateServiceInput {
   name?: string
   template?: string
+  /** A database template's version (PostgreSQL 16, 17, 18); the newest when empty. */
+  version?: string
   source?: SourceConfig
   variables?: Record<string, string>
   canvasX?: number
@@ -1167,6 +1173,11 @@ export interface DBExtension {
   version: string
   installed: string | null
   comment: string | null
+  category: string
+  /** Loaded when PostgreSQL starts: turning it on takes a deploy. */
+  preload: boolean
+  /** The service asks for it; Servera creates it after each deploy if missing. */
+  declared: boolean
 }
 
 /** A Redis value as the browser shows it: text, or what kind of bytes it holds. */

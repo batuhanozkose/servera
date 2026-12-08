@@ -9,6 +9,7 @@ import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { useIsOwner, useVariables } from '@/lib/queries'
 import type { DBExtension } from '@/lib/types'
 import { Setting } from '../service/settings/primitives'
@@ -58,9 +59,25 @@ export function ConnectionSetting({ ctx }: { ctx: ServicePanelContext }) {
   )
 }
 
+/** The order categories are offered in; an image's other extensions come last, as Other. */
+const CATEGORIES = [
+  'AI & search',
+  'Geography',
+  'Time series & analytics',
+  'Graph',
+  'Jobs & partitions',
+  'Monitoring & tuning',
+  'Security',
+  'Foreign data',
+  'Languages & development',
+  'Data types',
+  'Other',
+]
+
 /**
- * Postgres extensions: the installed ones first, then every one the image ships, searchable.
- * pg_stat_statements is loaded at start; turning it on may need a deploy, which is staged.
+ * Postgres extensions (ADR 0027): installed and waiting ones first, then every one the image ships,
+ * by category and searchable. One that loads when PostgreSQL starts is a change to deploy; Servera
+ * creates it once the deployment is live.
  */
 export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
   const { service, deployment } = ctx.node
@@ -71,6 +88,7 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
   const key = ['service', service.id, envId, 'db', 'extensions']
   const exts = useQuery({ queryKey: key, queryFn: () => api.dbExtensions(service.id, envId), enabled: running })
   const [q, setQ] = useState('')
+  const [category, setCategory] = useState<string>()
   const [all, setAll] = useState(false)
   const [remove, setRemove] = useState<DBExtension>()
   const set = useMutation({
@@ -80,23 +98,31 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
       setRemove(undefined)
       if (r.pendingDeploy) {
         ctx.markPending()
-        toast.info(r.message)
+        toast.info(`${v.name}: ${r.message}`)
       } else toast.success(`${v.name} ${v.install ? 'installed' : 'removed'}`)
       void qc.invalidateQueries({ queryKey: key })
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
   const list = exts.data ?? []
-  const installed = list.filter((e) => e.installed)
-  const available = list.filter((e) => !e.installed && (e.name.includes(q.toLowerCase()) || (e.comment ?? '').toLowerCase().includes(q.toLowerCase())))
-  const shownAvailable = all || q ? available : available.slice(0, 6)
+  const mine = list.filter((e) => e.installed || e.declared)
+  const others = list.filter((e) => !e.installed && !e.declared)
+  const categories = CATEGORIES.filter((c) => others.some((e) => e.category === c))
+  const query = q.toLowerCase()
+  const available = others
+    .filter((e) => !category || e.category === category)
+    .filter((e) => !query || e.name.includes(query) || (e.comment ?? '').toLowerCase().includes(query))
+    .sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || a.name.localeCompare(b.name))
+  const shown = all || q || category ? available : available.slice(0, 8)
 
   const row = (e: DBExtension, action: React.ReactNode) => (
     <li key={e.name} className="flex items-center gap-3 px-4 py-2.5">
       <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-2 text-[13.5px] font-medium">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-[13.5px] font-medium">
           {e.name}
           <span className="text-[11.5px] font-normal text-fg-subtle">{e.installed ?? e.version}</span>
+          {e.preload && <span className="text-[11.5px] font-normal text-fg-muted">Loads at start</span>}
+          {e.declared && !e.installed && <span className="text-[11.5px] font-medium text-change">Waiting for a deploy</span>}
         </p>
         {e.comment && <p className="truncate text-[12.5px] text-fg-muted">{e.comment}</p>}
       </div>
@@ -104,7 +130,11 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
     </li>
   )
   return (
-    <Setting title="Extensions" description="Features PostgreSQL adds per database: pgcrypto, uuid-ossp, pg_trgm, and more." keywords="extension install pgcrypto uuid trigram postgis">
+    <Setting
+      title="Extensions"
+      description="Features PostgreSQL adds per database: pgvector, PostGIS, pg_cron, TimescaleDB and many more. Servera keeps the ones you install."
+      keywords="extension install pgvector vector postgis timescaledb pg_cron cron pgcrypto uuid trigram"
+    >
       {!running ? (
         <p className="text-[13px] text-fg-muted">Start the database to manage its extensions.</p>
       ) : exts.isError ? (
@@ -114,7 +144,7 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <div className="flex flex-col gap-3">
           <ul className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
-            {installed.map((e) =>
+            {mine.map((e) =>
               row(
                 e,
                 e.name !== 'plpgsql' && (
@@ -130,13 +160,29 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder={`Find among ${list.length - installed.length} available`}
+              placeholder={`Find among ${others.length} available`}
               aria-label="Find an extension"
               className="h-9 w-full rounded-[10px] bg-surface-2 pr-3 pl-9 text-[13px] outline-none focus:ring-2 focus:ring-accent/40"
             />
           </label>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories">
+            {[undefined, ...categories].map((c) => (
+              <button
+                key={c ?? 'all'}
+                type="button"
+                aria-pressed={category === c}
+                onClick={() => setCategory(c)}
+                className={cn(
+                  'h-7 rounded-[8px] px-2.5 text-[12.5px] transition-colors',
+                  category === c ? 'bg-surface-3 font-medium text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                )}
+              >
+                {c ?? 'All'}
+              </button>
+            ))}
+          </div>
           <ul className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
-            {shownAvailable.map((e) =>
+            {shown.map((e) =>
               row(
                 e,
                 <Button
@@ -152,7 +198,7 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
             )}
             {available.length === 0 && <li className="px-4 py-3 text-[13px] text-fg-muted">No extension matches.</li>}
           </ul>
-          {!all && !q && available.length > shownAvailable.length && (
+          {!all && !q && !category && available.length > shown.length && (
             <button type="button" onClick={() => setAll(true)} className="self-start text-[12.5px] text-fg-muted hover:text-fg">
               Show all {available.length}
             </button>
@@ -163,7 +209,11 @@ export function ExtensionsSetting({ ctx }: { ctx: ServicePanelContext }) {
         open={!!remove}
         onOpenChange={(o) => !o && setRemove(undefined)}
         title={`Remove ${remove?.name}?`}
-        description="Its functions and types leave the database. PostgreSQL refuses if a table still uses them."
+        description={
+          remove?.preload
+            ? 'Its functions and types leave the database, and it stops loading at start with the next deploy. PostgreSQL refuses if a table still uses it.'
+            : 'Its functions and types leave the database. PostgreSQL refuses if a table still uses them.'
+        }
         confirmLabel="Remove"
         danger
         loading={set.isPending}

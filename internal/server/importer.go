@@ -368,14 +368,21 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 			// data directory layout.
 			delete(sp.vars, "PGDATA")
 			if t == "postgres" {
-				sp.vars["PGDATA"] = "/var/lib/postgresql/18/docker"
+				// Servera's image (set in applyImport), with the collation Railway's databases use,
+				// so the app sorts as it did (ADR 0027).
+				sp.vars["PGDATA"] = "/var/lib/postgresql/" + pgLatest + "/docker"
+				sp.vars["POSTGRES_INITDB_ARGS"] = "--locale=en_US.UTF-8 --encoding=UTF8"
 			}
 			if t == "valkey" {
 				if _, ok := sp.vars["REDIS_PASSWORD"]; !ok {
 					sp.Warnings = append(sp.Warnings, "REDIS_PASSWORD not found; set it before the first deploy")
 				}
 			}
-			sp.Warnings = append(sp.Warnings, fmt.Sprintf("Railway image %s mapped to %s", rs.Source.Image, tpl.Image))
+			to := tpl.Image
+			if t == "postgres" {
+				to = "Servera's PostgreSQL " + pgLatest
+			}
+			sp.Warnings = append(sp.Warnings, fmt.Sprintf("Railway image %s mapped to %s", rs.Source.Image, to))
 		} else {
 			sp.Config.Source = model.SourceConfig{Type: model.SourceImage, Image: rs.Source.Image}
 		}
@@ -582,6 +589,9 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 	layout := importLayout(plan)
 	for _, id := range order {
 		sp := services[id].plan
+		if sp.Template == "postgres" {
+			sp.Config.Source.Image = s.postgresImage(pgLatest)
+		}
 		ns := NewService{ProjectID: p.ID, Name: sp.Name, Kind: sp.Kind, Template: sp.Template, Config: sp.Config,
 			CanvasX: layout[id][0], CanvasY: layout[id][1]}
 		if sp.Kind == "database" {
@@ -666,6 +676,9 @@ func importLayout(plan *ImportPlan) map[string][2]float64 {
 // environment has its own, e.g. a different branch), variables, domains and TCP proxies.
 func (s *Server) importInstance(ctx context.Context, p Project, env Environment, main bool, sv Service, sp *ImportServicePlan) error {
 	cfg := sp.Config
+	if sp.Template == "postgres" && cfg.Source.Image == "" {
+		cfg.Source.Image = s.postgresImage(pgLatest)
+	}
 	if cfg.Networking.Port == 0 && sp.DomainPort > 0 {
 		cfg.Networking.Port = sp.DomainPort
 	}

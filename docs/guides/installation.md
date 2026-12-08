@@ -26,7 +26,12 @@ sudo bash install.sh --version v0.4.0 \
 ```
 
 The registry flags are needed only while the images are private (see [Upgrading](upgrading.md#private-images)).
-`--build` builds the images from source instead (with `--repo`/`--ref`).
+`--build` builds the images from source instead (with `--repo`/`--ref`), Servera's PostgreSQL images
+for 16, 17 and 18 included (a few minutes the first time, cached after).
+
+New PostgreSQL databases run Servera's own image (`servera-postgres:<major>-<version>`,
+[ADR 0027](../adr/0027-database-images.md)), pulled from the same registry as Servera; the installer
+sets `SERVERA_POSTGRES_IMAGE` accordingly, and a mirror can be named there.
 
 ### Servers without internet access or a public address
 

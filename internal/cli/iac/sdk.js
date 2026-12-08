@@ -80,7 +80,7 @@ const DEFAULT_PORTS = { postgres: 5432, mysql: 3306, valkey: 6379, mongo: 27017 
 
 function toDocService(s) {
   const o = s.options;
-  const known = ["source", "build", "deploy", "networking", "backup", "variables", "domains", "volumes", "tcpProxies", "tcpProxy"];
+  const known = ["source", "build", "deploy", "networking", "backup", "variables", "domains", "volumes", "tcpProxies", "tcpProxy", "version", "extensions"];
   for (const k of Object.keys(o)) {
     if (!known.includes(k)) throw new Error(`${s.name}: unknown option "${k}" (one of ${known.join(", ")})`);
   }
@@ -93,6 +93,11 @@ function toDocService(s) {
     } else throw new Error(`${s.name}: source needs "repo" or "image"`);
   }
   for (const k of ["build", "deploy", "networking", "backup"]) if (o[k]) config[k] = o[k];
+  if (o.extensions) {
+    if (s.template !== "postgres") throw new Error(`${s.name}: extensions are for Postgres databases`);
+    config.database = { extensions: [...o.extensions].sort() };
+  }
+  if (o.version !== undefined && s.template !== "postgres") throw new Error(`${s.name}: version is for Postgres databases`);
 
   const domains = (o.domains || []).map((d) => {
     if (typeof d === "string") return d === "generated" ? { generated: true } : { hostname: d };
@@ -106,6 +111,7 @@ function toDocService(s) {
   }
   return clean({
     template: s.template || undefined,
+    version: o.version !== undefined ? String(o.version) : undefined,
     config: Object.keys(config).length ? config : undefined,
     variables: o.variables,
     domains: domains.length ? domains : undefined,

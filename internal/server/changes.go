@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -71,6 +72,10 @@ func (s *Server) serviceChanges(ctx context.Context, sv Service, envID uuid.UUID
 		if now[k] != then[k] {
 			out.Settings = append(out.Settings, k)
 		}
+	}
+	// Declared extensions need a deploy only when the libraries loaded at start change (ADR 0027).
+	if !slices.Equal(pgPreloads(inst.Config), pgPreloads(base)) {
+		out.Settings = append(out.Settings, "database")
 	}
 	vars, err := s.store.ListVariables(ctx, envID, nil, true)
 	if err != nil {

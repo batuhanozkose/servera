@@ -306,6 +306,10 @@ func (s *Server) retryOffsite(ctx context.Context, target offsite.Target) {
 	}
 }
 
+// walShippers is how many databases ship their WAL at the same time: one slow database (a large
+// backlog, a slow link) must not hold back the others' recovery point.
+const walShippers = 4
+
 // shipWAL asks every node running a Postgres service to copy new WAL segments off-site
 // and prune old ones.
 func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
@@ -313,6 +317,8 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 	if err != nil {
 		return
 	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, walShippers)
 	for _, d := range deps {
 		if d.NodeID == nil || !s.hub.Online(*d.NodeID) {
 			continue
@@ -321,22 +327,28 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 		if err != nil || engineOf(sv.Template) != "postgres" || !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") {
 			continue
 		}
-		retain := d.Config.Defaults().Backup.RetentionDays + 1
-		req := protocol.ShipWALRequest{Container: workloadName(sv.Slug, d.ID, 0), ArchiveDir: walArchiveDir,
-			Prefix: walPrefix(d.ServiceID, d.EnvironmentID), RetainDays: retain, Offsite: target}
-		var res protocol.ShipWALResult
-		cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		err = s.hub.RequestOK(cctx, *d.NodeID, protocol.RequestShipWAL, req, nil, &res)
-		cancel()
-		msg := ""
-		if err != nil {
-			msg = err.Error()
-			s.log.Warn("WAL shipping failed", "service", sv.Name, "err", err)
-		}
-		if target != nil || err != nil {
-			_ = s.store.SetWALShipping(ctx, d.ServiceID, d.EnvironmentID, res.LastShipped, msg)
-		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(d Deployment, sv Service) {
+			defer func() { <-slots; wg.Done() }()
+			retain := d.Config.Defaults().Backup.RetentionDays + 1
+			req := protocol.ShipWALRequest{Container: workloadName(sv.Slug, d.ID, 0), ArchiveDir: walArchiveDir,
+				Prefix: walPrefix(d.ServiceID, d.EnvironmentID), RetainDays: retain, Offsite: target}
+			var res protocol.ShipWALResult
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			err := s.hub.RequestOK(cctx, *d.NodeID, protocol.RequestShipWAL, req, nil, &res)
+			cancel()
+			msg := ""
+			if err != nil {
+				msg = err.Error()
+				s.log.Warn("WAL shipping failed", "service", sv.Name, "err", err)
+			}
+			if target != nil || err != nil {
+				_ = s.store.SetWALShipping(ctx, d.ServiceID, d.EnvironmentID, res.LastShipped, msg)
+			}
+		}(d, sv)
 	}
+	wg.Wait()
 }
 
 // ---- point-in-time recovery ----------------------------------------------------------------
@@ -373,8 +385,17 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 	if err != nil {
 		return Service{}, err
 	}
+	// The source's own image: a base backup is files of one PostgreSQL build, and they must be read
+	// by the same major with the same collation library (ADR 0027).
 	cfg := inst.Config
-	cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: tpl.Image}
+	image := cfg.Source.Image
+	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.Image != "" {
+		image = dep.Image
+	}
+	if image == "" {
+		image = s.postgresImage(pgLatest)
+	}
+	cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: image}
 	if !strings.Contains(cfg.Deploy.StartCommand, "archive_mode=on") {
 		cfg.Deploy.StartCommand = tpl.command
 	}
@@ -408,7 +429,7 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 	offTarget, _ := s.backupTarget(ctx)
 	identity, _, _ := s.backupIdentity(ctx)
 	req := protocol.PITRRequest{
-		Image: tpl.Image, Volume: vols[0].DockerName(), MountPath: tpl.MountPath, PGData: postgresPGData,
+		Image: image, Volume: vols[0].DockerName(), MountPath: tpl.MountPath, PGData: pgDataOf(values),
 		TargetTime: target.UTC().Format(time.RFC3339), BaseLocation: base.Location, BaseSHA256: base.SHA256,
 		BaseOffsite: s.offsiteRef(ctx, base), SourceArchiveDir: walArchiveDir, Identity: identity,
 	}
@@ -440,6 +461,15 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 }
 
 const postgresPGData = "/var/lib/postgresql/18/docker"
+
+// pgDataOf is a Postgres service's data directory, from its variables (16 and 17 live in their own
+// /var/lib/postgresql/<major>/docker, ADR 0027).
+func pgDataOf(vars map[string]string) string {
+	if v := vars["PGDATA"]; v != "" {
+		return v
+	}
+	return postgresPGData
+}
 
 // ---- API ---------------------------------------------------------------------------------
 

@@ -860,6 +860,9 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		// Changes counts what waits for the next deploy: changed variables (own and shared)
 		// and settings sections.
 		Changes int `json:"changes"`
+		// SettingsChanged: the service's settings differ from the deployed ones, start libraries of
+		// declared extensions included (ADR 0027).
+		SettingsChanged bool `json:"settingsChanged"`
 		// Attention lists what works but needs a person (attention.go).
 		Attention []Attention `json:"attention"`
 	}
@@ -888,14 +891,18 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		for i := range latest {
 			if latest[i].ServiceID == sv.ID {
 				d := latest[i]
+				// The canvas compares the service's settings with the ones deployed, not with what the
+				// deployment runs (railway.json merged in, start libraries added).
+				d.Config = d.Settings
 				n.Deployment = &d
 				if d.Status != "removed" && sv.Kind != "bucket" {
 					n.VariablesChanged = variablesChangedSince(vars, sv.ID, hashes[d.ID], d.CreatedAt)
-					now, then := configSections(inst.Config), configSections(d.Config)
-					settingsChanged := false
+					now, then := configSections(inst.Config), configSections(d.Settings)
+					settingsChanged := !slices.Equal(pgPreloads(inst.Config), pgPreloads(d.Settings))
 					for _, k := range settingsSections {
 						settingsChanged = settingsChanged || now[k] != then[k]
 					}
+					n.SettingsChanged = settingsChanged
 					// Only services with something waiting pay for the detailed count.
 					if n.VariablesChanged || settingsChanged {
 						if c, _, err := s.serviceChanges(r.Context(), sv, envID); err == nil {
@@ -944,6 +951,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name      string              `json:"name"`
 		Template  string              `json:"template"`
+		Version   string              `json:"version"` // a database template's version (Postgres 16, 17, 18)
 		Source    *model.SourceConfig `json:"source"`
 		Variables map[string]string   `json:"variables"`
 		CanvasX   float64             `json:"canvasX"`
@@ -974,9 +982,12 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 		if ns.Name == "" {
 			ns.Name = t.Name
 		}
-		ns.Config = t.config()
-		slug := model.Slugify(ns.Name)
-		ns.Variables = t.variables(slug)
+		cfg, vars, err := s.instantiate(t, in.Version, model.Slugify(ns.Name), "")
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		ns.Config, ns.Variables = cfg, vars
 	} else {
 		if in.Source != nil {
 			ns.Config.Source = *in.Source
@@ -1315,6 +1326,16 @@ func (s *Server) enqueueDeployment(ctx context.Context, serviceID, envID uuid.UU
 	}
 	if err := s.store.CreateDeployment(ctx, &d); err != nil {
 		return d, err
+	}
+	// A Postgres deployment runs with the start libraries its declared extensions need (ADR 0027);
+	// the person's settings stay what pending changes compare with.
+	if sv, err := s.store.GetService(ctx, serviceID); err == nil {
+		if eff := effectiveConfig(sv, d.Config); eff.Deploy.StartCommand != d.Config.Deploy.StartCommand {
+			if err := s.store.SetDeploymentConfig(ctx, d.ID, eff); err != nil {
+				return d, err
+			}
+			d.Config = eff
+		}
 	}
 	s.deployer.kick()
 	return d, nil

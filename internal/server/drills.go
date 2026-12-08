@@ -142,8 +142,8 @@ func (s *Server) drill(ctx context.Context, sv Service, envID uuid.UUID, engine 
 	image := ""
 	if dep, err := s.store.ActiveDeployment(ctx, sv.ID, envID); err == nil && dep.Image != "" {
 		image = dep.Image
-	} else if t, ok := templateByKey(sv.Template); ok {
-		image = t.Image
+	} else if inst, err := s.store.GetInstance(ctx, sv.ID, envID); err == nil && inst.Config.Source.Image != "" {
+		image = inst.Config.Source.Image // the image the database runs, so the backup is read by the same build
 	}
 	if image == "" {
 		return nil, errors.New("cannot tell which image to restore into")

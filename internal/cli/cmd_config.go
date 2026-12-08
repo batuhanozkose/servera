@@ -31,7 +31,9 @@ type iacDoc struct {
 }
 
 type iacService struct {
-	Template   string            `json:"template,omitempty"`
+	Template string `json:"template,omitempty"`
+	Version  string `json:"version,omitempty"` // a new Postgres database's major
+
 	Config     map[string]any    `json:"config,omitempty"`
 	Variables  map[string]string `json:"variables,omitempty"`
 	Domains    []iacDomain       `json:"domains,omitempty"`
@@ -226,6 +228,9 @@ func plan(ctx context.Context, live *liveEnv, doc iacDoc, prune bool) []iacActio
 			detail := "empty service"
 			if want.Template != "" {
 				body["template"], detail = templateKey(want.Template), "template "+want.Template
+				if want.Version != "" {
+					body["version"], detail = want.Version, detail+" "+want.Version
+				}
 			} else if src, ok := want.Config["source"].(map[string]any); ok {
 				body["source"] = src
 				detail = fmt.Sprintf("%v source %v", src["type"], firstNonEmpty(fmt.Sprint(src["repo"]), fmt.Sprint(src["image"])))

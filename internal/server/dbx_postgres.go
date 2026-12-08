@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -764,30 +765,12 @@ func (s *Server) pgAction(ctx context.Context, t *dbTarget, action, table string
 	return "", validationError{fmt.Errorf("unknown action %q", action)}
 }
 
-// pgEnableStatements turns query statistics on: the library must be loaded at start (a change
-// to the start command, deployed like any other), then the extension created.
+// pgEnableStatements turns query statistics on: pg_stat_statements is declared, loaded at start
+// (a deploy, for a database started before Servera loaded it) and created.
 func (s *Server) pgEnableStatements(ctx context.Context, t *dbTarget) (string, error) {
-	inst, err := s.store.GetInstance(ctx, t.sv.ID, t.env.ID)
-	if err != nil {
-		return "", err
-	}
-	cmd := inst.Config.Deploy.StartCommand
-	if !strings.Contains(cmd, "pg_stat_statements") {
-		if !strings.Contains(cmd, "exec docker-entrypoint.sh postgres") {
-			return "", validationError{errors.New("this database has its own start command: add " + preloadStatements + " to it in Settings → Deploy")}
-		}
-		cfg := inst.Config
-		cfg.Deploy.StartCommand = strings.Replace(cmd, "exec docker-entrypoint.sh postgres", "exec docker-entrypoint.sh postgres "+preloadStatements, 1)
-		if err := s.store.UpdateInstanceConfig(ctx, t.sv.ID, t.env.ID, cfg); err != nil {
-			return "", err
-		}
-		return "pending-deploy", nil
-	}
-	if _, _, err := s.pgRun(ctx, t, "create extension if not exists pg_stat_statements;\n", 30*time.Second); err != nil {
-		if strings.Contains(err.Error(), "shared_preload_libraries") {
-			return "pending-deploy", nil
-		}
-		return "", err
+	msg, err := s.pgInstallExtension(ctx, t, "pg_stat_statements")
+	if err != nil || msg != "" {
+		return msg, err
 	}
 	return "Query statistics are on.", nil
 }
@@ -797,19 +780,39 @@ type pgExtension struct {
 	Version   string  `json:"version"`
 	Installed *string `json:"installed"`
 	Comment   *string `json:"comment"`
+	Category  string  `json:"category"`
+	// Preload: it is loaded at start, so turning it on takes a deploy. Declared: the service asks
+	// for it (it is created after each deploy if missing).
+	Preload  bool `json:"preload"`
+	Declared bool `json:"declared"`
 }
 
 func (s *Server) pgExtensions(ctx context.Context, t *dbTarget) ([]pgExtension, error) {
 	out, _, err := s.pgRun(ctx, t, `\pset tuples_only on
 \pset format unaligned
 select coalesce(json_agg(json_build_object('name', name, 'version', default_version, 'installed', installed_version, 'comment', comment) order by name), '[]')
-from pg_available_extensions;
+from pg_available_extensions where name !~ '-[0-9]+$';
 `, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
 	var exts []pgExtension
-	return exts, json.Unmarshal([]byte(strings.TrimSpace(out)), &exts)
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &exts); err != nil {
+		return nil, err
+	}
+	var declared []string
+	if inst, err := s.store.GetInstance(ctx, t.sv.ID, t.env.ID); err == nil && inst.Config.Database != nil {
+		declared = inst.Config.Database.Extensions
+	}
+	for i := range exts {
+		info := pgCatalog[exts[i].Name]
+		exts[i].Category, exts[i].Preload = info.Category, info.Preload != ""
+		if exts[i].Category == "" {
+			exts[i].Category = "Other"
+		}
+		exts[i].Declared = slices.Contains(declared, exts[i].Name)
+	}
+	return exts, nil
 }
 
 var extName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
@@ -818,18 +821,8 @@ func (s *Server) pgSetExtension(ctx context.Context, t *dbTarget, name string, i
 	if !extName.MatchString(name) {
 		return "", validationError{fmt.Errorf("invalid extension name %q", name)}
 	}
-	if install && name == "pg_stat_statements" {
-		return s.pgEnableStatements(ctx, t)
+	if install {
+		return s.pgInstallExtension(ctx, t, name)
 	}
-	sql := "create extension if not exists " + pgIdent(name) + ";\n"
-	if !install {
-		sql = "drop extension if exists " + pgIdent(name) + ";\n"
-	}
-	if _, _, err := s.pgRun(ctx, t, sql, 60*time.Second); err != nil {
-		if !install && strings.Contains(err.Error(), "depend") {
-			return "", conflictError{errors.New(err.Error() + "\nRemove what depends on it first.")}
-		}
-		return "", err
-	}
-	return "", nil
+	return "", s.pgRemoveExtension(ctx, t, name)
 }

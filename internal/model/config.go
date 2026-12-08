@@ -19,6 +19,14 @@ type ServiceConfig struct {
 	Deploy     DeployConfig     `json:"deploy"`
 	Networking NetworkingConfig `json:"networking"`
 	Backup     BackupConfig     `json:"backup"`
+	Database   *DatabaseConfig  `json:"database,omitempty"`
+}
+
+// DatabaseConfig is what a database template's service declares about itself (ADR 0027).
+type DatabaseConfig struct {
+	// Extensions are the PostgreSQL extensions the database must have. Those that load at start
+	// are added to its start command; after each deploy Servera creates the ones that are missing.
+	Extensions []string `json:"extensions,omitempty"`
 }
 
 // Source types.
@@ -131,8 +139,17 @@ var (
 )
 
 // Validate checks a config for errors a user can fix.
+var extensionName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
+
 func (c ServiceConfig) Validate() error {
 	var errs []error
+	if c.Database != nil {
+		for _, e := range c.Database.Extensions {
+			if !extensionName.MatchString(e) {
+				errs = append(errs, fmt.Errorf("database.extensions: %q is not an extension name", e))
+			}
+		}
+	}
 	switch c.Source.Type {
 	case SourceRepo:
 		if c.Source.Repo == "" {

@@ -1,0 +1,75 @@
+# 0027. Servera's database images, declared extensions, stable collation and rebuilds
+
+- **Status:** Accepted
+- **Date:** 2026-12-09
+
+## Context
+
+A database is only as useful as what its image ships. Postgres ran `postgres:18-alpine`: PostgreSQL
+and its own contrib modules, nothing else. pgvector, PostGIS, pg_cron and TimescaleDB, which many
+projects need, could not be installed. Alpine also hides a trap: musl has no locale support, so text
+sorts by byte order whatever the database's collation says; moving such a database to a glibc image
+would silently change the order its text indexes were built in and corrupt them. Every project's
+needs are different; the platform cannot be the reason one is not met.
+
+## Decision
+
+1. **Servera's PostgreSQL images.** `servera-postgres:<major>` for 16, 17 and 18: the official
+   Debian image, unchanged (same entrypoint, variables and data layout), with the extensions people
+   reach for from PostgreSQL's own apt repository: pgvector, PostGIS (raster, topology, SFCGAL),
+   pgRouting, H3, pg_cron, pg_partman, TimescaleDB (the Apache-licensed edition that the repository
+   ships), Apache AGE, pg_repack, pgaudit, hypopg, pg_hint_plan, pg_qualstats, pg_stat_kcache,
+   pg_wait_sampling, plpgsql_check, pldebugger, wal2json, pg_failover_slots, http, pg_ivm, RUM,
+   orafce, ip4r, prefix, unit, semver, periods, tdigest, hll, set_user, pgTAP, pg_uuidv7, the MySQL,
+   SQL Server and OGR foreign data wrappers, PL/Python and PL/Perl, plus everything in contrib. A
+   test creates every one of them in each major. The image is about 1.3 GB (the official one 0.7 GB;
+   PostGIS and GDAL are most of the difference), pulled once per server.
+2. **Built, signed and pinned like Servera itself.** The release workflow builds them for amd64 and
+   arm64 with SBOM and provenance, signs them, and tags `<major>-<servera version>`; installs built
+   from source build them locally. A database keeps the image it was deployed with: a new Servera
+   version makes its image an *available update*, applied as a change like any other, never a
+   surprise restart.
+3. **Version choice and a collation that never moves.** A new Postgres can be 16, 17 or 18 (18 by
+   default). It is initialised with PostgreSQL's builtin `C.UTF-8` collation (17 and 18; 16 uses
+   glibc's `C.UTF-8`): code-point order, independent of the operating system, so no image or OS
+   update can ever invalidate a text index. Sorting by a human language stays available per column or
+   query with ICU collations. A database imported from Railway keeps the source's collation
+   (`en_US.UTF-8`), so the imported app sorts exactly as before.
+4. **Extensions are declared.** A Postgres service lists the extensions it must have
+   (`database.extensions` in its configuration). Installing one adds it there and creates it; one
+   that must be loaded when PostgreSQL starts (pg_cron, TimescaleDB, pgaudit, pg_stat_statements,
+   pg_qualstats, pg_stat_kcache, pg_wait_sampling, set_user, pg_failover_slots) is a change to deploy:
+   Servera adds its library to the start command and, once the deployment runs, creates the
+   extension itself. Removing one drops it and takes it off the list.
+5. **Rebuilds move a database safely.** Moving to another image family (Alpine to Servera's image),
+   another major (16 to 18) or another collation goes through one mechanism: the database is made
+   read-only, a new data directory is initialised next to the current one on the same volume with
+   the new image, the data is copied into it (roles, owners and grants included) and verified by
+   counting the rows of every table on both sides, and the service is switched to it. The previous
+   directory and image stay until the person finishes the rebuild, so **Roll Back** is a restart.
+   Writes are refused only while the copy runs; reads keep working.
+6. **Any image that keeps the official contract.** A Postgres service can run a custom image (Citus,
+   ParadeDB, PGroonga, a team's own build) as long as it uses the official entrypoint, variables and
+   layout. Servera reads the image's major version before deploying it and refuses one that does not
+   match the data directory, offering a rebuild instead.
+7. **The other engines.** Redis uses Valkey's bundle image (JSON, Bloom, Search, LDAP modules); MySQL
+   offers 8.4 LTS and MariaDB; MongoDB offers its supported majors.
+
+## Alternatives considered
+
+- **Variants per need (a geo image, a time-series image):** the first project that needs vectors
+  *and* geography falls between them, and every variant is another image to build and patch.
+- **Keep Alpine and compile extensions from source:** possible, but every extension becomes ours to
+  build for every major, and the collation problem remains.
+- **The full TimescaleDB build (Timescale License):** its compression and continuous aggregates are
+  under a license that restricts offering the database as a service. The Apache edition is the
+  default; the full one runs as a custom image (`timescale/timescaledb-ha`), the person's choice.
+- **Physical upgrades (`pg_upgrade`) for majors:** faster for very large databases, but needs both
+  majors' binaries in one image and cannot change collation or image family; the logical rebuild
+  covers all three and verifies the result. `pg_upgrade` can come later for large databases.
+
+## Consequences
+
+- Images are three more artefacts per release, about 3 × 450 MB compressed in the registry.
+- Existing databases stay on their image until rebuilt; the dashboard offers the rebuild.
+- Backups, restore drills and point-in-time recovery run against the new image in their tests.

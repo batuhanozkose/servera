@@ -47,6 +47,7 @@ services:
       SERVERA_ALLOW_PRIVATE_DESTINATIONS: ${SERVERA_ALLOW_PRIVATE_DESTINATIONS:-false}
       SERVERA_PUBLIC_URL: https://${SERVERA_PANEL_DOMAIN}
       SERVERA_TLS_MODE: ${SERVERA_TLS_MODE:-acme}
+      SERVERA_POSTGRES_IMAGE: ${SERVERA_POSTGRES_IMAGE:-ghcr.io/tayfunerbilen/servera-postgres:<major>-<version>}
       SERVERA_BOOTSTRAP_NODE_NAME: ${SERVERA_NODE_NAME:-local}
       SERVERA_BOOTSTRAP_NODE_TOKEN: ${SERVERA_NODE_TOKEN:?}
     # Reachable only from this machine; public traffic goes through the edge.

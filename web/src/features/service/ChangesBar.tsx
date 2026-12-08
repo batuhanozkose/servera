@@ -13,6 +13,7 @@ const sectionNames: Record<ServiceChanges['settings'][number], string> = {
   build: 'Build',
   deploy: 'Deploy',
   networking: 'Networking',
+  database: 'Extensions loaded at start',
 }
 
 const changeWords: Record<VariableChange['change'], string> = { added: 'added', edited: 'edited', removed: 'removed' }

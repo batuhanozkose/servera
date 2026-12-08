@@ -152,6 +152,13 @@ func generateServeraTS(doc iacDoc) string {
 				delete(opts, "source") // no configured source (e.g. deployed with servera up)
 			}
 		}
+		// A database's declared extensions are an option of their own (ADR 0027).
+		if db, ok := opts["database"].(map[string]any); ok {
+			delete(opts, "database")
+			if exts, ok := db["extensions"].([]any); ok && len(exts) > 0 {
+				opts["extensions"] = exts
+			}
+		}
 		if len(s.Variables) > 0 {
 			vars := map[string]any{}
 			for k, v := range s.Variables {

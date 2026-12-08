@@ -323,6 +323,13 @@ words (the attention colours: amber to act, red when something failed, a green c
 well), each with its button, and the numbers come after. Binary values are described, never dumped.
 ([guide](../guides/databases.md))
 
+Settings → Database lists a Postgres's **Extensions**: the installed ones first, then the rest under
+category chips and a search. One that loads at start says so in small grey text; until it is
+deployed it reads "Waiting for a deploy" in the change blue, and the service shows the change on
+the canvas and in the changes bar ("Extensions loaded at start"), like any other setting. Versions
+are not a setting: **Add** offers the newest PostgreSQL, and typing a version ("postgres 16")
+shows the earlier majors, each saying what it is for.
+
 ### Moving from Railway
 
 An imported project carries its move until the person finishes it: **Moving from Railway**, a

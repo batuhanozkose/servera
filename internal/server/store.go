@@ -104,15 +104,18 @@ type ServiceInstance struct {
 }
 
 type Deployment struct {
-	ID              uuid.UUID           `json:"id"`
-	ServiceID       uuid.UUID           `json:"serviceId"`
-	EnvironmentID   uuid.UUID           `json:"environmentId"`
-	NodeID          *uuid.UUID          `json:"nodeId"`
-	Status          string              `json:"status"`
-	StatusDetail    string              `json:"statusDetail"`
-	Trigger         string              `json:"trigger"`
-	TriggeredBy     *uuid.UUID          `json:"triggeredBy"`
-	Config          model.ServiceConfig `json:"config"`
+	ID            uuid.UUID           `json:"id"`
+	ServiceID     uuid.UUID           `json:"serviceId"`
+	EnvironmentID uuid.UUID           `json:"environmentId"`
+	NodeID        *uuid.UUID          `json:"nodeId"`
+	Status        string              `json:"status"`
+	StatusDetail  string              `json:"statusDetail"`
+	Trigger       string              `json:"trigger"`
+	TriggeredBy   *uuid.UUID          `json:"triggeredBy"`
+	Config        model.ServiceConfig `json:"config"`
+	// Settings are the service's settings the deployment was made from: Config before what the
+	// source's railway.json merged in and the start libraries Servera added (ADR 0027).
+	Settings        model.ServiceConfig `json:"-"`
 	Source          DeploymentSource    `json:"source"`
 	Image           string              `json:"image"`
 	CreatedAt       time.Time           `json:"createdAt"`
@@ -1046,17 +1049,20 @@ func (s *Store) GetDomain(ctx context.Context, id uuid.UUID) (Domain, error) {
 // ---- deployments ----------------------------------------------------------------------
 
 const deploymentCols = `id,service_id,environment_id,node_id,status,status_detail,trigger,triggered_by,config,source,image,
-	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at,live_at`
+	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at,live_at,COALESCE(settings_config,config)`
 
 func scanDeployment(r pgx.Row) (Deployment, error) {
 	var d Deployment
-	var cfg, src []byte
+	var cfg, src, settings []byte
 	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.NodeID, &d.Status, &d.StatusDetail, &d.Trigger, &d.TriggeredBy,
-		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt, &d.LiveAt)
+		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt, &d.LiveAt, &settings)
 	if err != nil {
 		return d, mapErr(err)
 	}
 	if err := json.Unmarshal(cfg, &d.Config); err != nil {
+		return d, err
+	}
+	if err := json.Unmarshal(settings, &d.Settings); err != nil {
 		return d, err
 	}
 	return d, json.Unmarshal(src, &d.Source)

@@ -56,6 +56,14 @@ up() {
   for img in servera/agent:dev caddy:2.11-alpine moby/buildkit:v0.35.1; do
     docker save "$img" | docker exec -i "$NODE" docker load -q >/dev/null
   done
+  # Servera's PostgreSQL images (make pg-images): a database may be placed on node 2. Only the ones
+  # node 2 does not have yet travel.
+  for m in 16 17 18; do
+    img=servera/postgres:$m-dev
+    docker image inspect "$img" >/dev/null 2>&1 || continue
+    [ "$(inner image inspect -f '{{.Id}}' "$img" 2>/dev/null)" = "$(docker image inspect -f '{{.Id}}' "$img")" ] && continue
+    docker save "$img" | docker exec -i "$NODE" docker load -q >/dev/null
+  done
 
   SERVER_IP=$(docker inspect servera-server -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}')
   NODE_IP=$(docker inspect "$NODE" -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}')
