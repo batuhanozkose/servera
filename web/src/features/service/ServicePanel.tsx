@@ -1,10 +1,13 @@
-import { ExternalLink, Rocket, X } from 'lucide-react'
+import * as RT from '@radix-ui/react-tabs'
+import { Activity, Archive, ExternalLink, FileText, Gauge, Rocket, Settings2, SlidersHorizontal, X } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { ServiceTab } from '@/app/router'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/components/ui/Tabs'
+import { TabsContent, TabsRoot } from '@/components/ui/Tabs'
+import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
 import { useDeploy } from '@/lib/queries'
 import { serviceKindLabel } from '@/lib/serviceKind'
@@ -32,6 +35,16 @@ export interface ServicePanelContext {
 }
 
 /** The sections a service shows, in order: the first one always answers "is it OK?". */
+const sectionIcons: Partial<Record<ServiceTab, ReactNode>> = {
+  overview: <Gauge />,
+  deployments: <Rocket />,
+  logs: <FileText />,
+  variables: <SlidersHorizontal />,
+  settings: <Settings2 />,
+  backups: <Archive />,
+  metrics: <Activity />,
+}
+
 function sectionsFor(kind: string): Array<{ id: ServiceTab; label: string }> {
   if (kind === 'bucket') {
     return [
@@ -134,12 +147,13 @@ export function ServicePanel({
   return (
     <aside
       aria-label={`${service.name} inspector`}
-      className="absolute inset-y-0 right-0 z-40 flex w-[clamp(540px,46vw,820px)] flex-col border-l border-border bg-surface shadow-[-24px_0_60px_-30px_rgb(0_0_0/0.35)] animate-slide-in"
+      data-inspector
+      className="absolute top-3 right-3 bottom-3 z-40 flex w-[clamp(540px,44vw,800px)] flex-col overflow-hidden rounded-[22px] bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45),0_0_0_0.5px_var(--border-strong)] animate-slide-in"
     >
-      <header className="flex items-start gap-3.5 px-6 pt-5 pb-4">
+      <header className="flex items-start gap-4 px-7 pt-6 pb-5">
         <ServiceIcon service={service} source={config.source} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[20px] leading-tight font-semibold">{service.name}</h2>
+          <h2 className="truncate text-[24px] leading-tight font-bold">{service.name}</h2>
           <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
             <span className="shrink-0">{serviceKindLabel(service, config.source)}</span>
             {domain && (
@@ -202,14 +216,24 @@ export function ServicePanel({
         onValueChange={(v) => onTabChange(v as ServiceTab)}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <TabsList label="Service sections" className="px-6">
+        {/* A toolbar of sections, icon over label, as in a macOS settings window. */}
+        <RT.List aria-label="Service sections" className="flex items-stretch gap-1 border-b border-border px-5 pb-2">
           {tabs.map((t) => (
-            <TabsTrigger key={t.id} value={t.id}>
+            <RT.Trigger
+              key={t.id}
+              value={t.id}
+              className={cn(
+                'group flex min-w-[76px] flex-col items-center gap-1 rounded-[10px] px-3 pt-2 pb-1.5 text-[11.5px] font-medium text-fg-muted transition-colors',
+                'hover:bg-surface-2 hover:text-fg data-[state=active]:bg-surface-2 data-[state=active]:text-fg',
+                '[&_svg]:size-[18px] [&_svg]:stroke-[1.75]',
+              )}
+            >
+              {sectionIcons[t.id]}
               {t.label}
-            </TabsTrigger>
+            </RT.Trigger>
           ))}
-        </TabsList>
-        <div className="min-h-0 flex-1 overflow-hidden border-t border-border">
+        </RT.List>
+        <div className="min-h-0 flex-1 overflow-hidden">
           <TabsContent value="overview" className="h-full overflow-y-auto focus:outline-none">
             {isBucket ? <BucketTab ctx={ctx} /> : <OverviewTab ctx={ctx} onShowLogs={() => onTabChange('logs')} />}
           </TabsContent>

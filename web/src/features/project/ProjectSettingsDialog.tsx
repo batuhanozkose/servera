@@ -90,7 +90,7 @@ export function ProjectSettingsDialog({
   )
 }
 
-function GeneralSettings({ project }: { project: Project }) {
+export function GeneralSettings({ project }: { project: Project }) {
   const [name, setName] = useState(project.name)
   const [description, setDescription] = useState(project.description)
   const qc = useQueryClient()
@@ -129,7 +129,7 @@ function GeneralSettings({ project }: { project: Project }) {
   )
 }
 
-function SharedVariablesSettings({ projectId, environment }: { projectId: string; environment: Environment }) {
+export function SharedVariablesSettings({ projectId, environment }: { projectId: string; environment: Environment }) {
   const q = useSharedVariables(projectId, environment.id)
   const patch = usePatchSharedVariables(projectId, environment.id)
   return (
@@ -156,7 +156,7 @@ function SharedVariablesSettings({ projectId, environment }: { projectId: string
   )
 }
 
-function DangerZone({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
+export function DangerZone({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
   const [open, setOpen] = useState(false)
   const qc = useQueryClient()
   const navigate = useNavigate()

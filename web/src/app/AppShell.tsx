@@ -14,6 +14,7 @@ import { meQuery, useNodes, useProjects } from '@/lib/queries'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import { HeaderSlotContext, type HeaderSlots } from './headerSlotContext'
 import { Logo } from './Logo'
+import { ProjectSidebar } from './ProjectSidebar'
 import { ShortcutsDialog } from './ShortcutsDialog'
 
 /**
@@ -88,6 +89,7 @@ function Sidebar({
   const nodes = useNodes(30_000)
   const offline = nodes.data?.filter((n) => !n.online).length ?? 0
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const projectId = /^\/projects\/([^/]+)/.exec(path)?.[1]
 
   return (
     <nav
@@ -100,6 +102,10 @@ function Sidebar({
         </Link>
       </div>
 
+      {projectId ? (
+        <ProjectSidebar projectId={projectId} />
+      ) : (
+        <>
       <div className="px-2.5">
         <SidebarLink to="/" active={path === '/'} icon={<LayoutGrid />}>
           Overview
@@ -161,6 +167,9 @@ function Sidebar({
           <li className="px-2 py-1 text-[12px] text-fg-subtle">No projects yet</li>
         )}
       </ul>
+
+        </>
+      )}
 
       <div className="border-t border-border px-2.5 py-2">
         <SidebarLink to="/nodes" active={path.startsWith('/nodes')} icon={<Server />}>

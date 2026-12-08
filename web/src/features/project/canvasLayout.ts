@@ -1,8 +1,10 @@
 import type { CanvasService } from '@/lib/types'
 
-export const NODE_WIDTH = 264
+export const NODE_WIDTH = 292
 const GRID_X = NODE_WIDTH + 48
-const GRID_Y = 172
+const GRID_Y = 210
+/** Height a card occupies for collision checks (cards are about 150–190 px tall). */
+const CARD_H = 190
 const COLUMNS = 4
 
 
@@ -27,6 +29,25 @@ export function layoutPositions(items: CanvasService[]): Map<string, { x: number
     }
     taken.add(key(x, y))
     out.set(it.service.id, { x, y })
+  }
+  return separate(out)
+}
+
+/**
+ * Cards placed by hand when they were narrower can overlap now; nudge overlapping cards down,
+ * on screen only (nothing is saved until the user drags).
+ */
+function separate(pos: Map<string, { x: number; y: number }>): Map<string, { x: number; y: number }> {
+  const order = [...pos.entries()].sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x)
+  const placed: Array<{ x: number; y: number }> = []
+  const out = new Map<string, { x: number; y: number }>()
+  const overlaps = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.abs(a.x - b.x) < NODE_WIDTH + 24 && Math.abs(a.y - b.y) < CARD_H + 24
+  for (const [id, p] of order) {
+    const q = { ...p }
+    for (let guard = 0; guard < 50 && placed.some((o) => overlaps(o, q)); guard++) q.y += 24
+    placed.push(q)
+    out.set(id, q)
   }
   return out
 }

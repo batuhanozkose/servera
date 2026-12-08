@@ -131,11 +131,25 @@ export const projectRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),
 })
 
+export const PROJECT_SECTIONS = ['general', 'variables', 'environments', 'webhooks', 'danger'] as const
+export type ProjectSection = (typeof PROJECT_SECTIONS)[number]
+
+// A project's settings are pages of their own, beside its canvas (experience.md, "Project").
+export const projectSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/projects/$projectId/settings',
+  validateSearch: (s: Record<string, unknown>): { env?: string; section?: ProjectSection } => ({
+    env: typeof s.env === 'string' ? s.env : undefined,
+    section: PROJECT_SECTIONS.includes(s.section as ProjectSection) ? (s.section as ProjectSection) : undefined,
+  }),
+  component: lazyRouteComponent(() => import('@/features/project/ProjectSettingsPage'), 'ProjectSettingsPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
   cliLoginRoute,
-  appRoute.addChildren([projectsRoute, nodesRoute, settingsRoute, projectRoute]),
+  appRoute.addChildren([projectsRoute, nodesRoute, settingsRoute, projectRoute, projectSettingsRoute]),
 ])
 
 export const router = createRouter({

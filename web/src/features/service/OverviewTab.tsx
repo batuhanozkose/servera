@@ -32,22 +32,24 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
         : ''
 
   return (
-    <div className="flex flex-col gap-6 p-5 pb-24">
+    <div className="flex flex-col gap-8 px-7 pt-6 pb-24">
       <section
         className={
           failed
-            ? 'rounded-[14px] bg-danger-soft p-4'
-            : 'rounded-[14px] bg-surface-2/70 p-4'
+            ? 'rounded-[18px] bg-danger-soft p-6'
+            : 'rounded-[18px] bg-surface-2/70 p-6'
         }
       >
         <div className="flex items-center gap-2">
-          <StatusDot info={status} className="size-2.5 [&>span]:size-2.5" />
-          <h3 className={failed ? 'text-[20px] font-semibold text-danger' : 'text-[20px] font-semibold'}>{status.label}</h3>
-          {since && <span className="text-[13px] text-fg-muted">{since}</span>}
+          <StatusDot info={status} className="size-3 [&>span]:size-3" />
+          <h3 className={failed ? 'text-[28px] leading-none font-bold text-danger' : 'text-[28px] leading-none font-bold'}>
+            {status.label}
+          </h3>
+          {since && <span className="ml-1 self-end pb-0.5 text-[14px] text-fg-muted">{since}</span>}
         </div>
         {failed ? (
           <>
-            <p className="mt-2 text-[13px] leading-relaxed text-fg">
+            <p className="mt-3 text-[14px] leading-relaxed text-fg">
               {deployment.statusDetail || 'The deployment stopped without a message.'}
             </p>
             <div className="mt-4 flex gap-2">
@@ -84,8 +86,8 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
       </section>
 
       <section>
-        <h3 className="mb-2 px-1 text-[13px] font-semibold">Details</h3>
-        <dl className="divide-y divide-border overflow-hidden rounded-[12px] bg-surface-2/70 text-[13px]">
+        <h3 className="mb-3 text-[17px] font-semibold">Details</h3>
+        <dl className="divide-y divide-border overflow-hidden rounded-[16px] bg-surface-2/70 text-[14px]">
           {domain && (
             <Row label="Address">
               <a
@@ -142,7 +144,7 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
 
       {deployment?.status === 'active' && (
         <section className="-mx-5 -mb-24">
-          <h3 className="mb-0 px-6 text-[13px] font-semibold">Activity</h3>
+          <h3 className="mb-0 px-7 text-[17px] font-semibold">Activity</h3>
           <MetricsTab ctx={ctx} />
         </section>
       )}
@@ -152,8 +154,8 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[40px] items-center gap-4 px-3.5 py-2">
-      <dt className="w-32 shrink-0 text-fg-muted">{label}</dt>
+    <div className="flex min-h-[48px] items-center gap-6 px-5 py-2.5">
+      <dt className="w-36 shrink-0 text-fg-muted">{label}</dt>
       <dd className="flex min-w-0 flex-1 items-center justify-end gap-1 text-right">{children}</dd>
     </div>
   )

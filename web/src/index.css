@@ -203,6 +203,29 @@
   }
 }
 
+/* A deploy in progress: a ring of light travels around the service card. */
+@property --ring-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.node-busy::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 20px;
+  padding: 2px;
+  background: conic-gradient(from var(--ring-angle), transparent 0deg, var(--warning) 70deg, transparent 150deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ring-spin 1.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes ring-spin {
+  to { --ring-angle: 360deg; }
+}
+
 /* React Flow theming through its own variables. */
 .react-flow {
   --xy-background-color: var(--bg);

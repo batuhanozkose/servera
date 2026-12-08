@@ -1,21 +1,17 @@
 import { useNavigate } from '@tanstack/react-router'
-import { Ellipsis, Plus, Settings } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { HeaderSlot } from '@/app/headerSlot'
 import { projectRoute, type ServiceTab } from '@/app/router'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
-import { IconButton } from '@/components/ui/IconButton'
-import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/Menu'
+import { Kbd } from '@/components/ui/Kbd'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { isTypingTarget, modKey } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
 import { ServicePanel } from '../service/ServicePanel'
 import { CommandPalette } from './CommandPalette'
-import { EnvironmentSwitcher } from './EnvironmentSwitcher'
 import { ProjectCanvas } from './ProjectCanvas'
-import { ProjectSettingsDialog } from './ProjectSettingsDialog'
 
 export function ProjectPage() {
   const { projectId } = projectRoute.useParams()
@@ -23,7 +19,6 @@ export function ProjectPage() {
   const navigate = useNavigate({ from: projectRoute.fullPath })
   const project = useProject(projectId)
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const environments = useMemo(() => project.data?.environments ?? [], [project.data])
   const env =
@@ -69,52 +64,31 @@ export function ProjectPage() {
 
   return (
     <div className="absolute inset-0 flex">
-      <HeaderSlot side="left">
-        {project.data ? (
-          <h1 className="truncate text-[15px] font-semibold" title={project.data.project.name}>
-            {project.data.project.name}
-          </h1>
-        ) : (
-          <Skeleton className="h-4 w-28" />
-        )}
-        {env && (
-          <div className="ml-2">
-            <EnvironmentSwitcher
-              projectId={projectId}
-              environments={environments}
-              current={env}
-              onSelect={(id) => setSearch({ env: id, deployment: undefined })}
-            />
-          </div>
-        )}
-      </HeaderSlot>
-      <HeaderSlot side="right">
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus className="size-3.5" />}
-          onClick={() => setPaletteOpen(true)}
-          disabled={!env}
-          aria-keyshortcuts="Meta+K Control+K"
-          title={`Add an app, database or bucket (${modKey}K)`}
-        >
-          Add
-        </Button>
-        <MenuRoot>
-          <MenuTrigger asChild>
-            <IconButton label="More" tooltip={false} disabled={!project.data}>
-              <Ellipsis className="size-4" />
-            </IconButton>
-          </MenuTrigger>
-          <MenuContent>
-            <MenuItem icon={<Settings />} onSelect={() => setSettingsOpen(true)}>
-              Project Settings…
-            </MenuItem>
-          </MenuContent>
-        </MenuRoot>
-      </HeaderSlot>
-
       <div className="relative min-w-0 flex-1">
+        {/* A floating toolbar keeps the canvas full-bleed: the project is the content. */}
+        <div className="absolute top-4 right-4 z-30 flex items-center gap-1.5 rounded-[14px] bg-material p-1.5 shadow-pop backdrop-blur-xl backdrop-saturate-150">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Search className="size-3.5" />}
+            onClick={() => setPaletteOpen(true)}
+            disabled={!env}
+            className="text-fg-muted"
+          >
+            Find
+            <Kbd className="ml-1">{modKey}K</Kbd>
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus className="size-3.5" />}
+            onClick={() => setPaletteOpen(true)}
+            disabled={!env}
+            aria-keyshortcuts="Meta+K Control+K"
+          >
+            Add
+          </Button>
+        </div>
         {canvas.isError ? (
           <div className="p-8">
             <ErrorState message={errorMessage(canvas.error)} onRetry={() => void canvas.refetch()} />
@@ -158,15 +132,6 @@ export function ProjectPage() {
           services={services}
           onCreated={(id, kind) => selectService(id, kind === 'bucket' ? 'overview' : 'deployments')}
           onSelectService={(id) => selectService(id)}
-        />
-      )}
-      {project.data && env && (
-        <ProjectSettingsDialog
-          open={settingsOpen}
-          onOpenChange={setSettingsOpen}
-          project={project.data.project}
-          environments={environments}
-          environment={env}
         />
       )}
     </div>
