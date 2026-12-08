@@ -26,8 +26,8 @@ hood:
    creates a new Servera project with the chosen Railway environments (default: all of them; the older
    `environmentId` picks one) and deploys every service in every environment, databases first
    (`"deploy": false` to only create them). With `"copyData": true` (the
-   "Copy the Postgres and MongoDB data too" option), the databases' data comes along too (below).
-3. **Copy data** for volumes by hand (see below); databases are copied by step 2 when you choose it.
+   "Copy the database data too" option), the databases' data comes along too (below).
+3. **Copy volume files** of apps by hand (see "What is not imported"); databases are copied by step 2 when you choose it.
 4. **Check** each service on its generated `*.<your base domain>` address.
 5. **Switch DNS** of your custom domains to the Servera server, one at a time
    ([Moving a domain from Railway](domains.md#moving-a-domain-from-railway)). Each domain shows
@@ -48,13 +48,18 @@ matters.
 
 ### During the import (recommended)
 
-With **Copy the Postgres and MongoDB data too**, for each Postgres and MongoDB database Servera:
+With **Copy the database data too**, for each Postgres, MongoDB and Redis database Servera:
 
 1. waits until its own copy of the database runs;
 2. adds a TCP proxy to the Railway database through Railway's API (an environment patch committed
    without redeploying anything), unless one exists already;
-3. streams the database into Servera over TLS (`sslmode=require` for Postgres), after a safety backup
-   of the target, with the user, password and database name the import carried over;
+3. copies the database into Servera after a safety backup of the target, with the user, password and
+   database name the import carried over: Postgres and MongoDB stream a dump over TLS
+   (`sslmode=require` for Postgres); Redis is copied by **replication**: the Servera Valkey becomes a
+   replica of the Railway Redis, takes a full copy (every key type, with its expiry) and is detached
+   again. Railway's Redis 8 writes a newer snapshot format than Valkey reads by default, so the copy
+   relaxes Valkey's `rdb-version-check` for its duration only. Railway's Redis proxy is plain TCP, as
+   its own `REDIS_PUBLIC_URL` is;
 4. removes the TCP proxy it added, whether the copy worked or not (if that fails, the log says where to
    remove it by hand);
 5. restarts the Servera services that reference the database, so they see the data.
@@ -65,7 +70,8 @@ the Railway database is reachable from the internet with its password.
 
 ### By hand, from a connection URL
 
-For Postgres and MongoDB services, Servera can pull the whole database from a connection URL:
+For Postgres, MongoDB and Redis services, Servera can pull the whole database from a connection URL
+(`redis://default:…@host:port` for Redis):
 
 ```
 POST /api/v1/services/{id}/import-data?environment={env}
@@ -123,12 +129,23 @@ A generated domain outside the main environment gets the environment's name:
 
 ## What is not imported (the plan tells you)
 
-- **Data**: database contents and volume files are copied in a separate step (see "Copying database data").
+- **Volume files of apps** (not databases): Railway's API cannot read them. Copy them with
+  `railway ssh` (it needs an SSH key registered on the Railway account) and `tar`, before switching.
 - **Sealed variables**: Railway never reveals them; set them again in Servera.
-- **Railway-only addresses**: `*.up.railway.app`, TCP proxy host/ports (proxies are recreated with new ports, see [TCP proxies](tcp-proxy.md)), static egress IPs.
+- **Railway-only addresses**: TCP proxy host/ports (proxies are recreated with new ports, see [TCP proxies](tcp-proxy.md)), static egress IPs.
+  Variables that name a `*.up.railway.app` domain of a service in the same environment
+  (`VITE_API_URL`, a CORS list) are rewritten to that service's Servera domain; the plan's warnings
+  list them. Those addresses stop working when the Railway project goes away, and until then they would
+  send the copy's traffic to Railway.
 - **Not yet supported settings**: app sleeping, multi-region placement, CDN/edge rules.
   Each one appears as a warning on the service it affects.
 - PR environments are skipped (they come and go with pull requests).
+- **Canvas groups** (Railway's named groups of cards): not kept; the canvas is laid out from the
+  connections instead.
+- **Railway database extras**: image auto-updates (`source.autoUpdates`), the high-availability
+  conversion offer, volume size and usage alerts. Servera's database templates pin their images and
+  take a daily backup of every database (14 days), which covers Railway's daily and weekly volume
+  backup schedules.
 
 ## Note on Railway config files
 

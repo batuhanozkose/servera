@@ -60,7 +60,13 @@ func (s *Server) serviceChanges(ctx context.Context, sv Service, envID uuid.UUID
 	if err != nil {
 		return out, nil, err
 	}
-	now, then := configSections(inst.Config), configSections(dep.Config)
+	// Compared with the settings the deployment was made from, not its config: values the source's
+	// railway.json set at build time are not edits.
+	base, err := s.store.DeploymentSettings(ctx, dep.ID)
+	if err != nil {
+		return out, nil, err
+	}
+	now, then := configSections(inst.Config), configSections(base)
 	for _, k := range settingsSections {
 		if now[k] != then[k] {
 			out.Settings = append(out.Settings, k)
@@ -154,7 +160,12 @@ func (s *Server) discardServiceChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg := inst.Config
-		cfg.Source, cfg.Build, cfg.Deploy, cfg.Networking = dep.Config.Source, dep.Config.Build, dep.Config.Deploy, dep.Config.Networking
+		base, err := s.store.DeploymentSettings(r.Context(), dep.ID)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		cfg.Source, cfg.Build, cfg.Deploy, cfg.Networking = base.Source, base.Build, base.Deploy, base.Networking
 		if err := s.store.UpdateInstanceConfig(r.Context(), sv.ID, env.ID, cfg); err != nil {
 			s.fail(w, err)
 			return

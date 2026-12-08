@@ -1130,8 +1130,22 @@ func (s *Store) SetDeploymentConfig(ctx context.Context, id uuid.UUID, cfg model
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `UPDATE deployments SET config=$2, updated_at=now() WHERE id=$1`, id, raw)
+	// The first time a deployment's config changes (railway.json merged in after the build), its
+	// original config is kept as the settings it was made from.
+	_, err = s.db.Exec(ctx, `UPDATE deployments SET settings_config=COALESCE(settings_config, config), config=$2, updated_at=now() WHERE id=$1`, id, raw)
 	return err
+}
+
+// DeploymentSettings is the service settings a deployment was made from: its config before the
+// source's railway.json/railway.toml was merged in, or its config when nothing was.
+func (s *Store) DeploymentSettings(ctx context.Context, id uuid.UUID) (model.ServiceConfig, error) {
+	var raw []byte
+	var cfg model.ServiceConfig
+	if err := s.db.QueryRow(ctx, `SELECT COALESCE(settings_config, config) FROM deployments WHERE id=$1`, id).Scan(&raw); err != nil {
+		return cfg, err
+	}
+	err := json.Unmarshal(raw, &cfg)
+	return cfg, err
 }
 
 // SetDeploymentEnv stores the resolved environment of a deployment, encrypted.

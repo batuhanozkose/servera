@@ -59,3 +59,28 @@ func TestServiceConnections(t *testing.T) {
 		t.Fatalf("connections:\n got %v\nwant %v", got, want)
 	}
 }
+
+// Railway quotes service names with dots or spaces in references:
+// ${{"api.example.com".VITE_API_URL}}. They resolve and draw connections like plain names.
+func TestQuotedReferenceScope(t *testing.T) {
+	for raw, want := range map[string]string{
+		`"shop.example.com"`: "shop.example.com",
+		` 'My App' `:          "My App",
+		` Postgres `:          "Postgres",
+		`"unbalanced`:         `"unbalanced`,
+		``:                    "",
+	} {
+		if got := refScope(raw); got != want {
+			t.Errorf("refScope(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	site := Service{ID: uuid.New(), Name: "shop.example.com", Slug: "shop-example-com"}
+	admin := Service{ID: uuid.New(), Name: "backoffice.shop.example.com", Slug: "backoffice-shop-example-com"}
+	conns := serviceConnections([]Service{site, admin}, []Variable{
+		{ServiceID: &admin.ID, Key: "VITE_API_URL", Value: `${{"shop.example.com".VITE_API_URL}}`},
+		{ServiceID: &site.ID, Key: "VITE_API_URL", Value: "https://api.example.com"},
+	})
+	if len(conns) != 1 || conns[0].From != admin.ID || conns[0].To != site.ID {
+		t.Fatalf("connections = %+v, want backoffice → site", conns)
+	}
+}

@@ -79,7 +79,7 @@ hourly disk health check ([Disks](disks.md)), and prints the **setup token**.
 
 One project at a time, least critical first:
 
-1. **Import from Railway** (with "Copy the Postgres and MongoDB data too"): every environment,
+1. **Import from Railway** (with "Copy the database data too"): every environment,
    service, variable and domain comes along ([guide](import-from-railway.md)).
 2. **Check** each service on its generated `*.apps` address. Variables that point at public
    addresses still reach Railway until DNS moves; see the import guide.

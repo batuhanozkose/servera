@@ -299,7 +299,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
               Deploy every service after the import, in every environment (databases first)
             </label>
             {plan.environments.some((e) =>
-              e.services.some((s) => s.template === 'postgres' || s.template === 'mongo'),
+              e.services.some((s) => s.template === 'postgres' || s.template === 'mongo' || s.template === 'valkey'),
             ) && (
               <label className="flex items-start gap-2 text-[13px]">
                 <input
@@ -309,11 +309,12 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
                   onChange={(e) => setCopyData(e.target.checked)}
                 />
                 <span>
-                  Copy the Postgres and MongoDB data too
+                  Copy the database data too (Postgres, MongoDB, Redis)
                   <span className="block text-xs text-fg-muted">
-                    Servera opens a temporary TCP proxy on the Railway database, copies the data over an encrypted
-                    connection, and removes the proxy again. While it exists, the database is reachable from the
-                    internet (password protected). Progress shows in each database's deployment log.
+                    Servera opens a temporary TCP proxy on each Railway database, copies the data (Postgres and
+                    MongoDB over an encrypted connection, Redis by replication), and removes the proxy again. While it
+                    exists, the database is reachable from the internet (password protected). Progress shows in each
+                    database's deployment log.
                   </span>
                 </span>
               </label>

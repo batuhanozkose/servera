@@ -20,7 +20,7 @@ import (
 // API, streams the database into Servera over TLS, and removes the proxy again, whatever
 // happens. The token lives in memory for the duration of the copy only.
 
-// startImportDataCopy starts the copy of every imported Postgres and MongoDB service and returns
+// startImportDataCopy starts the copy of every imported Postgres, MongoDB and Redis service and returns
 // their names.
 func (s *Server) startImportDataCopy(token string, plan *ImportPlan, res *ImportResult) []string {
 	svcs, err := s.store.ListServices(context.Background(), res.Project.ID)
@@ -40,7 +40,7 @@ func (s *Server) startImportDataCopy(token string, plan *ImportPlan, res *Import
 		for _, sp := range ep.Services {
 			engine := engineOf(sp.Template)
 			sv, ok := byName[sp.Name]
-			if !ok || sp.Kind != "database" || (engine != "postgres" && engine != "mongo") {
+			if !ok || sp.Kind != "database" || (engine != "postgres" && engine != "mongo" && engine != "redis") {
 				continue
 			}
 			if len(plan.Environments) > 1 {
@@ -63,10 +63,7 @@ func (s *Server) startImportDataCopy(token string, plan *ImportPlan, res *Import
 }
 
 func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID, rwServiceID string, sv Service, envID uuid.UUID, engine string) error {
-	port := 5432
-	if engine == "mongo" {
-		port = 27017
-	}
+	port := map[string]int{"postgres": 5432, "mongo": 27017, "redis": 6379}[engine]
 	s.importLog(ctx, sv, envID, "Waiting for %s to run before copying its data from Railway", sv.Name)
 	dep, err := s.waitActive(ctx, sv.ID, envID, 15*time.Minute)
 	if err != nil {
@@ -106,7 +103,12 @@ func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID,
 	if source == "" {
 		return errors.New("the database's user and password variables are missing")
 	}
-	s.importLog(ctx, sv, envID, "Copying data from Railway (encrypted connection)")
+	if engine == "redis" {
+		// Railway's Redis proxy speaks plain TCP, as its own REDIS_PUBLIC_URL does.
+		s.importLog(ctx, sv, envID, "Copying data from Railway (by replication, through the proxy)")
+	} else {
+		s.importLog(ctx, sv, envID, "Copying data from Railway (encrypted connection)")
+	}
 	start := time.Now()
 	if err := s.copyDatabase(ctx, sv, envID, source); err != nil {
 		return err
@@ -133,6 +135,16 @@ func sourceURL(engine string, env map[string]string, host string, port int) stri
 			db = "postgres"
 		}
 		return (&url.URL{Scheme: "postgresql", User: url.UserPassword(user, pass), Host: addr, Path: "/" + db, RawQuery: "sslmode=require"}).String()
+	case "redis":
+		pass := env["REDIS_PASSWORD"]
+		if pass == "" {
+			return ""
+		}
+		user := env["REDISUSER"]
+		if user == "" {
+			user = "default"
+		}
+		return (&url.URL{Scheme: "redis", User: url.UserPassword(user, pass), Host: addr}).String()
 	case "mongo":
 		user, pass := env["MONGO_INITDB_ROOT_USERNAME"], env["MONGO_INITDB_ROOT_PASSWORD"]
 		if user == "" || pass == "" {

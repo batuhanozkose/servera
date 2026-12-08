@@ -83,12 +83,16 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	// Load every running deployment once.
 	services := map[uuid.UUID]Service{}
 	var plan []planDeployment
+	var crons []Deployment // cron services on this node: no container, but their volumes stay
 	for _, d := range deps {
 		if d.NodeID == nil || d.Image == "" {
 			continue
 		}
 		cfg := d.Config.Defaults()
 		if cfg.Deploy.CronSchedule != "" {
+			if *d.NodeID == nodeID {
+				crons = append(crons, d)
+			}
 			continue // cron services run as one-off containers
 		}
 		sv, ok := services[d.ServiceID]
@@ -111,6 +115,15 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 
 	networks := map[string]protocol.Network{}
 	volumes := map[string]bool{}
+	for _, d := range crons {
+		vols, err := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID)
+		if err != nil {
+			return ds, err
+		}
+		for _, v := range vols {
+			volumes[v.DockerName()] = true
+		}
+	}
 	localEnvs := map[uuid.UUID]bool{}
 	envNet := func(envID uuid.UUID) (protocol.Network, error) {
 		name := networkName(envID)
@@ -226,6 +239,9 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		}
 		ips := replicaIPs(d.ID)
 		if len(ips) == 0 {
+			if s.hub.awaitingReport(*d.NodeID) {
+				return ds, errAddressesPending
+			}
 			continue
 		}
 		ds.Proxies = append(ds.Proxies, protocol.Proxy{
@@ -253,12 +269,20 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 				upstreams[key] = append(upstreams[key], workloadName(d.service.Slug, d.ID, i)+":"+strconv.Itoa(d.port))
 			}
 			if withDomain[key] {
-				for _, ip := range replicaIPs(d.ID) {
+				ips := replicaIPs(d.ID)
+				if len(ips) == 0 && s.hub.awaitingReport(nodeID) {
+					return ds, errAddressesPending
+				}
+				for _, ip := range ips {
 					publicTargets[ip+":"+strconv.Itoa(d.port)] = true
 				}
 			}
 		} else {
-			for _, ip := range replicaIPs(d.ID) {
+			ips := replicaIPs(d.ID)
+			if len(ips) == 0 && s.hub.awaitingReport(*d.NodeID) {
+				return ds, errAddressesPending
+			}
+			for _, ip := range ips {
 				upstreams[key] = append(upstreams[key], ip+":"+strconv.Itoa(d.port))
 			}
 		}

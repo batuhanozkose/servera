@@ -55,3 +55,38 @@ func TestMapRailwayServicePrivateNameAlias(t *testing.T) {
 		t.Fatalf("serviceAliases = %v", got)
 	}
 }
+
+// Variables that name a Railway-generated domain point at the Servera service after the import;
+// custom domains stay as they are.
+func TestPointAtServera(t *testing.T) {
+	s := &Server{cfg: Config{BaseDomain: "apps.example.com", PublicURL: "https://servera.example.com"}}
+	p := Project{Slug: "shop"}
+	ep := &ImportEnvPlan{shared: map[string]string{"API": "https://api-production-ec57.up.railway.app"}, Services: []ImportServicePlan{
+		{RailwayID: "a", GenerateURL: true, railwayHosts: []string{"api-production-ec57.up.railway.app"},
+			vars: map[string]string{"CORS_ORIGIN": "https://web-production-b2.up.railway.app,https://shop.example.com"}},
+		{RailwayID: "w", GenerateURL: true, railwayHosts: []string{"web-production-b2.up.railway.app"},
+			vars: map[string]string{"VITE_API_URL": "https://api-production-ec57.up.railway.app", "OTHER": "https://other.up.railway.app"}},
+	}}
+	svcs := map[string]Service{"a": {Slug: "api"}, "w": {Slug: "web"}}
+	s.pointAtServera(p, Environment{Slug: "production"}, true, ep, func(id string) Service { return svcs[id] })
+	if got := ep.Services[1].vars["VITE_API_URL"]; got != "https://api-shop.apps.example.com" {
+		t.Fatalf("VITE_API_URL = %q", got)
+	}
+	if got := ep.Services[0].vars["CORS_ORIGIN"]; got != "https://web-shop.apps.example.com,https://shop.example.com" {
+		t.Fatalf("CORS_ORIGIN = %q", got)
+	}
+	if got := ep.Services[1].vars["OTHER"]; got != "https://other.up.railway.app" {
+		t.Fatalf("a domain of no imported service changed: %q", got)
+	}
+	if ep.shared["API"] != "https://api-shop.apps.example.com" || len(ep.Services[1].Warnings) != 1 {
+		t.Fatalf("shared = %q, warnings = %v", ep.shared["API"], ep.Services[1].Warnings)
+	}
+
+	// Served over plain HTTP (local development), the scheme follows.
+	s.cfg.PublicURL = "http://servera.localhost"
+	ep.Services[1].vars["VITE_API_URL"] = "https://api-production-ec57.up.railway.app"
+	s.pointAtServera(p, Environment{Slug: "production"}, true, ep, func(id string) Service { return svcs[id] })
+	if got := ep.Services[1].vars["VITE_API_URL"]; got != "http://api-shop.apps.example.com" {
+		t.Fatalf("over HTTP: %q", got)
+	}
+}

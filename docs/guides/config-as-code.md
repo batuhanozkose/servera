@@ -101,7 +101,23 @@ as Railway does. Values in the file win over the service settings for that deplo
 | `deploy.numReplicas`, `cronSchedule`, `drainingSeconds` | replicas, cron service, drain window |
 
 Other keys (for example `multiRegionConfig`, `sleepApplication`) are ignored and listed in the build
-log. The build log shows `Using settings from railway.json` and which settings it changed.
+log. The build log shows `Using settings from railway.json` and which settings it changed. Settings
+that come from the file are not shown as unsaved changes of the service: they belong to the source.
+
+### Cron services
+
+A service with a cron schedule (`deploy.cronSchedule`, or Settings → Deploy) behaves as on Railway:
+
+- no container runs between runs; each run starts a fresh one and ends when the command exits (at
+  most 24 hours);
+- a run executes the start command, or, without one, the image's own command (the Dockerfile's
+  `CMD`, or what Railpack detected);
+- a run gets the service's volumes and variables, on its private network;
+- schedules are in UTC;
+- a run that comes due while the previous one still runs is skipped (the deployment log says so),
+  never started over it.
+
+Run Now (`servera cron run`) starts a run outside the schedule with the same rules.
 
 ## servera.json
 

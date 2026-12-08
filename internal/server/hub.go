@@ -28,6 +28,27 @@ type Hub struct {
 	mu     sync.RWMutex
 	agents map[uuid.UUID]*agentConn
 	status map[uuid.UUID]protocol.NodeStatus // last status per node
+	// started is when this control plane started: workload addresses are only known once each
+	// node has reported since then.
+	started time.Time
+}
+
+// statusGrace is how long after a start the planner waits for a node's first report before it
+// treats that node's workloads as unreachable.
+const statusGrace = 90 * time.Second
+
+// errAddressesPending: a desired state would leave out a proxy only because the node running its
+// target has not reported since this control plane started. Sending it would remove a working
+// proxy and break private connections across nodes until the report arrives, so it is held back;
+// the node's first report pushes again.
+var errAddressesPending = errors.New("waiting for nodes to report their workload addresses")
+
+// awaitingReport reports whether a node has not reported since start, within the grace period.
+func (h *Hub) awaitingReport(nodeID uuid.UUID) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	_, ok := h.status[nodeID]
+	return !ok && time.Since(h.started) < statusGrace
 }
 
 type agentConn struct {
@@ -43,7 +64,7 @@ type pendingRequest struct {
 }
 
 func newHub(s *Server) *Hub {
-	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}}
+	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, started: time.Now()}
 }
 
 // Disconnect closes a node's agent connection, if any. Used when its token is rotated or the
@@ -337,6 +358,10 @@ func (h *Hub) Push(ctx context.Context, nodeID uuid.UUID) {
 		return
 	}
 	ds, err := h.srv.desiredState(ctx, nodeID)
+	if errors.Is(err, errAddressesPending) {
+		h.srv.log.Info("desired state held back", "node", nodeID, "reason", err)
+		return
+	}
 	if err != nil {
 		h.srv.log.Error("compute desired state", "node", nodeID, "err", err)
 		return

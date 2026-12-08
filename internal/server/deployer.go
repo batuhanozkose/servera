@@ -608,7 +608,8 @@ func firstNonEmpty(v ...string) string {
 
 func (s *Server) runScheduler(ctx context.Context) {
 	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
-	last := time.Now().Truncate(time.Minute)
+	// Schedules are in UTC, as on Railway, whatever the server's time zone.
+	last := time.Now().UTC().Truncate(time.Minute)
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for {
@@ -617,7 +618,7 @@ func (s *Server) runScheduler(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		now := time.Now().Truncate(time.Minute)
+		now := time.Now().UTC().Truncate(time.Minute)
 		if !now.After(last) {
 			continue
 		}
@@ -651,7 +652,18 @@ func (s *Server) runScheduler(ctx context.Context) {
 	}
 }
 
+// runCron runs a cron service's container once, as Railway does: its start command, or the
+// image's own command when there is none; with the service's volumes; and never twice at once (a
+// run that comes due while the last one still runs is skipped, not started over it).
 func (s *Server) runCron(ctx context.Context, si ServiceInstance) {
+	key := si.ServiceID.String() + "/" + si.EnvironmentID.String()
+	if _, busy := s.cronRunning.LoadOrStore(key, true); busy {
+		if dep, err := s.store.ActiveDeployment(ctx, si.ServiceID, si.EnvironmentID); err == nil {
+			_ = s.store.AppendLogs(ctx, dep.ID, "deploy", []LogLine{{TS: time.Now(), Stream: "deploy", Line: "Cron run skipped: the previous run is still running"}})
+		}
+		return
+	}
+	defer s.cronRunning.Delete(key)
 	dep, err := s.store.ActiveDeployment(ctx, si.ServiceID, si.EnvironmentID)
 	if err != nil || dep.NodeID == nil {
 		return
@@ -661,12 +673,21 @@ func (s *Server) runCron(ctx context.Context, si ServiceInstance) {
 		return
 	}
 	cfg := dep.Config.Defaults()
-	cmd := cfg.Deploy.StartCommand
+	var cmd []string // empty: the image's entrypoint and command
+	if cfg.Deploy.StartCommand != "" {
+		cmd = []string{cfg.Deploy.StartCommand}
+	}
+	var mounts []protocol.Mount
+	if vols, err := s.store.ServiceVolumes(ctx, si.ServiceID, si.EnvironmentID); err == nil {
+		for _, v := range vols {
+			mounts = append(mounts, protocol.Mount{Volume: v.DockerName(), Path: v.MountPath})
+		}
+	}
 	s.store.AppendLogs(ctx, dep.ID, "deploy", []LogLine{{TS: time.Now(), Stream: "deploy", Line: "Cron run started"}}) //nolint:errcheck
 	var res protocol.ExecResult
 	err = s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestExec, protocol.ExecRequest{
-		Name: "srv-cron-" + compactID(dep.ID), Image: dep.Image, Command: []string{firstNonEmpty(cmd, "true")},
-		Env: env, Network: networkName(dep.EnvironmentID), Subnet: s.envSubnet(ctx, *dep.NodeID, dep.EnvironmentID), Timeout: 3600, MemoryMB: cfg.Deploy.Resources.MemoryMB,
+		Name: "srv-cron-" + compactID(dep.ID), Image: dep.Image, Command: cmd, Mounts: mounts,
+		Env: env, Network: networkName(dep.EnvironmentID), Subnet: s.envSubnet(ctx, *dep.NodeID, dep.EnvironmentID), Timeout: 24 * 3600, MemoryMB: cfg.Deploy.Resources.MemoryMB,
 	}, func(lines []protocol.LogLine) {
 		out := make([]LogLine, len(lines))
 		for i, l := range lines {

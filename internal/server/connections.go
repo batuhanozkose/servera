@@ -57,7 +57,7 @@ func serviceConnections(services []Service, vars []Variable) []Connection {
 			}
 		}
 		for _, m := range refRe.FindAllStringSubmatch(value, -1) {
-			scope, key := strings.TrimSpace(m[1]), m[2]
+			scope, key := refScope(m[1]), m[2]
 			switch {
 			case scope == "":
 				id := owner.String() + "." + key

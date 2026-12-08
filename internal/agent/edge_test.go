@@ -32,3 +32,19 @@ func TestEdgeRender(t *testing.T) {
 		t.Error("route without upstreams must not be rendered")
 	}
 }
+
+// An exact host wins over a wildcard that also matches it, and a narrower wildcard over a broader
+// one; Caddy takes the first matching route.
+func TestSortRoutesExactBeforeWildcard(t *testing.T) {
+	routes := []protocol.Route{{Host: "*.example.com"}, {Host: "mcp.example.com"}, {Host: "*.dev.example.com"},
+		{Host: "example.com"}, {Host: "dev.example.com"}}
+	sortRoutes(routes)
+	var got []string
+	for _, r := range routes {
+		got = append(got, r.Host)
+	}
+	want := "dev.example.com example.com mcp.example.com *.dev.example.com *.example.com"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("order = %v, want %s", got, want)
+	}
+}

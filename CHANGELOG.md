@@ -48,6 +48,23 @@ How to write an entry:
 
 ### Fixed
 
+- Importing from Railway, every project of a real account was moved and checked end to end, and
+  these now come over faithfully:
+  - Redis data (copied by replication, every key type with its expiry), next to Postgres and MongoDB;
+  - variables that name a service's `*.up.railway.app` address now point at its Servera address;
+  - references to services with dots or spaces in their names (`${{"api.example.com".URL}}`);
+  - a Dockerfile chosen with the `RAILWAY_DOCKERFILE_PATH` variable;
+  - Railway private names that differ from the service name (`precious-elegance.railway.internal`);
+  - names with accented letters get readable addresses (`kultur-turk`, not `k-lt-r-t-rk`).
+- Cron services: a run no longer kills the previous one that is still running (it is skipped, as on
+  Railway); a service without a start command runs its image's command; runs get the service's
+  volumes; schedules are in UTC; a run may take up to 24 hours.
+- A custom domain such as `api.example.com` reaches its own service when another service has
+  `*.example.com`.
+- Restarting or upgrading Servera no longer interrupts connections between services on different
+  servers for a moment.
+- Settings that come from a repository's `railway.json` no longer show as unsaved changes.
+
 - A point-in-time restore could miss a WAL segment the archive was moving at that moment, and the
   restored database then failed to start, again on every restart. Restores now check that the WAL is
   unbroken, fetch a missing segment again, and if one is gone for good, restore to the last

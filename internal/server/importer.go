@@ -198,6 +198,9 @@ type ImportServicePlan struct {
 	Warnings      []string            `json:"warnings"`
 
 	vars map[string]string
+	// railwayHosts are the service's Railway-generated domains (*.up.railway.app): they disappear
+	// with Railway, so variables that name them are pointed at the Servera domain on import.
+	railwayHosts []string
 }
 
 func (s *Server) railwayProjects(ctx context.Context, token string) ([]map[string]any, error) {
@@ -435,8 +438,9 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 		}
 	}
 	sort.Strings(sp.CustomDomains)
-	for _, dm := range rs.Networking.ServiceDomains {
+	for host, dm := range rs.Networking.ServiceDomains {
 		sp.GenerateURL = true
+		sp.railwayHosts = append(sp.railwayHosts, strings.ToLower(host))
 		if dm.Port > 0 && sp.DomainPort == 0 {
 			sp.DomainPort = dm.Port
 		}
@@ -579,6 +583,7 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 
 	for ei, ep := range plan.Environments {
 		env := envs[ei]
+		s.pointAtServera(p, env, ei == 0, ep, func(id string) Service { return services[id].sv })
 		if len(ep.shared) > 0 {
 			if err := s.store.UpsertVariables(ctx, p.ID, env.ID, nil, ep.shared, nil); err != nil {
 				return nil, err
@@ -668,18 +673,73 @@ func (s *Server) importInstance(ctx context.Context, p Project, env Environment,
 		}
 	}
 	if sp.GenerateURL {
-		label := sv.Slug + "-" + p.Slug
-		if !main {
-			label += "-" + env.Slug
-		}
-		if len(label) > 63 {
-			label = strings.Trim(label[:63], "-")
-		}
-		if _, err := s.store.CreateDomain(ctx, sv.ID, env.ID, label+"."+s.cfg.BaseDomain, "generated", port); err != nil {
+		if _, err := s.store.CreateDomain(ctx, sv.ID, env.ID, s.importedHost(p, env, main, sv), "generated", port); err != nil {
 			sp.Warnings = append(sp.Warnings, "generated domain: "+err.Error())
 		}
 	}
 	return nil
+}
+
+// importedHost is the generated domain an imported service gets in an environment.
+func (s *Server) importedHost(p Project, env Environment, main bool, sv Service) string {
+	label := sv.Slug + "-" + p.Slug
+	if !main {
+		label += "-" + env.Slug
+	}
+	if len(label) > 63 {
+		label = strings.Trim(label[:63], "-")
+	}
+	return label + "." + s.cfg.BaseDomain
+}
+
+// pointAtServera rewrites variables that name a Railway-generated domain of a service in the same
+// environment (VITE_API_URL=https://api-production-1a2b.up.railway.app, a CORS list) to that
+// service's Servera domain. Those addresses stop working when the Railway project is removed, and
+// until then they send the Servera copy's traffic to Railway. Custom domains are left alone: they
+// move with DNS. When the dashboard is served over plain HTTP (local development), so are the
+// generated domains, and the scheme follows.
+func (s *Server) pointAtServera(p Project, env Environment, main bool, ep *ImportEnvPlan, service func(railwayID string) Service) {
+	hosts := map[string]string{}
+	for _, sp := range ep.Services {
+		if !sp.GenerateURL {
+			continue
+		}
+		to := s.importedHost(p, env, main, service(sp.RailwayID))
+		for _, h := range sp.railwayHosts {
+			hosts[h] = to
+		}
+	}
+	if len(hosts) == 0 {
+		return
+	}
+	plainHTTP := strings.HasPrefix(s.cfg.PublicURL, "http://")
+	rewrite := func(v string) (string, bool) {
+		out := v
+		for from, to := range hosts {
+			if plainHTTP {
+				out = strings.ReplaceAll(out, "https://"+from, "http://"+to)
+			}
+			out = strings.ReplaceAll(out, from, to)
+		}
+		return out, out != v
+	}
+	for k, v := range ep.shared {
+		ep.shared[k], _ = rewrite(v)
+	}
+	for i := range ep.Services {
+		sp := &ep.Services[i]
+		var changed []string
+		for k, v := range sp.vars {
+			if nv, ok := rewrite(v); ok {
+				sp.vars[k] = nv
+				changed = append(changed, k)
+			}
+		}
+		if len(changed) > 0 {
+			sort.Strings(changed)
+			sp.Warnings = append(sp.Warnings, "Railway addresses in "+strings.Join(changed, ", ")+" now point at the Servera services")
+		}
+	}
 }
 
 // ---- handlers ------------------------------------------------------------------------------
@@ -693,7 +753,7 @@ type importRequest struct {
 	EnvironmentID string `json:"environmentId,omitempty"`
 	// Deploy deploys every imported service right away, databases first (default true).
 	Deploy *bool `json:"deploy,omitempty"`
-	// CopyData also copies Postgres and MongoDB data from Railway, through a temporary TCP
+	// CopyData also copies Postgres, MongoDB and Redis data from Railway, through a temporary TCP
 	// proxy that Servera opens on Railway and removes afterwards (opt-in: it changes the
 	// Railway project for a few minutes).
 	CopyData bool `json:"copyData,omitempty"`

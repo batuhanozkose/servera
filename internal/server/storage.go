@@ -565,7 +565,7 @@ func (s *Server) redeployReferencing(ctx context.Context, sv Service, envID uuid
 		return nil
 	}
 	svcs, _ := s.store.ListServices(ctx, sv.ProjectID)
-	refRe := regexp.MustCompile(`(?i)\$\{\{\s*(` + regexp.QuoteMeta(sv.Slug) + `|` + regexp.QuoteMeta(sv.Name) + `)\.`)
+	refRe := regexp.MustCompile(`(?i)\$\{\{\s*["']?\s*(` + regexp.QuoteMeta(sv.Slug) + `|` + regexp.QuoteMeta(sv.Name) + `)\s*["']?\s*\.`)
 	dependents := map[uuid.UUID]bool{}
 	for _, v := range vars {
 		if !refRe.MatchString(v.Value) {

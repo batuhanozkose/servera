@@ -316,7 +316,7 @@ func (s *Server) rotatePassword(ctx context.Context, sv Service, env Environment
 
 	// 3. Redeploy the database and every service that uses it.
 	svcs, _ := s.store.ListServices(ctx, sv.ProjectID)
-	refRe := regexp.MustCompile(`(?i)\$\{\{\s*(` + regexp.QuoteMeta(sv.Slug) + `|` + regexp.QuoteMeta(sv.Name) + `)\.`)
+	refRe := regexp.MustCompile(`(?i)\$\{\{\s*["']?\s*(` + regexp.QuoteMeta(sv.Slug) + `|` + regexp.QuoteMeta(sv.Name) + `)\s*["']?\s*\.`)
 	dependents := map[uuid.UUID]bool{}
 	for _, v := range vars {
 		if v.ServiceID != nil && *v.ServiceID != sv.ID && (refRe.MatchString(v.Value) || oldPassword != "" && strings.Contains(v.Value, oldPassword)) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -118,10 +119,12 @@ func (r *Runtime) Exec(ctx context.Context, req protocol.ExecRequest, send func(
 		env = append(env, k+"="+v)
 	}
 	cfg := &container.Config{
-		Env:        env,
-		Entrypoint: []string{"/bin/sh", "-c"},
-		Cmd:        []string{strings.Join(req.Command, " ")},
-		Labels:     map[string]string{LabelManaged: "true", LabelKind: "exec"},
+		Env:    env,
+		Labels: map[string]string{LabelManaged: "true", LabelKind: "exec"},
+	}
+	if len(req.Command) > 0 { // otherwise the image's own entrypoint and command run
+		cfg.Entrypoint = []string{"/bin/sh", "-c"}
+		cfg.Cmd = []string{strings.Join(req.Command, " ")}
 	}
 	host := &container.HostConfig{SecurityOpt: []string{"no-new-privileges:true"}, Init: boolPtr(true)}
 	if req.MemoryMB > 0 {
@@ -403,9 +406,35 @@ func importCommand(engine string) ([]string, error) {
 		return []string{"sh", "-c", `set -o pipefail; pg_dump "$SOURCE_URL" -Fc --no-owner --no-privileges | PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
 	case "mongo":
 		return []string{"sh", "-c", `set -o pipefail; mongodump --quiet --archive --uri "$SOURCE_URL" | mongorestore --quiet --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+	case "redis":
+		// Replication, not a dump: the target becomes a replica of the source, takes a full copy
+		// (every type, with its TTL), and is detached again. A newer Redis writes a newer RDB
+		// format than Valkey reads by default, so the version check is relaxed for the copy only.
+		return []string{"sh", "-c", redisImportScript}, nil
 	}
 	return nil, fmt.Errorf("data import is not supported for %q yet", engine)
 }
+
+const redisImportScript = `set -e
+c() { valkey-cli --no-auth-warning -a "$REDIS_PASSWORD" "$@"; }
+restore() { c replicaof no one >/dev/null 2>&1 || true; c config set masterauth "" >/dev/null 2>&1 || true; c config set masteruser "" >/dev/null 2>&1 || true; c config set rdb-version-check strict >/dev/null 2>&1 || true; }
+trap restore EXIT
+c config set rdb-version-check relaxed >/dev/null
+[ -n "$SOURCE_USER" ] && [ "$SOURCE_USER" != default ] && c config set masteruser "$SOURCE_USER" >/dev/null
+c config set masterauth "$SOURCE_PASSWORD" >/dev/null
+c replicaof "$SOURCE_HOST" "$SOURCE_PORT" >/dev/null
+i=0
+while :; do
+  info=$(c info replication | tr -d '\r')
+  if echo "$info" | grep -q '^master_link_status:up' && echo "$info" | grep -q '^master_sync_in_progress:0'; then break; fi
+  i=$((i+1))
+  if [ $i -gt 1800 ]; then echo "the copy did not finish within 30 minutes" >&2; exit 1; fi
+  sleep 1
+done
+c replicaof no one >/dev/null
+c bgrewriteaof >/dev/null 2>&1 || true
+echo "keys: $(c dbsize)"
+`
 
 // ImportDB copies a database from req.SourceURL into the container. The source URL is
 // passed as an environment variable of the exec, never on a command line.
@@ -414,8 +443,17 @@ func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) er
 	if err != nil {
 		return err
 	}
+	env := []string{"SOURCE_URL=" + req.SourceURL}
+	if req.Engine == "redis" {
+		u, err := url.Parse(req.SourceURL)
+		if err != nil || u.Hostname() == "" || u.Port() == "" {
+			return errors.New("the Redis source address is not valid")
+		}
+		pass, _ := u.User.Password()
+		env = []string{"SOURCE_HOST=" + u.Hostname(), "SOURCE_PORT=" + u.Port(), "SOURCE_USER=" + u.User.Username(), "SOURCE_PASSWORD=" + pass}
+	}
 	ex, err := r.docker.ExecCreate(ctx, req.Container, client.ExecCreateOptions{
-		Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: []string{"SOURCE_URL=" + req.SourceURL},
+		Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: env,
 	})
 	if err != nil {
 		return err

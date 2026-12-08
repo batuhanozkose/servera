@@ -15,6 +15,16 @@ import (
 // (e.g. ${{api.example.com.PORT}}); the last dot separates the variable name.
 var refRe = regexp.MustCompile(`\$\{\{\s*(?:([^{}]+?)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
+// refScope is the service a reference names, without the spaces around it and without the quotes
+// Railway uses for names with dots or spaces: ${{"api.example.com".URL}}, ${{'My App'.URL}}.
+func refScope(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 2 && (s[0] == '"' && s[len(s)-1] == '"' || s[0] == '\'' && s[len(s)-1] == '\'') {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
 // ResolvedEnv computes the final environment of a service in an environment:
 //
 //  1. Servera-provided variables (PORT, SERVERA_*, and RAILWAY_* aliases for imported apps)
@@ -152,7 +162,7 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 		}
 		return refRe.ReplaceAllStringFunc(val, func(m string) string {
 			sub := refRe.FindStringSubmatch(m)
-			scope, key := sub[1], sub[2]
+			scope, key := refScope(sub[1]), sub[2]
 			if scope == "" {
 				scope = owner // ${{VAR}} refers to the same service
 			}

@@ -92,9 +92,29 @@ func (e *Edge) Apply(ctx context.Context, routes []protocol.Route) error {
 
 type obj = map[string]any
 
+// sortRoutes orders routes the way the first matching one should win: exact hosts before
+// wildcards, and a more specific wildcard before a broader one (*.dev.example.com before
+// *.example.com), so mcp.example.com reaches its own service even when *.example.com is another
+// service's. Ties sort by name, so the config is stable.
+func sortRoutes(routes []protocol.Route) {
+	sort.SliceStable(routes, func(i, j int) bool {
+		a, b := routes[i].Host, routes[j].Host
+		wa, wb := strings.HasPrefix(a, "*."), strings.HasPrefix(b, "*.")
+		if wa != wb {
+			return !wa
+		}
+		if wa {
+			if la, lb := strings.Count(a, "."), strings.Count(b, "."); la != lb {
+				return la > lb
+			}
+		}
+		return a < b
+	})
+}
+
 func (e *Edge) render(routes []protocol.Route) obj {
 	sorted := append([]protocol.Route(nil), routes...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Host < sorted[j].Host })
+	sortRoutes(sorted)
 
 	var httpRoutes, httpsRoutes []obj
 	var acmeHosts, internalHosts []string

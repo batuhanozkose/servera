@@ -82,6 +82,7 @@ type Config struct {
 
 type Server struct {
 	cfg          Config
+	cronRunning  sync.Map                   // "serviceID/envID" of cron services with a run in progress
 	logQueue     chan []protocol.ShippedLog // shipped runtime logs on their way to the store
 	log          *slog.Logger
 	store        *Store

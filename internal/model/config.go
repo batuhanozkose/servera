@@ -232,8 +232,21 @@ func NormalizeRepoURL(repo string) (string, error) {
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // Slugify turns a display name into a DNS-safe label (max 48 chars).
+// latinFold spells common accented Latin letters in plain ASCII, so "Kültür Türk" becomes
+// "kultur-turk" rather than "k-lt-r-t-rk".
+var latinFold = strings.NewReplacer(
+	"ç", "c", "ğ", "g", "ı", "i", "ö", "o", "ş", "s", "ü", "u", "â", "a", "î", "i", "û", "u",
+	"á", "a", "à", "a", "ä", "a", "ã", "a", "å", "a", "é", "e", "è", "e", "ê", "e", "ë", "e",
+	"í", "i", "ì", "i", "ï", "i", "ó", "o", "ò", "o", "ô", "o", "õ", "o", "ø", "o", "ú", "u",
+	"ù", "u", "ñ", "n", "ß", "ss", "æ", "ae", "œ", "oe", "ý", "y", "ÿ", "y", "ł", "l", "ž", "z",
+	"š", "s", "č", "c", "ř", "r", "ď", "d", "ť", "t", "ň", "n", "ę", "e", "ą", "a", "ś", "s",
+	"ź", "z", "ż", "z", "ć", "c", "ń", "n",
+)
+
 func Slugify(name string) string {
-	s := slugRe.ReplaceAllString(strings.ToLower(name), "-")
+	// Lower-case first: "İ" lower-cases to "i̇", whose dot then becomes a hyphen; map it directly.
+	lower := strings.ToLower(strings.ReplaceAll(name, "İ", "i"))
+	s := slugRe.ReplaceAllString(latinFold.Replace(lower), "-")
 	s = strings.Trim(s, "-")
 	if len(s) > 48 {
 		s = strings.Trim(s[:48], "-")
