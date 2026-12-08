@@ -312,9 +312,12 @@ func (s *Server) routes() http.Handler {
 	return r
 }
 
+// form-action allows github.com besides the panel itself: creating the GitHub App is GitHub's
+// manifest flow, a form POST of the manifest to github.com. Without it the browser silently blocks
+// Create GitHub App on every installation served with this policy.
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
-	"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	"base-uri 'self'; form-action 'self' https://github.com; frame-ancestors 'none'"
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
