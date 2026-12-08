@@ -290,7 +290,7 @@ function DeploymentCard({ d, isLive, actions, onOpen }: { d: Deployment; isLive:
   const src = sourceOf(d)
   const failedDetail = d.statusDetail && (d.status === 'failed' || d.status === 'crashed')
   const footer = isLive
-    ? `Live for ${relativeTime(d.startedAt ?? d.updatedAt).replace(/ ago$/, '')} · built in ${took(d.buildStartedAt, d.buildFinishedAt) || '—'}`
+    ? [`Live for ${relativeTime(d.liveAt ?? d.startedAt ?? d.updatedAt).replace(/ ago$/, '')}`, took(d.buildStartedAt, d.buildFinishedAt) && `built in ${took(d.buildStartedAt, d.buildFinishedAt)}`, took(d.startedAt, d.liveAt) && `started in ${took(d.startedAt, d.liveAt)}`].filter(Boolean).join(' · ')
     : isInProgress(d.status)
       ? d.status === 'building'
         ? `Building for ${took(d.buildStartedAt ?? d.createdAt, new Date().toISOString())}`
@@ -522,7 +522,7 @@ function DeploymentDetails({ d, onLogs }: { d: Deployment; onLogs: () => void })
   const c = d.config
   const ended = d.finishedAt ?? (d.status === 'active' ? null : d.updatedAt)
 
-  const steps: Array<{ label: string; at: string | null; took?: string; state: 'done' | 'now' | 'failed' | 'skipped' }> = [
+  const steps: Array<{ label: string; at: string | null; took?: string; note?: string; state: 'done' | 'now' | 'failed' | 'skipped' }> = [
     { label: 'Queued', at: d.createdAt, state: 'done' },
     ...(d.buildStartedAt || d.status === 'building'
       ? [
@@ -536,22 +536,23 @@ function DeploymentDetails({ d, onLogs }: { d: Deployment; onLogs: () => void })
       : []),
     {
       label: 'Deploy',
-      at: d.buildFinishedAt ?? (d.buildStartedAt ? null : d.createdAt),
-      took: took(d.buildFinishedAt ?? d.createdAt, d.startedAt),
+      at: d.startedAt,
+      took: took(d.startedAt, d.liveAt),
       state:
         d.status === 'deploying'
           ? 'now'
-          : d.startedAt
+          : d.liveAt || (d.startedAt && (d.status === 'active' || d.status === 'removed'))
             ? 'done'
-            : d.status === 'failed' && d.buildFinishedAt
+            : d.startedAt && (d.status === 'failed' || d.status === 'crashed')
               ? 'failed'
-              : d.buildStartedAt && !d.buildFinishedAt
-                ? 'skipped'
-                : d.status === 'failed'
-                  ? 'failed'
-                  : 'skipped',
+              : d.status === 'failed' && !d.buildStartedAt
+                ? 'failed'
+                : 'skipped',
     },
-    ...(d.startedAt ? [{ label: 'Live', at: d.startedAt, state: 'done' as const }] : []),
+    // Live: recorded since migration 18; older deployments that went live show it without a time.
+    ...(d.liveAt || (d.startedAt && (d.status === 'active' || d.status === 'removed'))
+      ? [{ label: 'Live', at: d.liveAt, state: 'done' as const, note: d.liveAt ? undefined : 'Time not recorded' }]
+      : []),
     ...(ended && d.status !== 'failed' && d.status !== 'active' && !isInProgress(d.status)
       ? [{ label: info.label, at: ended, state: d.status === 'crashed' ? ('failed' as const) : ('done' as const) }]
       : []),
@@ -638,7 +639,7 @@ function DeploymentDetails({ d, onLogs }: { d: Deployment; onLogs: () => void })
                 )}
               />
               <span className={cn('w-20 font-medium', s.state === 'skipped' && 'text-fg-subtle', s.state === 'failed' && 'text-danger')}>{s.label}</span>
-              <span className="flex-1 text-fg-muted">{s.at ? absoluteTime(s.at) : s.state === 'skipped' ? 'Did not run' : ''}</span>
+              <span className="flex-1 text-fg-muted">{s.at ? absoluteTime(s.at) : s.state === 'skipped' ? 'Did not run' : (s.note ?? '')}</span>
               {s.took && <span className="text-fg-muted tabular-nums">{s.took}</span>}
             </li>
           ))}

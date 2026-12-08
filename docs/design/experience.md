@@ -154,7 +154,8 @@ menu: Redeploy, Roll Back to This, Cancel, Stop.
 Opening a deployment slides a **deployment sheet** over the inspector, leaving the inspector's edge
 in view so the way back is obvious (Esc, the back arrow or a click on that edge). Its tabs: **Details**
 (a status banner, the source with a link to the commit, a timeline of queued → build → deploy →
-live with times and durations, and the configuration it ran with, as a summary or as JSON),
+live with times and durations (the live time is recorded since migration 18; older deployments say
+so), and the configuration it ran with, as a summary or as JSON),
 **Build Logs** and **Deploy Logs**. It opens on the tab that matters: the logs of the step that
 failed or is running, otherwise Details.
 

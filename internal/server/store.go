@@ -121,6 +121,8 @@ type Deployment struct {
 	BuildFinishedAt *time.Time          `json:"buildFinishedAt"`
 	StartedAt       *time.Time          `json:"startedAt"`
 	FinishedAt      *time.Time          `json:"finishedAt"`
+	// LiveAt is when it passed its healthcheck and took traffic (nil before migration 18).
+	LiveAt *time.Time `json:"liveAt"`
 }
 
 type DeploymentSource struct {
@@ -934,13 +936,13 @@ func (s *Store) GetDomain(ctx context.Context, id uuid.UUID) (Domain, error) {
 // ---- deployments ----------------------------------------------------------------------
 
 const deploymentCols = `id,service_id,environment_id,node_id,status,status_detail,trigger,triggered_by,config,source,image,
-	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at`
+	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at,live_at`
 
 func scanDeployment(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	var cfg, src []byte
 	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.NodeID, &d.Status, &d.StatusDetail, &d.Trigger, &d.TriggeredBy,
-		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt)
+		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt, &d.LiveAt)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -1190,7 +1192,7 @@ func (s *Store) ActivateDeployment(ctx context.Context, d Deployment) error {
 			d.ServiceID, d.EnvironmentID, d.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE deployments SET status='active', status_detail='', updated_at=now() WHERE id=$1`, d.ID)
+		_, err := tx.Exec(ctx, `UPDATE deployments SET status='active', status_detail='', updated_at=now(), live_at=coalesce(live_at, now()) WHERE id=$1`, d.ID)
 		return err
 	})
 }

@@ -26,7 +26,7 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
 
   const since =
     deployment?.status === 'active'
-      ? `since ${relativeTime(deployment.startedAt ?? deployment.createdAt)}`
+      ? `since ${relativeTime(deployment.liveAt ?? deployment.startedAt ?? deployment.createdAt)}`
       : deployment
         ? relativeTime(deployment.updatedAt)
         : ''

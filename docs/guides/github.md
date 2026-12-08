@@ -34,7 +34,10 @@ are passed to the build for that clone only and are never written to disk or log
   reach, so the app is created without one. Servera polls the tracked branches every 30 seconds
   instead, which works the same, just slightly later.
 - Polling also runs on public installations as a safety net for missed webhook deliveries.
-- Services with **watch paths** only deploy when a changed file matches one of them.
+- Services with **watch paths** only deploy when a changed file matches one of them. Webhooks carry
+  the changed files; polling asks GitHub's compare API for the files changed since the deployed
+  commit. When the changes cannot be listed (a repository outside GitHub, an API error, or more than
+  300 changed files), the commit deploys.
 - **A branch per environment**: the branch is a setting of the service in each environment (Settings
   → Source → Branch, with the environment chosen in the sidebar). An app can track `main` in
   production and `development` in a development environment; a push deploys only the environments

@@ -430,7 +430,10 @@ function NetworkingSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: D
       {isDatabase && <TCPProxies ctx={ctx} />}
       <Setting title="Private network" description={`Other services in ${ctx.environment.name} reach it here.`} keywords="internal hostname dns private">
         <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2 pr-2 pl-4">
-          <CircleCheck className="size-4 shrink-0 text-success" />
+          <span
+            className={cn('size-2 shrink-0 rounded-full', ctx.node.deployment?.status === 'active' ? 'bg-success' : 'bg-fg-subtle')}
+            title={ctx.node.deployment?.status === 'active' ? 'Reachable' : 'Reachable once it runs'}
+          />
           <span className="min-w-0 flex-1 truncate font-mono text-[13.5px]">{service.slug}.servera.internal</span>
           <CopyInline value={`${service.slug}.servera.internal`} label="Copy private hostname" />
         </div>
@@ -809,8 +812,8 @@ function DeploySettings({ draft, isDatabase }: { draft: Draft; isDatabase: boole
         )}
       </Setting>
       {!isDatabase && (
-        <Setting title="Overlap" description="Seconds the previous deployment keeps serving after the new one is live." keywords="teardown drain draining zero downtime">
-          <Input aria-label="Overlap in seconds" type="number" min={0} max={3600} placeholder="10" className="max-w-40" value={c.deploy.drainSeconds ?? ''} onChange={(e) => set('deploy', { drainSeconds: num(e.target.value) })} />
+        <Setting title="Overlap" description="Seconds the previous deployment keeps running after the new one is live, to finish open requests." keywords="teardown drain draining zero downtime">
+          <Input aria-label="Overlap in seconds" type="number" min={1} max={3600} placeholder="10" className="max-w-40" value={c.deploy.drainSeconds ?? ''} onChange={(e) => set('deploy', { drainSeconds: num(e.target.value) })} />
         </Setting>
       )}
     </>
@@ -825,13 +828,22 @@ function ScaleSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Draft 
   const maxMem = Math.max(512, Math.floor((node?.capacity?.memoryBytes ?? 16 * 2 ** 30) / 2 ** 20 / 128) * 128)
   const limited = !!(c.deploy.resources.cpus || c.deploy.resources.memoryMB)
   const isDatabase = ctx.node.service.kind === 'database'
+  const hasVolume = ctx.node.volumes.length > 0
   return (
     <>
       <NodeSetting ctx={ctx} />
       {!isDatabase && (
-        <Setting title="Replicas" description="Copies running side by side, sharing the traffic." keywords="instances horizontal scale">
-          <div>
-            <Stepper label="Replicas" value={c.deploy.replicas ?? 1} min={1} max={50} onChange={(v) => set('deploy', { replicas: v })} unit={(n) => (n === 1 ? 'replica' : 'replicas')} />
+        <Setting
+          title="Replicas"
+          description={
+            hasVolume
+              ? 'One replica: a volume is mounted by one container at a time.'
+              : 'Copies running side by side, sharing the traffic.'
+          }
+          keywords="instances horizontal scale"
+        >
+          <div className={cn(hasVolume && 'pointer-events-none opacity-50')} aria-disabled={hasVolume || undefined}>
+            <Stepper label="Replicas" value={hasVolume ? 1 : (c.deploy.replicas ?? 1)} min={1} max={50} onChange={(v) => set('deploy', { replicas: v })} unit={(n) => (n === 1 ? 'replica' : 'replicas')} />
           </div>
         </Setting>
       )}

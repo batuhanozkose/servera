@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -104,6 +105,21 @@ func (s *Server) checkForNewCommit(ctx context.Context, client *http.Client, in 
 	if failed, _ := s.commitAlreadyAttempted(ctx, in.ServiceID, in.EnvironmentID, head); failed {
 		return
 	}
+	// Watch paths: deploy only if a watched file changed since the deployed commit, as the
+	// webhook does. When the changes cannot be listed (not GitHub, API error) it deploys.
+	if len(in.Config.Source.WatchPaths) > 0 {
+		key := in.ServiceID.String() + "/" + in.EnvironmentID.String()
+		if v, ok := skippedHeads.Load(key); ok && v.(string) == head {
+			return
+		}
+		repo := in.Config.Source.Repo
+		if files, ok := compareFiles(ctx, client, repo, s.tokenForRepo(ctx, repo), last.Source.Commit, head); ok &&
+			!watchPathsMatch(in.Config.Source.WatchPaths, in.Config.Source.RootDir, files) {
+			skippedHeads.Store(key, head)
+			s.log.Info("auto-deploy: no watched file changed", "service", in.ServiceID, "commit", head[:min(7, len(head))])
+			return
+		}
+	}
 	d := Deployment{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Trigger: "push",
 		Config: in.Config, Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: in.Config.Source.Branch, Commit: head}}
 	if err := s.store.CreateDeployment(ctx, &d); err != nil {
@@ -113,6 +129,57 @@ func (s *Server) checkForNewCommit(ctx context.Context, client *http.Client, in 
 	s.log.Info("auto-deploy: new commit", "service", in.ServiceID, "commit", head[:min(7, len(head))])
 	s.store.Audit(ctx, nil, nil, "system", "deployment.push", "deployment", &d.ID, map[string]string{"commit": head})
 	s.deployer.kick()
+}
+
+// skippedHeads remembers, per service instance, the newest commit the poller chose not to deploy
+// because no watched file changed, so it does not ask GitHub again every interval.
+var skippedHeads sync.Map
+
+// githubCompareURL is the compare API; a variable so tests can point it at a fake.
+var githubCompareURL = githubAPI + "/repos/%s/%s/compare/%s...%s"
+
+// compareFiles lists the files that differ between two commits of a GitHub repository. ok is
+// false when that cannot be known: another Git host, an API error, or a diff larger than the
+// 300 files the API returns.
+func compareFiles(ctx context.Context, client *http.Client, repo, token, base, head string) ([]string, bool) {
+	owner, name, ok := repoOwner(repo)
+	if !ok || base == "" || head == "" {
+		return nil, false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf(githubCompareURL, owner, name, base, head), nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "servera")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	var body struct {
+		Files []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&body); err != nil || len(body.Files) >= 300 {
+		return nil, false
+	}
+	files := make([]string, 0, len(body.Files))
+	for _, f := range body.Files {
+		files = append(files, f.Filename)
+		if f.PreviousFilename != "" {
+			files = append(files, f.PreviousFilename)
+		}
+	}
+	return files, true
 }
 
 func (s *Server) commitAlreadyAttempted(ctx context.Context, serviceID, envID uuid.UUID, commit string) (bool, error) {

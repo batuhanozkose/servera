@@ -174,8 +174,11 @@ export interface Deployment {
   updatedAt: ISODate
   buildStartedAt: ISODate | null
   buildFinishedAt: ISODate | null
+  /** When its deploy step began. */
   startedAt: ISODate | null
   finishedAt: ISODate | null
+  /** When it passed its healthcheck and took traffic (not recorded before migration 18). */
+  liveAt: ISODate | null
 }
 
 export type WorkloadState = 'starting' | 'healthy' | 'exited' | 'failed'
