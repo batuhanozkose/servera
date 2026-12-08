@@ -30,6 +30,10 @@ const PLATFORM_LABELS: Record<string, string> = {
   'node.disk_ok': 'Disk OK again',
   'node.memory_high': 'Memory high',
   'node.memory_ok': 'Memory OK again',
+  'node.raid_degraded': 'RAID degraded',
+  'node.raid_ok': 'RAID healthy again',
+  'node.disk_failing': 'Disk failing',
+  'node.disk_healthy': 'Disk healthy again',
   'platform.backup_failed': 'Servera backup failed',
 }
 

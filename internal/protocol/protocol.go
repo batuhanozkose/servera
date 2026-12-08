@@ -70,6 +70,43 @@ type Capacity struct {
 	MemoryUsed uint64  `json:"memoryUsed,omitempty"`
 	CPUPercent float64 `json:"cpuPercent,omitempty"` // of all CPUs, 0-100
 	Load1      float64 `json:"load1,omitempty"`
+	// Storage is the health of the host's disks and RAID arrays; nil where there is nothing to
+	// report (no RAID and no SMART results, e.g. a cloud VM or a development machine).
+	Storage *StorageHealth `json:"storage,omitempty"`
+}
+
+// StorageHealth is what the agent knows about the host's disks: RAID arrays from /proc/mdstat
+// and SMART results the host writes for it (the agent has no access to the disks themselves).
+type StorageHealth struct {
+	Arrays []RAIDArray  `json:"arrays,omitempty"`
+	Disks  []DiskHealth `json:"disks,omitempty"`
+	// SMARTCheckedAt is when the host last wrote SMART results.
+	SMARTCheckedAt *time.Time `json:"smartCheckedAt,omitempty"`
+}
+
+// RAIDArray is a Linux software RAID array (md).
+type RAIDArray struct {
+	Name    string `json:"name"`  // md0
+	Level   string `json:"level"` // raid1
+	Devices int    `json:"devices"`
+	Active  int    `json:"active"`
+	// Sync is a running rebuild or check, e.g. "recovery 8.5%".
+	Sync string `json:"sync,omitempty"`
+}
+
+// Degraded reports whether the array runs with fewer disks than it should.
+func (a RAIDArray) Degraded() bool { return a.Active < a.Devices }
+
+// DiskHealth is one disk's SMART verdict.
+type DiskHealth struct {
+	Device string `json:"device"` // nvme0
+	Model  string `json:"model,omitempty"`
+	// Passed is the drive's own overall assessment.
+	Passed bool `json:"passed"`
+	// Problem says what is wrong in words when the disk failed or shows warning signs.
+	Problem string `json:"problem,omitempty"`
+	// WearPercent is how much of its rated endurance an SSD has used (NVMe percentage used).
+	WearPercent *int `json:"wearPercent,omitempty"`
 }
 
 type Welcome struct {

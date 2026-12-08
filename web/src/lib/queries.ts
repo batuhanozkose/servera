@@ -7,6 +7,7 @@ export const keys = {
   setup: ['setup'] as const,
   me: ['me'] as const,
   version: ['system', 'version'] as const,
+  cloudflare: ['settings', 'cloudflare'] as const,
   templates: ['templates'] as const,
   nodes: ['nodes'] as const,
   projects: ['projects'] as const,

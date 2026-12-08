@@ -176,6 +176,11 @@ type Domain struct {
 	DNS DomainDNS `json:"dns"`
 	// Records are the DNS records to create for it, filled in by the API.
 	Records []DNSRecord `json:"records,omitempty"`
+	// Cloudflare is set once the domain was set up through Cloudflare's API (ADR 0023).
+	Cloudflare *DomainCloudflare `json:"cloudflare,omitempty"`
+	// CloudflareZone is the Cloudflare zone that holds the domain, when the configured token can
+	// edit it: the domain can be set up from the dashboard. Filled in by the API.
+	CloudflareZone string `json:"cloudflareZone,omitempty"`
 }
 
 type Node struct {
@@ -970,16 +975,22 @@ func (s *Store) SetVolumeNode(ctx context.Context, id, nodeID uuid.UUID) error {
 // ---- domains ------------------------------------------------------------------------
 
 const domainCols = `id,service_id,environment_id,hostname,kind,target_port,status,status_detail,created_at,
-	dns_state,dns_detail,dns_found,dns_provider,dns_checked_at,cert_expires_at`
+	dns_state,dns_detail,dns_found,dns_provider,dns_checked_at,cert_expires_at,cf_state`
 
 func scanDomain(r pgx.Row) (Domain, error) {
 	var d Domain
 	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.Hostname, &d.Kind, &d.TargetPort, &d.Status, &d.StatusDetail, &d.CreatedAt,
-		&d.DNS.State, &d.DNS.Detail, &d.DNS.Found, &d.DNS.Provider, &d.DNS.CheckedAt, &d.DNS.CertExpiresAt)
+		&d.DNS.State, &d.DNS.Detail, &d.DNS.Found, &d.DNS.Provider, &d.DNS.CheckedAt, &d.DNS.CertExpiresAt, &d.Cloudflare)
 	if d.DNS.Found == nil {
 		d.DNS.Found = []string{}
 	}
 	return d, mapErr(err)
+}
+
+// SaveDomainCloudflare records (or, with nil, forgets) a domain's Cloudflare setup.
+func (s *Store) SaveDomainCloudflare(ctx context.Context, id uuid.UUID, c *DomainCloudflare) error {
+	_, err := s.db.Exec(ctx, `UPDATE domains SET cf_state=$2 WHERE id=$1`, id, c)
+	return err
 }
 
 // SaveDomainCheck stores what a DNS and certificate check found.

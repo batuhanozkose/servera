@@ -23,6 +23,7 @@ import (
 
 	"github.com/tayfunerbilen/servera/internal/ids"
 	"github.com/tayfunerbilen/servera/internal/netguard"
+	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
 // ---- notification channels --------------------------------------------------------------------
@@ -39,13 +40,18 @@ const (
 	EventNodeDiskOK       = "node.disk_ok"
 	EventNodeMemoryHigh   = "node.memory_high"
 	EventNodeMemoryOK     = "node.memory_ok"
+	EventNodeRAIDDegraded = "node.raid_degraded"
+	EventNodeRAIDOK       = "node.raid_ok"
+	EventNodeDiskFailing  = "node.disk_failing"
+	EventNodeDiskHealthy  = "node.disk_healthy"
 	EventControlPlaneBkp  = "platform.backup_failed"
 	settingSMTP           = "smtp" // sealed smtpSettings JSON
 	telegramAPIDefault    = "https://api.telegram.org"
 	platformCheckInterval = time.Minute
 )
 
-var platformEvents = []string{EventNodeOffline, EventNodeOnline, EventNodeDiskLow, EventNodeDiskOK, EventNodeMemoryHigh, EventNodeMemoryOK, EventControlPlaneBkp}
+var platformEvents = []string{EventNodeOffline, EventNodeOnline, EventNodeDiskLow, EventNodeDiskOK, EventNodeMemoryHigh, EventNodeMemoryOK,
+	EventNodeRAIDDegraded, EventNodeRAIDOK, EventNodeDiskFailing, EventNodeDiskHealthy, EventControlPlaneBkp}
 
 func channelEvents() []string { return append(append([]string(nil), platformEvents...), allEvents...) }
 
@@ -448,6 +454,39 @@ func (s *Server) checkPlatform(ctx context.Context) {
 			} else if okCount >= 2 {
 				s.setPlatformAlert(ctx, key, false, EventNodeMemoryOK, fmt.Sprintf("🟢 Memory on node %s is back to %.0f%%.", n.Name, pct), &n)
 			}
+		}
+		if c.Storage != nil {
+			s.checkStorage(ctx, n, c.Storage)
+		}
+	}
+}
+
+// checkStorage alerts on a degraded RAID array and on a disk that fails or shows warning signs,
+// and once more when each is healthy again. A rebuild after a disk swap keeps the array degraded
+// until it completes, so it alerts once and clears once.
+func (s *Server) checkStorage(ctx context.Context, n Node, h *protocol.StorageHealth) {
+	for _, a := range h.Arrays {
+		key := "node:" + n.ID.String() + ":raid:" + a.Name
+		if a.Degraded() {
+			sync := ""
+			if a.Sync != "" {
+				sync = " (" + a.Sync + ")"
+			}
+			s.setPlatformAlert(ctx, key, true, EventNodeRAIDDegraded, fmt.Sprintf("🔴 RAID array %s on node %s is degraded: %d of %d disks active%s. Its data now lives on fewer disks than it should; replace the failed disk before another one fails.", a.Name, n.Name, a.Active, a.Devices, sync), &n)
+		} else {
+			s.setPlatformAlert(ctx, key, false, EventNodeRAIDOK, fmt.Sprintf("🟢 RAID array %s on node %s has all %d disks again.", a.Name, n.Name, a.Devices), &n)
+		}
+	}
+	for _, d := range h.Disks {
+		key := "node:" + n.ID.String() + ":smart:" + d.Device
+		name := d.Device
+		if d.Model != "" {
+			name += " (" + d.Model + ")"
+		}
+		if !d.Passed || d.Problem != "" {
+			s.setPlatformAlert(ctx, key, true, EventNodeDiskFailing, fmt.Sprintf("🔴 Disk %s on node %s shows signs of failing: %s. Check that backups are current and plan to replace it.", name, n.Name, d.Problem), &n)
+		} else {
+			s.setPlatformAlert(ctx, key, false, EventNodeDiskHealthy, fmt.Sprintf("🟢 Disk %s on node %s reports healthy again.", name, n.Name), &n)
 		}
 	}
 }

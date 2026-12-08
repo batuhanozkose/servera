@@ -73,6 +73,8 @@ type Config struct {
 	// UpdateCheck asks ReleasesURL for the newest release every 6 hours (ADR 0021).
 	UpdateCheck bool
 	ReleasesURL string
+	// CloudflareAPI is Cloudflare's v4 API base URL (ADR 0023); tests point it elsewhere.
+	CloudflareAPI string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
 	// up daily by the agent on its node.
 	ControlPlaneDBContainer string
@@ -101,6 +103,7 @@ type Server struct {
 	gitHTTP  *http.Client
 	garage   *garageClient
 	updates  updateState
+	cfCache  cloudflareCache
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {

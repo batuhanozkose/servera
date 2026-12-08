@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, CircleDashed, Clock, Globe, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { CopyButton } from '@/components/ui/CopyButton'
@@ -10,7 +10,8 @@ import { cn } from '@/lib/cn'
 import { domainState } from '@/lib/domainState'
 import { relativeTime } from '@/lib/format'
 import { useFlash } from '@/lib/motion'
-import { keys } from '@/lib/queries'
+import { keys, useIsOwner } from '@/lib/queries'
+import { CloudflareDomain, ConnectCloudflareHint } from './CloudflareDomain'
 import type { Domain } from '@/lib/types'
 
 const toneText = { success: 'text-success', warning: 'text-warning', danger: 'text-danger', neutral: 'text-fg-muted', info: 'text-fg-muted' }
@@ -32,12 +33,17 @@ export function DomainRow({ d, serviceId, envId, onRemove }: { d: Domain; servic
   const qc = useQueryClient()
   const state = domainState(d)
   const needsWork = d.kind === 'custom' && d.dns && !['live', 'local', 'unchecked'].includes(d.dns.state)
+  const isOwner = useIsOwner()
+  const cloudflare = useQuery({ queryKey: keys.cloudflare, queryFn: api.cloudflare, enabled: isOwner && d.kind === 'custom', staleTime: 5 * 60_000 })
+  const showCloudflare = isOwner && (!!d.cloudflare || (needsWork && !!d.cloudflareZone))
   const [open, setOpen] = useState(false)
   const [checked, flashChecked] = useFlash()
+  const replace = (fresh: Domain) =>
+    qc.setQueryData<Domain[]>(keys.domains(serviceId, envId), (list) => list?.map((x) => (x.id === fresh.id ? fresh : x)))
   const recheck = useMutation({
     mutationFn: () => api.recheckDomain(d.id),
     onSuccess: (fresh) => {
-      qc.setQueryData<Domain[]>(keys.domains(serviceId, envId), (list) => list?.map((x) => (x.id === fresh.id ? fresh : x)))
+      replace(fresh)
       flashChecked()
     },
   })
@@ -60,14 +66,14 @@ export function DomainRow({ d, serviceId, envId, onRemove }: { d: Domain; servic
             )}
           </span>
         </div>
-        {needsWork && (
+        {(needsWork || (isOwner && d.cloudflare)) && (
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
             className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[12.5px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg"
           >
-            Set Up
+            {needsWork ? 'Set Up' : 'Cloudflare'}
             <ChevronRight className={cn('size-3.5 transition-transform duration-200', open && 'rotate-90')} />
           </button>
         )}
@@ -79,18 +85,35 @@ export function DomainRow({ d, serviceId, envId, onRemove }: { d: Domain; servic
         </span>
       </div>
 
+      {open && !needsWork && showCloudflare && (
+        <div className="mx-3 mb-3 animate-expand">
+          <CloudflareDomain d={d} live={d.dns?.state === 'live'} onDomain={replace} />
+        </div>
+      )}
+
       {needsWork && open && (
         <div className="mx-3 mb-3 flex flex-col gap-3.5 rounded-[12px] bg-surface p-4 shadow-[inset_0_0_0_1px_var(--border)] animate-expand">
           <p className="text-[13px] leading-relaxed">{d.dns.detail}</p>
+          {showCloudflare && <CloudflareDomain d={d} live={false} onDomain={replace} />}
+          {isOwner && !showCloudflare && cloudflare.data && !cloudflare.data.connected && <ConnectCloudflareHint />}
           {d.dns.found.length > 0 && (
             <p className="text-[12px] text-fg-muted">
               Now: <span className="font-mono text-fg">{d.dns.found.join(' · ')}</span>
             </p>
           )}
-          {d.records && d.records.length > 0 && (
+          {d.cloudflare && d.dns.state !== 'ready' && (
+            <p className="text-[12px] text-fg-muted">
+              The record is in Cloudflare; public DNS shows it within a few minutes, and Servera checks again on its own.
+            </p>
+          )}
+          {!d.cloudflare && d.records && d.records.length > 0 && (
             <div>
               <p className="mb-2 text-[12.5px] font-medium">
-                {d.dns.state === 'ready' ? 'The record is in place:' : 'At your DNS provider, set:'}
+                {d.dns.state === 'ready'
+                  ? 'The record is in place:'
+                  : showCloudflare && !d.cloudflare
+                    ? 'Or set it yourself:'
+                    : 'At your DNS provider, set:'}
               </p>
               <table className="w-full overflow-hidden rounded-[10px] text-[12.5px] shadow-[inset_0_0_0_1px_var(--border)]">
                 <thead className="bg-surface-2/60 text-left text-[11.5px] text-fg-subtle">

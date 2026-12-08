@@ -28,6 +28,7 @@ record supersedes an earlier one.
 | [0020](0020-central-log-store.md) | A central store for runtime logs | Accepted |
 | [0021](0021-upgrade-compatibility.md) | Upgrade compatibility rules | Accepted |
 | [0022](0022-one-click-upgrades.md) | One-click upgrades from the dashboard | Accepted |
+| [0023](0023-cloudflare-dns.md) | Setting up custom domains through Cloudflare's API | Accepted |
 
 ## Template
 

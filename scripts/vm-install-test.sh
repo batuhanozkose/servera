@@ -7,9 +7,11 @@
 #   3. runs the installer (firewall, Docker, secrets, internal TLS because the VM is not
 #      reachable from the internet)
 #   4. creates the owner, deploys an app with a generated domain and fetches it over HTTPS
-#   5. runs the installer again (idempotent: an upgrade to the same version)
-#   6. upgrades to a second version with /opt/servera/upgrade.sh
-#   7. reboots the VM and checks that Servera and the app come back on their own
+#   5. checks host hardening: SSH keys only, the hourly SMART check, and that a degraded RAID 1
+#      array (two loop devices, one failed) is reported and raises an alert
+#   6. runs the installer again (idempotent: an upgrade to the same version)
+#   7. upgrades to a second version with /opt/servera/upgrade.sh
+#   8. reboots the VM and checks that Servera and the app come back on their own
 #
 # Needs Lima (brew install lima). Usage: scripts/vm-install-test.sh [--keep]
 set -euo pipefail
@@ -95,6 +97,22 @@ check "app answers on https://$HOST (internal CA)" "Hostname" "curl -fsSk --max-
 check "dashboard served by the edge over HTTPS" "needsSetup" "curl -fsSk --resolve servera.test:443:127.0.0.1 https://servera.test/api/v1/setup"
 check "object storage running" "servera-storage" "docker ps --format '{{.Names}}'"
 check "S3 endpoint served by the edge over HTTPS" "AccessDenied" "curl -sSk --resolve s3.apps.servera.test:443:127.0.0.1 https://s3.apps.servera.test/any-bucket/key"
+
+step "Host hardening and disk health"
+check "SSH accepts keys only" "passwordauthentication no" "sshd -T | grep -i '^passwordauthentication'"
+check "hourly SMART check scheduled" "servera-disk-health.timer" "systemctl list-timers --all servera-disk-health.timer"
+# A software RAID 1 of two loop devices, then one of them fails: the dashboard must say so.
+vmsh "apt-get install -y -qq mdadm >/dev/null 2>&1; truncate -s 64M /var/tmp/raid-a /var/tmp/raid-b
+  A=\$(losetup -f --show /var/tmp/raid-a); B=\$(losetup -f --show /var/tmp/raid-b)
+  yes | mdadm --create /dev/md9 --level=1 --raid-devices=2 --run \$A \$B >/dev/null 2>&1; echo \$A > /var/tmp/raid-a.dev" || fail "create a test RAID array"
+nodes_json() { vmsh "$API/nodes"; }
+for _ in $(seq 1 20); do grep -q '"md9"' <<<"$(nodes_json)" && break; sleep 3; done
+md9() { nodes_json | python3 -c 'import sys,json; a=[x for n in json.load(sys.stdin) for x in ((n.get("capacity") or {}).get("storage") or {}).get("arrays",[]) if x["name"]=="md9"]; print("%s %d/%d" % (a[0]["level"], a[0]["active"], a[0]["devices"]) if a else "missing")'; }
+[ "$(md9)" = "raid1 2/2" ] && ok "the agent reports the healthy RAID 1 array" || fail "md9 reported as: $(md9)"
+vmsh "mdadm /dev/md9 --fail \$(cat /var/tmp/raid-a.dev) >/dev/null 2>&1"
+for _ in $(seq 1 40); do grep -q "raid:md9" <<<"$(vmsh "$API/settings/notifications")" && break; sleep 3; done
+check "a degraded array raises a platform alert" "RAID array md9" "$API/settings/notifications"
+vmsh "mdadm --stop /dev/md9 >/dev/null 2>&1; losetup -D; rm -f /var/tmp/raid-*"
 
 step "Run the installer again (idempotent)"
 vmsh "bash /tmp/install.sh --version $V1 --images /tmp/servera-$V1.tar --yes" 2>&1 | tail -3

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, ArrowUpCircle, Bell, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
+import { Archive, ArrowUpCircle, Bell, Cloud, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { InfoTip } from '@/components/ui/InfoTip'
@@ -7,13 +7,14 @@ import { cn } from '@/lib/cn'
 import { meQuery } from '@/lib/queries'
 import { ApiTokensSection } from './ApiTokensSection'
 import { BackupTargetSection } from './BackupTargetSection'
+import { CloudflareSection } from './CloudflareSection'
 import { ControlPlaneBackupsCard } from './ControlPlaneBackupsCard'
 import { GitHubSection } from './GitHubSection'
 import { NotificationsSection } from './NotificationsSection'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
 import { UpdatesSection } from './UpdatesSection'
 
-type Pane = 'backups' | 'github' | 'notifications' | 'updates' | 'tokens'
+type Pane = 'backups' | 'github' | 'cloudflare' | 'notifications' | 'updates' | 'tokens'
 
 interface PaneInfo {
   id: Pane
@@ -38,6 +39,13 @@ const panes: PaneInfo[] = [
     title: 'GitHub',
     icon: <GitBranch />,
     summary: 'Build private repositories and deploy on every push, through a GitHub App that belongs to you.',
+    ownerOnly: true,
+  },
+  {
+    id: 'cloudflare',
+    title: 'Cloudflare',
+    icon: <Cloud />,
+    summary: 'A Cloudflare API token, so custom domains are set up in one step: Servera shows the DNS change, you confirm, and it can be moved back.',
     ownerOnly: true,
   },
   {
@@ -134,6 +142,7 @@ export function SettingsPage() {
                   </div>
                 )}
                 {current.id === 'github' && <GitHubSection />}
+                {current.id === 'cloudflare' && <CloudflareSection />}
                 {current.id === 'notifications' && <NotificationsSection />}
                 {current.id === 'updates' && <UpdatesSection />}
                 {current.id === 'tokens' && <ApiTokensSection />}

@@ -48,6 +48,11 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusUnprocessableEntity, ve.Error())
 			return
 		}
+		var ce cfAPIError
+		if errors.As(err, &ce) {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
 		s.log.Error("request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
@@ -260,6 +265,13 @@ func (s *Server) routes() http.Handler {
 			r.Post("/deployments/{deploymentID}/cancel", s.cancelDeployment)
 			r.Delete("/domains/{domainID}", s.deleteDomain)
 			r.Post("/domains/{domainID}/check", s.recheckDomain)
+			r.Get("/domains/{domainID}/cloudflare", s.getDomainCloudflare)
+			r.Post("/domains/{domainID}/cloudflare", s.applyDomainCloudflare)
+			r.Post("/domains/{domainID}/cloudflare/revert", s.revertDomainCloudflare)
+			r.Post("/domains/{domainID}/cloudflare/proxy", s.proxyDomainCloudflare)
+			r.Get("/settings/cloudflare", s.getCloudflare)
+			r.Put("/settings/cloudflare", s.putCloudflare)
+			r.Delete("/settings/cloudflare", s.deleteCloudflare)
 			r.Get("/projects/{projectID}/webhooks", s.listWebhooks)
 			r.Post("/projects/{projectID}/webhooks", s.createWebhook)
 			r.Patch("/webhooks/{webhookID}", s.updateWebhook)
@@ -409,10 +421,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 var dummyHash = hashPassword("servera-dummy-password")
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
+	if c, err := r.Cookie(sessionCookieName(r)); err == nil {
 		_ = s.store.DeleteSession(r.Context(), hashToken(c.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName(r), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: isHTTPS(r)})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1486,7 +1498,9 @@ func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.withRecords(r.Context(), ds))
+	ds = s.withRecords(r.Context(), ds)
+	s.withCloudflareZones(r.Context(), ds)
+	writeJSON(w, http.StatusOK, ds)
 }
 
 func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {

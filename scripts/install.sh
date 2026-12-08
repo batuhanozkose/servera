@@ -8,7 +8,8 @@
 #   1. checks the OS, architecture, memory, disk and that ports 80/443 are free
 #   2. installs Docker Engine from Docker's official apt repository and configures it
 #      (log rotation, live-restore so containers survive Docker restarts, address pools)
-#   3. hardens the host: firewall (SSH, 80, 443), unattended security upgrades
+#   3. hardens the host: firewall (SSH, 80, 443), unattended security upgrades, SSH with keys
+#      only (when a key is installed, so nobody is locked out), disk and RAID health checks
 #   4. creates /opt/servera with generated secrets (/opt/servera/.env, mode 600)
 #   5. pulls the signed release images from GHCR (or builds them from source with --build)
 #   6. starts the stack and waits until the control plane is healthy; on an existing
@@ -38,6 +39,7 @@
 #   --ref REF             with --build: git branch/tag (default: main)
 #   --repo URL            with --build: git repository (default: https://github.com/tayfunerbilen/servera.git)
 #   --no-firewall         do not touch the firewall
+#   --keep-ssh-passwords  leave SSH password login as it is
 #   --yes                 do not ask for confirmation
 set -euo pipefail
 
@@ -49,6 +51,7 @@ PANEL_DOMAIN=""
 APPS_DOMAIN=""
 EMAIL=""
 FIREWALL=1
+SSH_KEYS_ONLY=1
 ASSUME_YES=0
 JOIN_URL=""
 NODE_TOKEN=""
@@ -79,6 +82,7 @@ while [ $# -gt 0 ]; do
     --tls)          TLS_MODE=$2; shift 2 ;;
     --repo)         REPO=$2; shift 2 ;;
     --no-firewall)  FIREWALL=0; shift ;;
+    --keep-ssh-passwords) SSH_KEYS_ONLY=0; shift ;;
     --join)         JOIN_URL=${2%/}; shift 2 ;;
     --node-token)   NODE_TOKEN=$2; shift 2 ;;
     --yes|-y)       ASSUME_YES=1; shift ;;
@@ -236,6 +240,76 @@ log "Enabling unattended security upgrades"
 apt-get install -y -qq unattended-upgrades >/dev/null
 echo 'APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
+
+# Disk health: the agent reads RAID state itself (/proc/mdstat) but must not touch the disks, so
+# a host timer writes SMART results for it every hour (alerts: node.raid_degraded,
+# node.disk_failing). On a VM without SMART the folder stays empty and nothing is reported.
+log "Setting up disk health checks (SMART, RAID)"
+apt-get install -y -qq smartmontools >/dev/null
+install -d -m 0755 "$DATA_DIR/host-health"
+cat >/usr/local/sbin/servera-disk-health <<'SCRIPT'
+#!/bin/sh
+# Written by the Servera installer: SMART results per disk for the Servera agent.
+set -u
+out=/var/lib/servera/host-health/smart
+tmp=$(mktemp -d /var/lib/servera/host-health/.smart.XXXXXX)
+smartctl --scan | while read -r dev _ type _; do
+  # smartctl's exit code is a bit mask that is non-zero for warnings too; the JSON says it all.
+  smartctl --json=c -H -A -i -d "$type" "$dev" >"$tmp/$(basename "$dev").json" 2>/dev/null || true
+done
+chmod 0755 "$tmp"
+rm -rf "$out.old"
+[ -d "$out" ] && mv "$out" "$out.old"
+mv "$tmp" "$out" && rm -rf "$out.old"
+SCRIPT
+chmod 0755 /usr/local/sbin/servera-disk-health
+cat >/etc/systemd/system/servera-disk-health.service <<'UNIT'
+[Unit]
+Description=Servera disk health (SMART) for the agent
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/servera-disk-health
+UNIT
+cat >/etc/systemd/system/servera-disk-health.timer <<'UNIT'
+[Unit]
+Description=Servera disk health check every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now servera-disk-health.timer >/dev/null 2>&1
+systemctl start servera-disk-health.service >/dev/null 2>&1 || warn "the first disk health check failed; see journalctl -u servera-disk-health"
+
+# SSH: keys only. Bots try passwords against every public address all day; with password login
+# off they have nothing to try. Only done when root or the user running the installer already
+# has a key, so this can never lock anyone out.
+if [ "$SSH_KEYS_ONLY" -eq 1 ]; then
+  have_key=0
+  for f in /root/.ssh/authorized_keys ${SUDO_USER:+"/home/$SUDO_USER/.ssh/authorized_keys"}; do
+    [ -s "$f" ] && grep -qE '^(ssh-|ecdsa-|sk-)' "$f" && have_key=1
+  done
+  if [ "$have_key" -eq 1 ]; then
+    log "SSH: key login only"
+    printf '%s\n' '# Written by the Servera installer: SSH keys only (--keep-ssh-passwords to skip).' \
+      'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' \
+      'PubkeyAuthentication yes' 'MaxAuthTries 4' >/etc/ssh/sshd_config.d/10-servera.conf
+    if sshd -t 2>/dev/null; then
+      systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+    else
+      rm -f /etc/ssh/sshd_config.d/10-servera.conf
+      warn "the SSH configuration did not validate; SSH was left unchanged"
+    fi
+  else
+    warn "no SSH key is installed for root${SUDO_USER:+ or $SUDO_USER}: password login stays on. Add a key and run the installer again."
+  fi
+fi
 
 if [ "$FIREWALL" -eq 1 ]; then
   log "Configuring the firewall (SSH, HTTP, HTTPS)"

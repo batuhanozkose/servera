@@ -41,6 +41,28 @@ Servera knows its public addresses from each server's public endpoint and from
 `SERVERA_PUBLIC_IPS` (comma-separated; for a load balancer or floating IP in front of the servers).
 `SERVERA_DNS_RESOLVERS` (default `1.1.1.1:53,8.8.8.8:53`) sets the resolvers used for the checks.
 
+## Setting up with Cloudflare
+
+When the domain's DNS is on Cloudflare, Servera can create the record itself
+([ADR 0023](../adr/0023-cloudflare-dns.md)):
+
+1. **Connect once:** Settings → Cloudflare. In Cloudflare, My Profile → API Tokens → Create Token →
+   Create Custom Token, with the permissions **Zone → Zone → Read** and **Zone → DNS → Edit**, and
+   Zone Resources limited to the domains you serve from Servera. Paste it; Servera lists the domains
+   it can edit. The token is stored encrypted and never shown again.
+2. **Per domain:** its Set Up panel says the domain is on Cloudflare. **Set Up with Cloudflare** shows
+   the change record by record (what is there now, with its proxy state, and what it becomes);
+   **Apply Change** makes it. Records of other types on the same name (TXT, MX, CAA…) are left alone.
+   New records are DNS only, so the certificate can be issued.
+3. **Move Back** removes what Servera created and restores the records it replaced, exactly. It
+   refuses if the records were edited in Cloudflare since, and says what changed.
+4. **Turn On Proxy** becomes available once the domain is Live. Set the zone's SSL/TLS mode to
+   **Full (strict)** in Cloudflare first; Servera then checks the domain through the proxy, and shows
+   it as Live while Cloudflare reaches this server.
+
+The target is a CNAME to the service's generated domain (also at the zone apex: Cloudflare flattens
+it), so the record stays right when the service moves between servers.
+
 ## Moving a domain from Railway
 
 After [importing from Railway](import-from-railway.md) the custom domains are already on the Servera
@@ -49,7 +71,8 @@ domain, one at a time:
 
 1. **Lower the TTL** of the record (to 60 or 300 seconds) a day ahead, so a move back is quick.
 2. **Start with a domain nobody depends on** (a staging or admin subdomain).
-3. **Change the record** to the one in the Set Up panel. On Cloudflare, set it to **DNS only** (grey
+3. **Change the record** to the one in the Set Up panel, or with **Set Up with Cloudflare** (above),
+   which also keeps the old record for Move Back. On Cloudflare, set it to **DNS only** (grey
    cloud), so the first certificate request reaches the server directly and Servera can see the record.
 4. **Wait for Live.** Check Again, then open the domain once if it says Waiting for certificate.
 5. **Turn the Cloudflare proxy back on** if you want it, with SSL/TLS mode **Full (strict)**: the

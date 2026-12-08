@@ -61,7 +61,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo, VersionInfo } from './types'
+  BucketInfo, VersionInfo, CloudflareStatus, CloudflarePlan } from './types'
 
 export const API_BASE = '/api/v1'
 
@@ -276,6 +276,14 @@ export const api = {
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
   version: () => request<VersionInfo>('GET', '/system/version'),
   checkVersion: () => request<VersionInfo>('POST', '/system/version/check'),
+  cloudflare: () => request<CloudflareStatus>('GET', '/settings/cloudflare'),
+  saveCloudflare: (token: string) => request<CloudflareStatus>('PUT', '/settings/cloudflare', { body: { token } }),
+  disconnectCloudflare: () => request<void>('DELETE', '/settings/cloudflare'),
+  domainCloudflarePlan: (domainId: string) => request<CloudflarePlan>('GET', `/domains/${domainId}/cloudflare`),
+  applyDomainCloudflare: (domainId: string, hash: string) => request<Domain>('POST', `/domains/${domainId}/cloudflare`, { body: { hash } }),
+  revertDomainCloudflare: (domainId: string) => request<Domain>('POST', `/domains/${domainId}/cloudflare/revert`),
+  proxyDomainCloudflare: (domainId: string, proxied: boolean) =>
+    request<Domain>('POST', `/domains/${domainId}/cloudflare/proxy`, { body: { proxied } }),
   recheckDomain: (domainId: UUID) => request<Domain>('POST', `/domains/${domainId}/check`),
   httpMetrics: (id: UUID, environmentId: UUID, since: string) =>
     request<HTTPMetrics>('GET', `/services/${id}/http-metrics`, { query: { ...env(environmentId), since } }),

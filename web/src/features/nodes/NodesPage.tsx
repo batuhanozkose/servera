@@ -13,7 +13,7 @@ import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { bytes, pluralize, relativeTime } from '@/lib/format'
 import { keys, useIsOwner, useNodes } from '@/lib/queries'
-import type { ClusterNode, DrainResult, NodeJoin } from '@/lib/types'
+import type { ClusterNode, DrainResult, NodeJoin, StorageHealth } from '@/lib/types'
 import { TimeChart } from '../observability/TimeChart'
 import { AddNodeDialog, JoinCommand } from './AddNodeDialog'
 
@@ -182,10 +182,35 @@ function MeterCell({ pct, figure, label }: { pct?: number; figure: string; label
   )
 }
 
+/** The disks in a few words: problems first, otherwise what is healthy. Null without data. */
+function storageSummary(h: StorageHealth | undefined): { text: string; problem: boolean } | null {
+  if (!h) return null
+  const arrays = h.arrays ?? []
+  const disks = h.disks ?? []
+  const degraded = arrays.filter((a) => a.active < a.devices)
+  const failing = disks.filter((d) => !d.passed || d.problem)
+  if (degraded.length || failing.length) {
+    const parts = [
+      ...degraded.map((a) => `${a.name} degraded (${a.active} of ${a.devices} disks${a.sync ? `, ${a.sync}` : ''})`),
+      ...failing.map((d) => `${d.device}: ${d.problem || 'failing'}`),
+    ]
+    return { text: parts.join(' · '), problem: true }
+  }
+  const raid = arrays.filter((a) => a.level.startsWith('raid') && a.level !== 'raid0')
+  const parts = []
+  if (raid.length) parts.push(`${raid[0].level.toUpperCase().replace('RAID', 'RAID ')} healthy`)
+  if (disks.length) {
+    const wear = Math.max(...disks.map((d) => d.wearPercent ?? 0))
+    parts.push(`${disks.length} ${disks.length === 1 ? 'disk' : 'disks'} OK${wear ? `, ${wear}% worn` : ''}`)
+  }
+  return parts.length ? { text: parts.join(' · '), problem: false } : null
+}
+
 function NodeRow({ node, canManage, open, onToggle }: { node: ClusterNode; canManage: boolean; open: boolean; onToggle: () => void }) {
   const c = node.capacity ?? {}
   const u = usage(node)
   const pending = node.status === 'pending'
+  const disks = storageSummary(c.storage)
   const state = pending ? 'Waiting to join' : !node.online ? 'Offline' : !node.schedulable ? 'Not taking new services' : 'Online'
   const dot = pending ? 'bg-fg-subtle animate-pulse-dot' : !node.online ? 'bg-danger' : !node.schedulable ? 'bg-warning' : 'bg-success'
   return (
@@ -199,6 +224,7 @@ function NodeRow({ node, canManage, open, onToggle }: { node: ClusterNode; canMa
             <span className={cn('block truncate text-[12px]', !node.online && !pending ? 'text-danger' : 'text-fg-muted')}>
               {state}
               {node.meshIndex != null && <span className="text-fg-subtle"> · 10.127.0.{node.meshIndex}</span>}
+              {disks?.problem && <span className="text-warning"> · Disk problem</span>}
             </span>
           </span>
         </button>
@@ -215,6 +241,7 @@ function NodeRow({ node, canManage, open, onToggle }: { node: ClusterNode; canMa
 
 function NodeDetails({ node }: { node: ClusterNode }) {
   const c = node.capacity ?? {}
+  const disks = storageSummary(c.storage)
   const facts: Array<[string, ReactNode]> = [
     ['Mesh address', node.meshIndex != null ? <span className="font-mono">10.127.0.{node.meshIndex}</span> : '—'],
     ['Endpoint', node.meshEndpoint ? <span className="font-mono">{node.meshEndpoint}</span> : '—'],
@@ -222,6 +249,16 @@ function NodeDetails({ node }: { node: ClusterNode }) {
     ['Docker', c.docker || '—'],
     ['Agent', node.version || 'unknown'],
     ['Load (1 min)', c.load1 != null ? c.load1.toFixed(2) : '—'],
+    ...(disks
+      ? [
+          [
+            'Disks',
+            <span key="disks" className={cn(disks.problem && 'text-warning')} title={c.storage?.smartCheckedAt ? `SMART checked ${relativeTime(c.storage.smartCheckedAt)}` : undefined}>
+              {disks.text}
+            </span>,
+          ] as [string, ReactNode],
+        ]
+      : []),
     ['Last seen', relativeTime(node.lastSeenAt)],
     ['Joined', relativeTime(node.createdAt)],
   ]

@@ -68,6 +68,7 @@ func run(log *slog.Logger) error {
 		DNSResolvers:             env.List("SERVERA_DNS_RESOLVERS", []string{"1.1.1.1:53", "8.8.8.8:53"}),
 		UpdateCheck:              updateCheck(),
 		ReleasesURL:              env.String("SERVERA_RELEASES_URL", "https://api.github.com/repos/tayfunerbilen/servera/releases/latest"),
+		CloudflareAPI:            env.String("SERVERA_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),

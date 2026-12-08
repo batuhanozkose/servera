@@ -46,7 +46,9 @@ The installer is idempotent. It:
    running while Docker itself restarts or upgrades), log rotation and address pools for many
    private networks;
 3. enables unattended security upgrades and a firewall that allows only SSH, HTTP and HTTPS
-   (skip with `--no-firewall`);
+   (skip with `--no-firewall`); turns SSH password login off when root or the user running it
+   already has a key, so nobody is locked out (keep it with `--keep-ssh-passwords`); and adds an
+   hourly SMART check whose results the agent reports with RAID state ([Disks](disks.md));
 4. writes `/opt/servera/.env` with freshly generated secrets (mode 600) and keeps it on upgrades;
 5. pulls the signed release images (verifying the signature when `cosign` is installed), takes the
    stack definition and `upgrade.sh` from them, and starts the stack;

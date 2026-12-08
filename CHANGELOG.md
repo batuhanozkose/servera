@@ -19,6 +19,9 @@ How to write an entry:
   that installs it. The Settings tab shows a dot when a newer release exists. Turn the check off
   with `SERVERA_UPDATE_CHECK=off`.
 - `upgrade.sh` without `--version` upgrades to the newest release; `--check` only reports.
+- Set Up with Cloudflare: with a Cloudflare API token (Settings → Cloudflare), Servera creates a
+  custom domain's DNS record after showing the change, keeps the old record for Move Back, and turns
+  the Cloudflare proxy on once the certificate is in place.
 - Custom domains show whether they really work (DNS and certificate checks), with the record to
   create and Check Again. `servera domain status` includes the server's verdict.
 - Observability dashboards, a Logs explorer and a central store for runtime logs.
@@ -33,6 +36,11 @@ How to write an entry:
 - Upgrades apply the new version's stack definition and run the new version's upgrade script;
   a failed upgrade also restores the previous stack files.
 - The installer pins the exact version it installed, even when asked for `latest`.
+- The dashboard's session cookie is `__Host-servera_session` over HTTPS, so apps on subdomains next
+  to the dashboard cannot set or overwrite it.
+- The installer turns SSH password login off when a key is installed (`--keep-ssh-passwords` to
+  keep it), and adds an hourly SMART check; RAID and disk problems raise alerts
+  (`node.raid_degraded`, `node.disk_failing`) and show on Servers.
 
 ### Fixed
 
@@ -40,5 +48,6 @@ How to write an entry:
 
 ### Upgrade notes
 
+- Everyone signs in once more after upgrading: the session cookie has a new name over HTTPS.
 - From the 0.1.0 release candidates, run the installer again instead of `upgrade.sh`: their upgrade
   script cannot take over the new stack definition.

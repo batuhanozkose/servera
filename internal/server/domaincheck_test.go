@@ -89,6 +89,20 @@ func TestDomainCheckStates(t *testing.T) {
 	if got := c.check(context.Background(), "api.example.com"); len(got.Found) != 2 || got.Found[0] != "CNAME abc123.up.railway.app." {
 		t.Errorf("found records = %v", got.Found)
 	}
+	// Records Servera set up and then proxied: live when Cloudflare reaches this server over HTTPS.
+	c.ownProxy = func(host string) bool { return host == "cf.example.com" }
+	c.through = func(context.Context, string) error { return nil }
+	if got := c.check(context.Background(), "cf.example.com"); got.State != DNSLive || got.Provider != "Cloudflare" {
+		t.Errorf("own proxied record: %s/%s", got.State, got.Provider)
+	}
+	c.through = func(context.Context, string) error {
+		return errors.New("Cloudflare answers 526 Invalid SSL Certificate")
+	}
+	if got := c.check(context.Background(), "cf.example.com"); got.State != DNSProxied || !strings.Contains(got.Detail, "526") {
+		t.Errorf("own proxied record Cloudflare cannot reach: %s (%s)", got.State, got.Detail)
+	}
+	c.ownProxy = nil
+
 	c.lookup = fakeDNS{fail: errors.New("i/o timeout")}
 	if got := c.check(context.Background(), "api.example.com"); got.State != DNSError {
 		t.Errorf("resolver failure: got %s", got.State)

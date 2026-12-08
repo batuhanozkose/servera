@@ -449,6 +449,10 @@ export interface Domain {
   dns: DomainDNS
   /** Records to create at the DNS provider (custom domains with a public certificate). */
   records?: DNSRecord[]
+  /** Set once the domain was set up through Cloudflare's API (ADR 0023). */
+  cloudflare?: DomainCloudflare
+  /** The Cloudflare zone holding the domain, when the connected token can edit it. */
+  cloudflareZone?: string
 }
 
 export type DomainDNSState = 'unchecked' | 'local' | 'missing' | 'elsewhere' | 'proxied' | 'ready' | 'live' | 'error'
@@ -592,6 +596,14 @@ export interface NodeCapacity {
   memoryUsed?: number
   cpuPercent?: number
   load1?: number
+  /** RAID arrays and SMART results; absent where the host has neither. */
+  storage?: StorageHealth
+}
+
+export interface StorageHealth {
+  arrays?: Array<{ name: string; level: string; devices: number; active: number; sync?: string }>
+  disks?: Array<{ device: string; model?: string; passed: boolean; problem?: string; wearPercent?: number }>
+  smartCheckedAt?: ISODate
 }
 
 export interface MetricPoint {
@@ -918,4 +930,36 @@ export interface VersionInfo {
   checkedAt?: string
   checkError?: string
   command?: string
+}
+
+/** A Cloudflare DNS record as Servera reads and writes it. */
+export interface CloudflareRecord {
+  id?: string
+  type: string
+  name: string
+  content: string
+  proxied: boolean
+  ttl: number
+}
+
+export interface DomainCloudflare {
+  zone: string
+  zoneId: string
+  appliedAt: ISODate
+  created: CloudflareRecord[]
+  previous: CloudflareRecord[]
+}
+
+/** What Set Up with Cloudflare would change, for the owner to confirm. */
+export interface CloudflarePlan {
+  zone: string
+  changes: Array<{ action: 'create' | 'update' | 'delete' | 'keep'; before?: CloudflareRecord; after?: CloudflareRecord }>
+  hash: string
+  done: boolean
+}
+
+export interface CloudflareStatus {
+  connected: boolean
+  zones: string[]
+  error?: string
 }

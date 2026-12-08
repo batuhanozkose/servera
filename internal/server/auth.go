@@ -106,7 +106,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 		}
 		return &Principal{UserID: uid, Kind: "token", Scope: scope}, nil
 	}
-	c, err := r.Cookie(sessionCookie)
+	c, err := r.Cookie(sessionCookieName(r))
 	if err != nil {
 		return nil, errors.New("not signed in")
 	}
@@ -147,13 +147,31 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 	return strings.EqualFold(host, r.Host) || (s.cfg.DevOrigin != "" && strings.EqualFold(origin, s.cfg.DevOrigin))
 }
 
+// isHTTPS reports whether the browser reached the dashboard over HTTPS (directly or through the
+// edge, which sets X-Forwarded-Proto).
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+// sessionCookieName is the session cookie's name for this request. Over HTTPS it carries the
+// __Host- prefix: browsers accept such a cookie only when it is Secure, host-only and on Path=/,
+// so a site on a sibling subdomain (an app on *.example.com next to the dashboard on
+// app.example.com) can neither set nor overwrite it ("cookie tossing", session fixation). Plain
+// HTTP, used only in local development, keeps the plain name, which browsers reject the prefix on.
+func sessionCookieName(r *http.Request) string {
+	if isHTTPS(r) {
+		return "__Host-" + sessionCookie
+	}
+	return sessionCookie
+}
+
 func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
+		Name:     sessionCookieName(r),
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionTTL.Seconds()),
 	})

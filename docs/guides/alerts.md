@@ -33,6 +33,8 @@ Platform alerts are checked every minute and announced once when they start and 
 | `node.offline` / `node.online` | a node's agent has been disconnected for 2 minutes | it reconnects |
 | `node.disk_low` / `node.disk_ok` | less than 10% or 5 GB free | more than 15% and 7.5 GB free |
 | `node.memory_high` / `node.memory_ok` | more than 95% of memory used for 10 minutes | below 90% twice in a row |
+| `node.raid_degraded` / `node.raid_ok` | a software RAID array runs with fewer disks than it has (a disk failed or is being rebuilt) | every disk is back and in sync ([Disks](disks.md)) |
+| `node.disk_failing` / `node.disk_healthy` | a disk's SMART check fails or shows warning signs (reallocated or pending sectors, NVMe media errors or critical warnings, 90% of rated wear) | the next check is clean |
 | `platform.backup_failed` | the daily backup of Servera's own database failed | (next success) |
 
 Alerts that are open are listed at the top of Settings → Notifications. Their state is stored, so a

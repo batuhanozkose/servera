@@ -36,7 +36,9 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-tes
 - Passwords: argon2id. Sessions and API tokens: random 256-bit, stored as SHA-256 hashes; tokens can
   be scoped to projects and a role ([API tokens](../guides/api-tokens.md)).
 - Cookie sessions are `HttpOnly`, `SameSite=Lax`; state-changing requests also require a same-origin
-  `Origin` header. Sessions expire after 30 idle days and at the latest 90 days after sign-in;
+  `Origin` header. Over HTTPS the cookie is `__Host-servera_session` (Secure, host-only, `Path=/`),
+  so apps on sibling subdomains of the dashboard (`*.example.com` next to `app.example.com`) cannot
+  set or overwrite it; `SameSite` alone does not separate them, as they count as the same site. Sessions expire after 30 idle days and at the latest 90 days after sign-in;
   expired ones are deleted daily.
 - Sign-in is rate-limited per client address (taken from `X-Forwarded-For` only when the request
   comes from the edge proxy) and failed attempts per account, so guessing from many addresses is

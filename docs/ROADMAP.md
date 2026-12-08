@@ -175,7 +175,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 ## M5: Networking and edge
 
 - Edge proxy with automatic TLS; generated domains (`<service>.<base-domain>`)
-- 🚧 Custom domains with on-demand certificates; ✅ DNS and certificate checks with the record to create ([guide](guides/domains.md)); wildcard support
+- 🚧 Custom domains with on-demand certificates; ✅ DNS and certificate checks with the record to create ([guide](guides/domains.md)); ✅ set up through Cloudflare's API with Move Back ([ADR 0023](adr/0023-cloudflare-dns.md)); ○ other DNS providers' APIs; wildcard support
 - Private networking between a project's services with internal DNS names
 - Cross-node encrypted mesh
 - ✅ TCP proxies for databases and non-HTTP services ([guide](guides/tcp-proxy.md))
@@ -248,7 +248,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 - ✅ One-line installer for Ubuntu 24.04/26.04 LTS (single node), join command for extra nodes;
   ✅ offline installs and internal TLS; ✅ tested on a fresh Ubuntu 26.04 VM (`scripts/vm-install-test.sh`)
-- Host bootstrap and hardening: SSH, firewall, unattended upgrades, Docker, RAID/SMART checks
+- ✅ Host bootstrap and hardening: SSH keys only, firewall, unattended upgrades, Docker, RAID and SMART
+  alerts ([Disks](guides/disks.md)); ✅ Hetzner production guide ([guide](guides/hetzner.md))
 - ✅ Servera self-upgrade with rollback; ✅ control-plane backup and disaster-recovery runbook
 - ✅ Upgrade compatibility ([ADR 0021](adr/0021-upgrade-compatibility.md)): expand/contract migrations
   checked in CI, upgrades apply the new stack definition, latest version by default, update notice in

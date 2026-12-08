@@ -124,8 +124,14 @@ type domainChecker struct {
 	ours []netip.Addr
 	// probe dials the domain over TLS and returns its certificate's expiry when valid.
 	probe func(ctx context.Context, host string) (time.Time, error)
-	local func(host string) bool
-	now   func() time.Time
+	// through checks a domain served through Cloudflare's proxy end to end: an HTTPS request whose
+	// answer is not one of Cloudflare's "cannot reach the origin" errors (520-530).
+	through func(ctx context.Context, host string) error
+	// ownProxy marks the hosts whose proxied records Servera itself set up (ADR 0023): for those,
+	// Cloudflare's addresses mean "here, through the proxy", not "somewhere unknown".
+	ownProxy func(host string) bool
+	local    func(host string) bool
+	now      func() time.Time
 }
 
 func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
@@ -176,6 +182,17 @@ func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
 	byName := cname != "" && c.baseDomain != "" && strings.HasSuffix(strings.TrimSuffix(cname, "."), "."+c.baseDomain)
 	byAddr := slices.ContainsFunc(ips, func(ip netip.Addr) bool { return slices.Contains(c.ours, ip) })
 	if !byName && !byAddr {
+		if slices.ContainsFunc(ips, inCloudflare) && c.ownProxy != nil && c.ownProxy(host) && c.through != nil {
+			res.Provider = "Cloudflare"
+			if err := c.through(ctx, host); err != nil {
+				res.State = DNSProxied
+				res.Detail = "Proxied by Cloudflare, which cannot reach this server: " + shortErr(err) + ". Check that the zone's SSL/TLS mode is Full (strict), or turn the proxy off."
+				return res
+			}
+			res.State = DNSLive
+			res.Detail = "Served through Cloudflare's proxy, which reaches this server."
+			return res
+		}
 		if slices.ContainsFunc(ips, inCloudflare) {
 			res.State, res.Provider = DNSProxied, "Cloudflare"
 			res.Detail = "Proxied by Cloudflare, so where it leads cannot be seen from outside. Set the record to DNS only until the certificate is issued."
@@ -207,6 +224,28 @@ func shortErr(err error) string {
 		s = s[i+2:]
 	}
 	return s
+}
+
+// httpsThroughProxy requests the domain over HTTPS without following redirects. Cloudflare answers
+// 520-530 when it cannot reach or verify the origin; anything else came from this server.
+func httpsThroughProxy(ctx context.Context, host string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Servera domain check")
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 520 && resp.StatusCode <= 530 {
+		return fmt.Errorf("Cloudflare answers %s", resp.Status)
+	}
+	return nil
 }
 
 // tlsProbe opens a TLS connection to the domain as a browser would (system roots, the host
@@ -286,6 +325,7 @@ func (s *Server) newDomainChecker(ctx context.Context) domainChecker {
 		baseDomain: s.cfg.BaseDomain,
 		ours:       s.publicAddrs(ctx),
 		probe:      tlsProbe,
+		through:    httpsThroughProxy,
 		local:      func(host string) bool { return s.tlsMode(host) != "acme" },
 		now:        time.Now,
 	}
@@ -293,7 +333,10 @@ func (s *Server) newDomainChecker(ctx context.Context) domainChecker {
 
 // checkDomain runs one check and stores it.
 func (s *Server) checkDomain(ctx context.Context, d Domain) (Domain, error) {
-	d.DNS = s.newDomainChecker(ctx).check(ctx, d.Hostname)
+	c := s.newDomainChecker(ctx)
+	own := d.Cloudflare != nil && slices.ContainsFunc(d.Cloudflare.Created, func(r cfRecord) bool { return r.Proxied })
+	c.ownProxy = func(string) bool { return own }
+	d.DNS = c.check(ctx, d.Hostname)
 	if err := s.store.SaveDomainCheck(ctx, d.ID, d.DNS); err != nil {
 		return d, err
 	}
@@ -368,9 +411,11 @@ func (s *Server) recheckDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, _ := s.store.ListDomains(r.Context(), d.ServiceID, d.EnvironmentID)
-	for _, x := range s.withRecords(r.Context(), all) {
+	all = s.withRecords(r.Context(), all)
+	s.withCloudflareZones(r.Context(), all)
+	for _, x := range all {
 		if x.ID == d.ID {
-			d.Records = x.Records
+			d.Records, d.CloudflareZone = x.Records, x.CloudflareZone
 		}
 	}
 	writeJSON(w, http.StatusOK, d)
