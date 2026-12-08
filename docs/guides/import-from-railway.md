@@ -15,15 +15,17 @@ copying database data adds a temporary TCP proxy to the Railway database and rem
 
 ## Steps
 
-In the dashboard: **Projects → Import from Railway**, paste the token, pick the project, review, then
-**Import and deploy**. Under the hood:
+In the dashboard: **Projects → Import from Railway**, paste the token, pick the project (all of its
+environments are selected; untick any you do not want), review, then **Import and deploy**. Under the
+hood:
 
 1. **Preview.** `POST /api/v1/import/railway/projects {token}` lists your Railway projects and
-   environments. `POST /api/v1/import/railway/plan {token, projectId, environmentId?}` shows exactly what
-   will be created, with variable *names* only, warnings, and a checklist.
-2. **Import and deploy.** `POST /api/v1/import/railway {token, projectId, environmentId?, deploy?, copyData?}`
-   creates a new Servera project from one Railway environment (default: `production`) and deploys every
-   service, databases first (`"deploy": false` to only create them). With `"copyData": true` (the
+   environments. `POST /api/v1/import/railway/plan {token, projectId, environmentIds?}` shows exactly what
+   will be created, per environment, with variable *names* only, warnings, and a checklist.
+2. **Import and deploy.** `POST /api/v1/import/railway {token, projectId, environmentIds?, deploy?, copyData?}`
+   creates a new Servera project with the chosen Railway environments (default: all of them; the older
+   `environmentId` picks one) and deploys every service in every environment, databases first
+   (`"deploy": false` to only create them). With `"copyData": true` (the
    "Copy the Postgres and MongoDB data too" option), the databases' data comes along too (below).
 3. **Copy data** for volumes by hand (see below); databases are copied by step 2 when you choose it.
 4. **Check** each service on its generated `*.<your base domain>` address.
@@ -78,6 +80,22 @@ and repeat the import right before switching DNS.
 Volume files of non-database services still have to be copied by hand (for example
 `railway ssh` + `tar`), an automated volume copy is planned.
 
+## Environments
+
+Every Railway environment becomes a Servera environment of the same name; `production` (else the first)
+is the project's main one. As on Railway, each environment keeps its own:
+
+- **services**: a service that exists only in `development` on Railway exists only there in Servera too
+  (it is not shown, and cannot be deployed, in `production`);
+- **settings**, including the **branch**: an app on `main` in production and on `development` in
+  development keeps both, and a push to each branch deploys only its environment;
+- **variables, shared variables, domains and TCP proxies**, with references pointing at that
+  environment's services (`${{Postgres-dev.DATABASE_URL}}`);
+- **data**: each database is copied from its own Railway environment when you choose to copy data.
+
+A generated domain outside the main environment gets the environment's name:
+`<service>-<project>-<environment>.<base domain>`.
+
 ## How settings are mapped
 
 | Railway | Servera |
@@ -102,7 +120,7 @@ Volume files of non-database services still have to be copied by hand (for examp
 - **Railway-only addresses**: `*.up.railway.app`, TCP proxy host/ports (proxies are recreated with new ports, see [TCP proxies](tcp-proxy.md)), static egress IPs.
 - **Not yet supported settings**: app sleeping, multi-region placement, CDN/edge rules.
   Each one appears as a warning on the service it affects.
-- Only one environment is imported per run; PR environments are skipped.
+- PR environments are skipped (they come and go with pull requests).
 
 ## Note on Railway config files
 

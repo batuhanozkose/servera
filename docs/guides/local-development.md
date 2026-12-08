@@ -38,6 +38,7 @@ SERVERA_NET_TESTS=1 make test  # include tests that reach GitHub
 scripts/smoke-test.sh        # end-to-end test against the running stack
 scripts/security-test.sh     # build, runtime and API security checks (needs make build-cli)
 scripts/storage-test.sh      # buckets end to end with the AWS CLI (needs make build-cli)
+scripts/import-test.sh       # Railway import of every environment, against a fake Railway API
 scripts/languages-test.sh    # every app in examples/ builds and answers (needs make build-cli)
 make dev-down                # stop (data stays in Docker volumes)
 ```

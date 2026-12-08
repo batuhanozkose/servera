@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
 import { ErrorState } from '@/components/ui/EmptyState'
-import { Field, Input, Select } from '@/components/ui/Input'
+import { Field, Input } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { pluralize } from '@/lib/format'
@@ -24,8 +24,9 @@ const STEPS: Array<{ id: Step; label: string }> = [
 ]
 
 /**
- * Imports a Railway project: services, variables, domains and volumes are recreated in a new
- * Servera project. Nothing is deployed automatically.
+ * Imports a Railway project, every environment by default: services, variables, domains and
+ * volumes are recreated in a new Servera project, each environment with its own services and
+ * settings (a branch per environment, for instance).
  */
 export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [step, setStep] = useState<Step>('token')
@@ -34,7 +35,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
   const [projectId, setProjectId] = useState('')
   const [deploy, setDeploy] = useState(true)
   const [copyData, setCopyData] = useState(false)
-  const [environmentId, setEnvironmentId] = useState('')
+  const [environmentIds, setEnvironmentIds] = useState<string[]>([])
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -44,7 +45,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
     setToken('')
     setProjects([])
     setProjectId('')
-    setEnvironmentId('')
+    setEnvironmentIds([])
     setPlan(null)
   }
 
@@ -71,10 +72,12 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
     meta: { silent: true },
     onSuccess: (res) => {
       // Problems found while creating (a taken domain, a port) were not in the reviewed plan.
-      const before = new Set(plan?.services.flatMap((sv) => sv.warnings.map((w) => `${sv.name}: ${w}`)) ?? [])
-      const added = res.plan.services
-        .flatMap((sv) => sv.warnings.map((w) => `${sv.name}: ${w}`))
-        .filter((w) => !before.has(w))
+      const all = (p: ImportPlan) =>
+        p.environments.flatMap((e) =>
+          e.services.flatMap((sv) => sv.warnings.map((w) => `${sv.name} (${e.name}): ${w}`)),
+        )
+      const before = new Set(plan ? all(plan) : [])
+      const added = all(res.plan).filter((w) => !before.has(w))
       if (added.length) {
         toast.warning(`Imported with ${pluralize(added.length, 'problem')}: ${added.join('; ')}`, { duration: 20000 })
       }
@@ -94,12 +97,13 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
 
   function selectProject(p: RailwayProject) {
     setProjectId(p.id)
-    const prod = p.environments.find((e) => e.name === 'production') ?? p.environments[0]
-    setEnvironmentId(prod?.id ?? '')
+    // Everything by default: a project is all of its environments.
+    setEnvironmentIds(p.environments.map((e) => e.id))
   }
 
   const project = projects.find((p) => p.id === projectId)
-  const request = { token, projectId, environmentId: environmentId || undefined }
+  const request = { token, projectId, environmentIds }
+  const serviceCount = plan ? new Set(plan.environments.flatMap((e) => e.services.map((s) => s.railwayId))).size : 0
   const importRequest = { ...request, deploy: deploy || copyData, copyData }
   const error = listProjects.error ?? loadPlan.error ?? runImport.error
 
@@ -237,22 +241,50 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
               </fieldset>
             )}
             {project && project.environments.length > 0 && (
-              <Field label="Environment" htmlFor="railway-env" hint="One environment is imported as the new project's production environment.">
-                <Select id="railway-env" value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)}>
-                  {project.environments.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-1 text-[13px] font-medium">Environments</legend>
+                <div className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
+                  {[...project.environments]
+                    .sort((a, b) => Number(b.name === 'production') - Number(a.name === 'production'))
+                    .map((e) => {
+                      const on = environmentIds.includes(e.id)
+                      return (
+                        <label
+                          key={e.id}
+                          className="flex min-h-[44px] cursor-pointer items-center gap-3 px-4 text-[13.5px]"
+                        >
+                          <input
+                            type="checkbox"
+                            className="accent-[var(--accent)]"
+                            checked={on}
+                            onChange={() =>
+                              setEnvironmentIds((ids) => (on ? ids.filter((x) => x !== e.id) : [...ids, e.id]))
+                            }
+                          />
+                          <span className="flex-1 font-medium">{e.name}</span>
+                          {e.name === 'production' && (
+                            <span className="text-[12px] text-fg-muted">Main environment</span>
+                          )}
+                        </label>
+                      )
+                    })}
+                </div>
+                <p className="text-[12px] leading-relaxed text-fg-muted">
+                  Each environment comes over with its own services, branches, variables and domains, as on Railway.
+                </p>
+              </fieldset>
             )}
             {error && <ErrorState message={errorMessage(error)} />}
             <DialogFooter>
               <Button variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={() => setStep('token')}>
                 Back
               </Button>
-              <Button type="submit" variant="primary" loading={loadPlan.isPending} disabled={!projectId}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={loadPlan.isPending}
+                disabled={!projectId || environmentIds.length === 0}
+              >
                 Review Import
               </Button>
             </DialogFooter>
@@ -264,9 +296,11 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
             <ImportPlanView plan={plan} />
             <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={deploy} onChange={(e) => setDeploy(e.target.checked)} />
-              Deploy every service after the import (databases first)
+              Deploy every service after the import, in every environment (databases first)
             </label>
-            {plan.services.some((s) => s.template === 'postgres' || s.template === 'mongo') && (
+            {plan.environments.some((e) =>
+              e.services.some((s) => s.template === 'postgres' || s.template === 'mongo'),
+            ) && (
               <label className="flex items-start gap-2 text-[13px]">
                 <input
                   type="checkbox"
@@ -290,8 +324,10 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
                 Back
               </Button>
               <Button variant="primary" loading={runImport.isPending} onClick={() => runImport.mutate(importRequest)}>
-                {copyData ? 'Import, deploy and copy data:' : deploy ? 'Import and deploy' : 'Import'}{' '}
-                {pluralize(plan.services.length, 'service')}
+                {copyData ? 'Import, deploy and copy data' : deploy ? 'Import and deploy' : 'Import'}
+                {plan.environments.length > 1
+                  ? ` ${pluralize(plan.environments.length, 'environment')}`
+                  : ` ${pluralize(serviceCount, 'service')}`}
               </Button>
             </DialogFooter>
           </div>
@@ -302,14 +338,18 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
 }
 
 export function ImportPlanView({ plan }: { plan: ImportPlan }) {
-  const warnings = plan.services.reduce((n, s) => n + s.warnings.length, 0)
+  const warnings = plan.environments.reduce((n, e) => n + e.services.reduce((m, s) => m + s.warnings.length, 0), 0)
+  const checklist = [
+    ...plan.checklist,
+    ...plan.environments.flatMap((e) => e.checklist.map((c) => (plan.environments.length > 1 ? `${e.name}: ${c}` : c))),
+  ]
   return (
-    <div className="flex max-h-[52vh] flex-col gap-4 overflow-y-auto pr-1">
+    <div className="flex max-h-[38vh] flex-col gap-6 overflow-y-auto pr-1">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <span className="font-medium">{plan.projectName}</span>
-        <Badge>{plan.environmentName}</Badge>
+        <span className="text-[15px] font-semibold">{plan.projectName}</span>
         <span className="text-fg-muted">
-          {pluralize(plan.services.length, 'service')} · {pluralize(plan.sharedVariables.length, 'shared variable')}
+          {pluralize(plan.environments.length, 'environment')} ·{' '}
+          {pluralize(new Set(plan.environments.flatMap((e) => e.services.map((s) => s.railwayId))).size, 'service')}
         </span>
         {warnings > 0 && (
           <Badge tone="warning">
@@ -318,25 +358,36 @@ export function ImportPlanView({ plan }: { plan: ImportPlan }) {
         )}
       </div>
 
-      <ul className="flex flex-col gap-2">
-        {plan.services.map((s) => (
-          <ImportServiceRow key={s.railwayId} svc={s} />
-        ))}
-      </ul>
+      {plan.environments.map((e, i) => (
+        <section key={e.railwayId}>
+          <h3 className="mb-2.5 flex items-baseline gap-2 px-1">
+            <span className="text-[15px] font-semibold">{e.name}</span>
+            <span className="text-[12px] text-fg-muted">
+              {pluralize(e.services.length, 'service')}
+              {e.sharedVariables.length > 0 && ` · ${pluralize(e.sharedVariables.length, 'shared variable')}`}
+              {i === 0 && plan.environments.length > 1 && ' · main environment'}
+            </span>
+          </h3>
+          <ul className="divide-y divide-border overflow-hidden rounded-[16px] bg-surface-2/60">
+            {e.services.map((s) => (
+              <ImportServiceRow key={s.railwayId} svc={s} />
+            ))}
+          </ul>
+        </section>
+      ))}
 
-      {plan.checklist.length > 0 && (
-        <section className="rounded-[12px] bg-surface-2 p-3">
-          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted">
+      {checklist.length > 0 && (
+        <section className="rounded-[16px] bg-surface-2/60 p-4">
+          <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-fg-muted">
             <ListChecks className="size-3.5" /> After the import
           </h3>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] text-fg-muted">
-            {plan.checklist.map((c) => (
+            {checklist.map((c) => (
               <li key={c}>{c}</li>
             ))}
           </ul>
         </section>
       )}
-      <p className="text-xs text-fg-subtle">Nothing is deployed automatically. Review each service, then deploy it.</p>
     </div>
   )
 }
@@ -349,12 +400,16 @@ function ImportServiceRow({ svc }: { svc: ImportServicePlan }) {
       : src.type === 'image'
         ? src.image
         : 'No source'
-  const builder = src.type === 'repo' ? (svc.config.build.builder || 'railpack') : null
+  const builder = src.type === 'repo' ? svc.config.build.builder || 'railpack' : null
   return (
-    <li className={cn('rounded-lg border bg-surface p-3', svc.warnings.length ? 'border-warning/40' : 'border-border')}>
+    <li className="px-4 py-3.5">
       <div className="flex items-start gap-3">
         <ServiceIcon
-          service={{ template: svc.template ?? '', icon: svc.template ?? '', kind: svc.kind }}
+          service={{
+            template: svc.template ?? '',
+            icon: svc.template ?? '',
+            kind: svc.kind,
+          }}
           source={svc.config.source}
           size="sm"
         />
@@ -371,7 +426,8 @@ function ImportServiceRow({ svc }: { svc: ImportServicePlan }) {
             <span>{pluralize(svc.variables.length, 'variable')}</span>
             {svc.generateDomain && (
               <span className="inline-flex items-center gap-1">
-                <Globe className="size-3" /> Generated domain{svc.domainPort ? ` → :${svc.domainPort}` : ''}
+                <Globe className="size-3" /> Generated domain
+                {svc.domainPort ? ` → :${svc.domainPort}` : ''}
               </span>
             )}
             {svc.customDomains.map((d) => (

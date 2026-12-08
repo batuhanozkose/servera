@@ -56,7 +56,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Databases (Postgres, Valkey/Redis, MySQL, MongoDB) with daily backups by default,
   restore with checksum + safety backup, final backup before delete
 - ✅ Auto-deploy on new commits (polling, works without a public URL)
-- ✅ Railway importer: plan preview and import of one environment (services, settings, variables with
+- ✅ Railway importer: plan preview and import of every environment, each with its own services and branches (services, settings, variables with
   references, domains, volumes, databases with their credentials) + database data import from a URL
   ([guide](guides/import-from-railway.md))
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,

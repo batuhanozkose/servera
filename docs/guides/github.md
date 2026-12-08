@@ -35,6 +35,10 @@ are passed to the build for that clone only and are never written to disk or log
   instead, which works the same, just slightly later.
 - Polling also runs on public installations as a safety net for missed webhook deliveries.
 - Services with **watch paths** only deploy when a changed file matches one of them.
+- **A branch per environment**: the branch is a setting of the service in each environment (Settings
+  → Source → Branch, with the environment chosen in the sidebar). An app can track `main` in
+  production and `development` in a development environment; a push deploys only the environments
+  whose branch it is on. An empty branch means the repository's default branch.
 
 Commit statuses are only posted by installations reachable from the internet, so links on GitHub
 always open.

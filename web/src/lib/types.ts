@@ -645,18 +645,27 @@ export interface ImportServicePlan {
   warnings: string[]
 }
 
-export interface ImportPlan {
-  projectName: string
-  environmentName: string
+/** One Railway environment: its own services, each configured for it (branch, variables…). */
+export interface ImportEnvPlan {
+  railwayId: string
+  name: string
   services: ImportServicePlan[]
   sharedVariables: string[]
+  checklist: string[]
+}
+
+export interface ImportPlan {
+  projectName: string
+  /** The main environment (production, else the first) comes first. */
+  environments: ImportEnvPlan[]
   checklist: string[]
 }
 
 export interface ImportRequest {
   token: string
   projectId: string
-  environmentId?: string
+  /** Railway environments to import; empty or missing means all of them. */
+  environmentIds?: string[]
   /** Deploy every imported service right away (default true). */
   deploy?: boolean
   /** Copy Postgres/MongoDB data through a temporary Railway TCP proxy. */
@@ -666,6 +675,7 @@ export interface ImportRequest {
 export interface ImportResult {
   project: Project
   environment: Environment
+  environments: Environment[]
   plan: ImportPlan
   deployed: string[] | null
   copyingData: string[] | null

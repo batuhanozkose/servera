@@ -587,6 +587,53 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 	return env, mapErr(err)
 }
 
+// RenameEnvironment gives an environment a new name and slug (e.g. an imported project whose
+// main environment is not called production).
+func (s *Store) RenameEnvironment(ctx context.Context, id uuid.UUID, name string) (Environment, error) {
+	var env Environment
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var projectID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT project_id FROM environments WHERE id=$1`, id).Scan(&projectID); err != nil {
+			return err
+		}
+		slug, err := uniqueSlug(ctx, tx, `SELECT 1 FROM environments WHERE project_id=$1 AND slug=$2 AND deleted_at IS NULL`, projectID, model.Slugify(name))
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE environments SET name=$2, slug=$3 WHERE id=$1 RETURNING id,project_id,name,slug,created_at`,
+			id, name, slug).Scan(&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.CreatedAt)
+	})
+	return env, mapErr(err)
+}
+
+// RemoveInstance takes a service out of one environment, as on Railway where a service may live
+// in some environments only: its instance, variables, volume, domains and TCP proxies there go.
+// Only for instances that were never deployed (the importer uses it on fresh projects).
+func (s *Store) RemoveInstance(ctx context.Context, serviceID, envID uuid.UUID) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		var deployed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM deployments WHERE service_id=$1 AND environment_id=$2)`,
+			serviceID, envID).Scan(&deployed); err != nil {
+			return err
+		}
+		if deployed {
+			return ErrConflict
+		}
+		for _, q := range []string{
+			`DELETE FROM variables WHERE service_id=$1 AND environment_id=$2`,
+			`DELETE FROM volumes WHERE service_id=$1 AND environment_id=$2`,
+			`DELETE FROM domains WHERE service_id=$1 AND environment_id=$2`,
+			`DELETE FROM tcp_proxies WHERE service_id=$1 AND environment_id=$2`,
+			`DELETE FROM service_instances WHERE service_id=$1 AND environment_id=$2`,
+		} {
+			if _, err := tx.Exec(ctx, q, serviceID, envID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // ---- services -----------------------------------------------------------------------
 
 const serviceCols = `id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y,created_at`

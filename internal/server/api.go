@@ -736,11 +736,18 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		VariablesChanged bool `json:"variablesChanged"`
 	}
 	out := make([]node, 0, len(svcs))
+	present := make([]Service, 0, len(svcs))
 	for _, sv := range svcs {
 		n := node{Service: sv, Domains: []Domain{}, Volumes: []Volume{}, Replicas: []protocol.WorkloadStatus{}}
-		if inst, err := s.store.GetInstance(r.Context(), sv.ID, envID); err == nil {
-			n.Config = inst.Config
+		inst, err := s.store.GetInstance(r.Context(), sv.ID, envID)
+		if errors.Is(err, ErrNotFound) {
+			continue // the service does not exist in this environment
+		} else if err != nil {
+			s.fail(w, err)
+			return
 		}
+		n.Config = inst.Config
+		present = append(present, sv)
 		for i := range latest {
 			if latest[i].ServiceID == sv.ID {
 				d := latest[i]
@@ -767,7 +774,7 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, n)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"services": out, "connections": serviceConnections(svcs, vars)})
+	writeJSON(w, http.StatusOK, map[string]any{"services": out, "connections": serviceConnections(present, vars)})
 }
 
 // ---- services -------------------------------------------------------------------------

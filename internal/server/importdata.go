@@ -32,22 +32,32 @@ func (s *Server) startImportDataCopy(token string, plan *ImportPlan, res *Import
 		byName[sv.Name] = sv
 	}
 	var names []string
-	for _, sp := range plan.Services {
-		engine := engineOf(sp.Template)
-		sv, ok := byName[sp.Name]
-		if !ok || sp.Kind != "database" || (engine != "postgres" && engine != "mongo") {
-			continue
+	for ei, ep := range plan.Environments {
+		if ei >= len(res.Environments) {
+			break
 		}
-		names = append(names, sv.Name)
-		go func(sp ImportServicePlan, sv Service, engine string) {
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
-			defer cancel()
-			c := &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
-			if err := s.copyFromRailway(ctx, c, plan.railwayEnvironmentID, sp.RailwayID, sv, res.Environment.ID, engine); err != nil {
-				s.importLog(ctx, sv, res.Environment.ID, "✖ Copying data from Railway failed: %v", err)
-				s.log.Warn("import: data copy failed", "service", sv.Name, "err", err)
+		env := res.Environments[ei]
+		for _, sp := range ep.Services {
+			engine := engineOf(sp.Template)
+			sv, ok := byName[sp.Name]
+			if !ok || sp.Kind != "database" || (engine != "postgres" && engine != "mongo") {
+				continue
 			}
-		}(sp, sv, engine)
+			if len(plan.Environments) > 1 {
+				names = append(names, sv.Name+" ("+env.Name+")")
+			} else {
+				names = append(names, sv.Name)
+			}
+			go func(rwEnvID string, sp ImportServicePlan, sv Service, envID uuid.UUID, engine string) {
+				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+				defer cancel()
+				c := &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
+				if err := s.copyFromRailway(ctx, c, rwEnvID, sp.RailwayID, sv, envID, engine); err != nil {
+					s.importLog(ctx, sv, envID, "✖ Copying data from Railway failed: %v", err)
+					s.log.Warn("import: data copy failed", "service", sv.Name, "err", err)
+				}
+			}(ep.RailwayID, sp, sv, env.ID, engine)
+		}
 	}
 	return names
 }
