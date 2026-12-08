@@ -19,7 +19,19 @@ ROOT_DIR=${SMOKE_ROOT_DIR:-examples/python-flask}
 # Pin the example to the Railpack release Servera embeds, so builder and example agree.
 BRANCH=${SMOKE_BRANCH:-v0.45.0}
 JAR=$(mktemp)
-trap 'rm -f "$JAR"' EXIT
+# Projects this test creates are deleted at the end; SERVERA_KEEP_TEST_PROJECTS=1 keeps them to
+# look at after a failure.
+CREATED=() # "id|name"
+delete_created() {
+  [ "${SERVERA_KEEP_TEST_PROJECTS:-0}" = 1 ] && return
+  local p
+  for p in "${CREATED[@]:-}"; do
+    [ -n "$p" ] || continue
+    curl -sS -o /dev/null -b "$JAR" -X DELETE "$URL/api/v1/projects/${p%%|*}" -H "Content-Type: application/json" \
+      -H "Origin: $URL" -d "{\"confirmName\":\"${p#*|}\"}" || true
+  done
+}
+trap 'delete_created; rm -f "$JAR"' EXIT
 
 api() { # method path [json]
   local method=$1 path=$2 body=${3:-}
@@ -74,8 +86,10 @@ fi
 ok "signed in as $EMAIL"
 
 step "Create project"
-P=$(api POST /projects "{\"name\":\"smoke $(date +%H%M%S)\"}")
+NAME="smoke $(date +%H%M%S)"
+P=$(api POST /projects "{\"name\":\"$NAME\"}")
 PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environment"]["id"]')
+CREATED+=("$PID|$NAME")
 ok "project $PID"
 
 step "1. Deploy a Docker image with a generated domain"

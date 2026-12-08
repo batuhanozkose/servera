@@ -16,7 +16,19 @@ URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
 PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
 JAR=$(mktemp)
-cleanup() { rm -f "$JAR"; docker rm -f servera-test-sftp >/dev/null 2>&1 || true; }
+# Projects this test creates are deleted at the end; SERVERA_KEEP_TEST_PROJECTS=1 keeps them to
+# look at after a failure.
+CREATED=() # "id|name"
+delete_created() {
+  [ "${SERVERA_KEEP_TEST_PROJECTS:-0}" = 1 ] && return
+  local p
+  for p in "${CREATED[@]:-}"; do
+    [ -n "$p" ] || continue
+    curl -sS -o /dev/null -b "$JAR" -X DELETE "$URL/api/v1/projects/${p%%|*}" -H "Content-Type: application/json" \
+      -H "Origin: $URL" -d "{\"confirmName\":\"${p#*|}\"}" || true
+  done
+}
+cleanup() { delete_created; rm -f "$JAR"; docker rm -f servera-test-sftp >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 api() {
@@ -82,8 +94,10 @@ ok "target saved after a write/read/delete test"
 [ "$(api GET /settings/recovery-key | json 'd["identity"][:16]')" = "AGE-SECRET-KEY-1" ] && ok "recovery key available" || fail "recovery key available"
 
 step "Postgres with WAL archiving"
-P=$(api POST /projects "{\"name\":\"durability $(date +%H%M%S)\"}")
+NAME="durability $(date +%H%M%S)"
+P=$(api POST /projects "{\"name\":\"$NAME\"}")
 PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environment"]["id"]')
+CREATED+=("$PID|$NAME")
 DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
 wait_active "$DB" "$ENV"
 for _ in $(seq 1 30); do psql_in "$DB" "select 1" >/dev/null 2>&1 && break; sleep 1; done

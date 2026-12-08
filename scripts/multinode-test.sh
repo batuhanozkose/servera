@@ -12,7 +12,19 @@ URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
 PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
 JAR=$(mktemp)
-trap 'rm -f "$JAR"' EXIT
+# Projects this test creates are deleted at the end; SERVERA_KEEP_TEST_PROJECTS=1 keeps them to
+# look at after a failure.
+CREATED=() # "id|name"
+delete_created() {
+  [ "${SERVERA_KEEP_TEST_PROJECTS:-0}" = 1 ] && return
+  local p
+  for p in "${CREATED[@]:-}"; do
+    [ -n "$p" ] || continue
+    curl -sS -o /dev/null -b "$JAR" -X DELETE "$URL/api/v1/projects/${p%%|*}" -H "Content-Type: application/json" \
+      -H "Origin: $URL" -d "{\"confirmName\":\"${p#*|}\"}" || true
+  done
+}
+trap 'delete_created; rm -f "$JAR"' EXIT
 
 api() {
   local method=$1 path=$2 body=${3:-}
@@ -52,8 +64,10 @@ N2=$(api GET /nodes | json "[n['id'] for n in d if n['name']=='node2' and n['onl
 api PATCH "/nodes/$N2" '{"schedulable":true}' >/dev/null
 
 step "Setup: project A with Postgres on node 1"
-P=$(api POST /projects "{\"name\":\"multinode $(date +%H%M%S)\"}")
+NAME="multinode $(date +%H%M%S)"
+P=$(api POST /projects "{\"name\":\"$NAME\"}")
 PID=$(echo "$P" | json 'd["project"]["id"]'); ENV=$(echo "$P" | json 'd["environment"]["id"]')
+CREATED+=("$PID|$NAME")
 DB=$(api POST "/projects/$PID/services" '{"template":"postgres","name":"Postgres"}' | json 'd["id"]')
 wait_active "$DB" "$ENV"
 [ "$(node_of "$DB" "$ENV")" = "local" ] || { move "$DB" "$ENV" "$N1"; sleep 3; wait_active "$DB" "$ENV"; }
@@ -83,8 +97,10 @@ V=$(dexec node2 exec "$CCT" sh -c 'psql "$DATABASE_URL" -tAc "select v from move
 [ "$V" = "survives the move" ] && ok "node 2 → postgres.servera.internal (node 1): '$V'" || fail "cross-node query failed: '$V'"
 
 step "3. Another project cannot reach that Postgres"
-P2=$(api POST /projects "{\"name\":\"intruder $(date +%H%M%S)\"}")
+NAME2="intruder $(date +%H%M%S)"
+P2=$(api POST /projects "{\"name\":\"$NAME2\"}")
 PID2=$(echo "$P2" | json 'd["project"]["id"]'); ENV2=$(echo "$P2" | json 'd["environment"]["id"]')
+CREATED+=("$PID2|$NAME2")
 INT=$(api POST "/projects/$PID2/services" '{"name":"intruder","source":{"type":"image","image":"postgres:18-alpine"}}' | json 'd["id"]')
 api PUT "/services/$INT/config?environment=$ENV2" '{"source":{"type":"image","image":"postgres:18-alpine"},"build":{},"deploy":{"startCommand":"sleep infinity"},"networking":{},"backup":{}}' >/dev/null
 move "$INT" "$ENV2" "$N2"
