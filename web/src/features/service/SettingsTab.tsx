@@ -22,14 +22,14 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
   const config = useServiceConfig(service.id, ctx.environment.id)
   if (service.kind === 'bucket') {
     return (
-      <div className="flex flex-col gap-8 p-5 pb-24">
+      <div className="flex flex-col gap-9 px-7 pt-6 pb-24">
         <ServiceNameSection ctx={ctx} />
         <DangerZone ctx={ctx} onDeleted={onDeleted} />
       </div>
     )
   }
   return (
-    <div className="flex flex-col gap-8 p-5 pb-24">
+    <div className="flex flex-col gap-9 px-7 pt-6 pb-24">
       <ServiceNameSection ctx={ctx} />
       <NodeSection ctx={ctx} />
       {config.isPending ? (
@@ -51,14 +51,14 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
 
 function Section({ title, description, children, id }: { title: string; description?: ReactNode; children: ReactNode; id?: string }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-4">
-      <div>
-        <h3 id={id} className="text-[14px] font-semibold tracking-tight">
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <div className="px-1">
+        <h3 id={id} className="text-[17px] font-semibold tracking-tight">
           {title}
         </h3>
         {description && <p className="mt-0.5 text-[13px] text-fg-muted">{description}</p>}
       </div>
-      {children}
+      <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/60 p-5">{children}</div>
     </section>
   )
 }
@@ -140,7 +140,7 @@ function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
           : 'The service starts on the other server; traffic switches once it is healthy.'
       }
     >
-      <div className="flex items-center gap-2 rounded-[12px] bg-surface-2/60 px-3 py-2.5 text-[13px]">
+      <div className="flex items-center gap-2 rounded-[12px] bg-surface px-3 py-2.5 text-[13px]">
         <Server className="size-3.5 text-fg-muted" />
         {current ? (
           <span>
@@ -321,7 +321,7 @@ function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: Servi
                   }
                 />
               </Field>
-              <div className="col-span-2 flex items-center justify-between rounded-[12px] bg-surface-2/60 px-3 py-2.5">
+              <div className="col-span-2 flex items-center justify-between rounded-[12px] bg-surface px-3 py-2.5">
                 <div>
                   <p className="text-[13px] font-medium">Auto deploy</p>
                   <p className="text-xs text-fg-muted">Deploy automatically when the branch receives a push.</p>
@@ -416,7 +416,7 @@ function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: Servi
       )}
 
       {(dirty || put.isPending) && (
-        <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-2 px-3 py-2 shadow-pop">
+        <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-[16px] bg-material px-4 py-2.5 shadow-pop backdrop-blur-xl [box-shadow:0_0_0_0.5px_var(--border-strong),0_16px_40px_-12px_rgb(0_0_0/0.4)]">
           <span className="text-[13px]">Unsaved changes. They apply on the next deploy.</span>
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => setC(initial)} disabled={put.isPending}>
@@ -476,7 +476,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {domains.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+            <ul className="divide-y divide-border rounded-[12px] bg-surface">
               {domains.data.map((d) => (
                 <li key={d.id} className="flex items-center gap-2 px-3 py-2">
                   <Globe className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -504,7 +504,7 @@ function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
+              className="flex flex-col gap-3 rounded-[12px] bg-surface p-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate({ hostname: hostname.trim(), targetPort: num(port) })
@@ -609,7 +609,7 @@ function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {proxies.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+            <ul className="divide-y divide-border rounded-[12px] bg-surface">
               {proxies.data.map((p) => (
                 <li key={p.id} className="flex items-center gap-2 px-3 py-2">
                   <Network className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -629,7 +629,7 @@ function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="flex items-end gap-3 rounded-[12px] bg-surface-2/60 p-3"
+              className="flex items-end gap-3 rounded-[12px] bg-surface p-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate(num(port))
@@ -699,7 +699,7 @@ function VolumeSection({ ctx }: { ctx: ServicePanelContext }) {
       {volumes.isPending ? (
         <Skeleton className="h-14 w-full" />
       ) : volume ? (
-        <div className="flex items-center gap-3 rounded-[12px] bg-surface-2/60 px-3 py-2.5">
+        <div className="flex items-center gap-3 rounded-[12px] bg-surface px-3 py-2.5">
           <HardDrive className="size-4 text-fg-muted" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="font-mono text-[13px]">{volume.mountPath}</p>
@@ -758,18 +758,23 @@ function DangerZone({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: (
     },
   })
   return (
-    <section className="rounded-lg p-4" aria-labelledby="settings-danger">
-      <h3 id="settings-danger" className="text-[14px] font-semibold text-danger">
-        Delete service
+    <section aria-labelledby="settings-danger" className="flex flex-col gap-3">
+      <h3 id="settings-danger" className="px-1 text-[17px] font-semibold tracking-tight">
+        Danger Zone
       </h3>
-      <p className="mt-1 text-[13px] text-fg-muted">
-        Stops the service in every environment and removes it from the project.
-        {isDatabase &&
-          ' A final backup of the database is taken in every environment where it runs; if a backup fails, nothing is deleted.'}
-      </p>
-      <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>
-        Delete Service
-      </Button>
+      <div className="flex items-center gap-6 rounded-[18px] bg-surface-2/60 p-5">
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold">Delete this service</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+            Stops the service in every environment and removes it from the project.
+            {isDatabase &&
+              ' A final backup of the database is taken in every environment where it runs; if a backup fails, nothing is deleted.'}
+          </p>
+        </div>
+        <Button variant="danger" className="shrink-0" onClick={() => setOpen(true)}>
+          Delete Service
+        </Button>
+      </div>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -817,7 +822,7 @@ function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
       description="Generate a new password, apply it inside the database, update the variables that hold it and redeploy the database and every service that uses it."
     >
       {r && (
-        <div className="rounded-[12px] bg-surface-2/60 p-3 text-[13px]">
+        <div className="rounded-[12px] bg-surface p-3 text-[13px]">
           <div className="flex items-center gap-2">
             <span className="font-medium">Last rotation</span>
             <Badge tone={r.status === 'failed' ? 'danger' : r.status === 'running' ? 'info' : 'success'}>{r.status}</Badge>

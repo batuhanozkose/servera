@@ -16,7 +16,7 @@ export function LogsTab({ ctx }: { ctx: ServicePanelContext }) {
   const multiReplica = (ctx.node.replicas?.length ?? 0) > 1
 
   return (
-    <div className="flex h-full flex-col p-5">
+    <div className="flex h-full flex-col px-7 pt-5 pb-6">
       <LogViewer
         lines={visible.map((l, i) => ({
           key: `${l.ts}:${i}`,

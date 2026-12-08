@@ -1,7 +1,7 @@
 import { ArrowLeft, Ban, Container, Ellipsis, GitCommitHorizontal, RotateCcw, Rocket, ScrollText, Square, Undo2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Badge, StatusBadge } from '@/components/ui/Badge'
+import { StatusBadge, StatusDot } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState'
@@ -18,6 +18,14 @@ import type { Deployment } from '@/lib/types'
 import { LogViewer } from './LogViewer'
 import { triggerName } from '@/lib/triggers'
 import type { ServicePanelContext } from './ServicePanel'
+
+const toneText: Record<string, string> = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  neutral: 'text-fg-muted',
+  info: 'text-fg-muted',
+}
 
 export function DeploymentsTab({
   ctx,
@@ -46,7 +54,7 @@ export function DeploymentsTab({
   }
 
   return (
-    <div className="flex flex-col gap-3 p-5">
+    <div className="flex flex-col gap-8 px-7 pt-6 pb-10">
       {list.isPending ? (
         <SkeletonRows rows={5} />
       ) : list.isError ? (
@@ -69,19 +77,56 @@ export function DeploymentsTab({
           }
         />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {list.data.map((d) => (
-            <DeploymentRow
-              key={d.id}
-              deployment={d}
-              isCurrent={d.status === 'active'}
-              actions={actions}
-              onOpen={() => onDeploymentChange(d.id)}
-            />
-          ))}
-        </ul>
+        <DeploymentList list={list.data} actions={actions} onOpen={onDeploymentChange} />
       )}
     </div>
+  )
+}
+
+/** The live deployment leads; the rest is history, newest first, as one grouped list. */
+function DeploymentList({
+  list,
+  actions,
+  onOpen,
+}: {
+  list: Deployment[]
+  actions: Actions
+  onOpen: (id: string) => void
+}) {
+  const current = list.find((d) => d.status === 'active')
+  const inFlight = list.filter((d) => isInProgress(d.status))
+  const history = list.filter((d) => d !== current && !inFlight.includes(d))
+  return (
+    <>
+      {inFlight.length > 0 && (
+        <Group title="In Progress">
+          {inFlight.map((d) => (
+            <DeploymentRow key={d.id} deployment={d} isCurrent={false} actions={actions} onOpen={() => onOpen(d.id)} />
+          ))}
+        </Group>
+      )}
+      {current && (
+        <Group title="Live Now">
+          <DeploymentRow deployment={current} isCurrent actions={actions} onOpen={() => onOpen(current.id)} />
+        </Group>
+      )}
+      {history.length > 0 && (
+        <Group title="History">
+          {history.map((d) => (
+            <DeploymentRow key={d.id} deployment={d} isCurrent={false} actions={actions} onOpen={() => onOpen(d.id)} />
+          ))}
+        </Group>
+      )}
+    </>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">{title}</h3>
+      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">{children}</ul>
+    </section>
   )
 }
 
@@ -155,19 +200,33 @@ function DeploymentRow({
   return (
     <li
       className={cn(
-        'group flex items-center gap-3 rounded-lg border bg-surface px-3 py-2.5 transition-colors hover:bg-surface-2',
-        isCurrent ? 'border-success/40' : 'border-border',
+        'group flex items-center gap-3 px-5 transition-colors hover:bg-surface-3/40',
+        isCurrent ? 'min-h-[84px]' : 'min-h-[68px]',
       )}
     >
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`View logs of deployment from ${relativeTime(d.createdAt)}`}>
-        <StatusBadge info={info} className="w-[92px] justify-start" />
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-4 py-3.5 text-left"
+        aria-label={`View logs of deployment from ${relativeTime(d.createdAt)}`}
+      >
+        <StatusDot info={info} className="size-2.5 shrink-0 [&>span]:size-2.5" />
         <div className="min-w-0 flex-1">
-          <p className="flex min-w-0 items-center gap-1.5 text-[13px]">
-            <span className="text-fg-muted">{src.icon}</span>
-            {src.sha && <span className="font-mono text-xs text-fg-muted">{src.sha}</span>}
-            <span className="truncate">{src.text || 'Deployment'}</span>
+          <p className={cn('truncate', isCurrent ? 'text-[16px] font-semibold' : 'text-[14px] font-medium')}>
+            {src.text || 'Deployment'}
           </p>
-          <p className="mt-0.5 text-xs text-fg-muted">
+          <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12.5px] text-fg-muted">
+            <span className={cn('font-medium', toneText[info.tone])}>{info.label}</span>
+            <span aria-hidden>·</span>
+            {src.sha && (
+              <>
+                <span className="inline-flex items-center gap-1 font-mono text-[12px]">
+                  {src.icon}
+                  {src.sha}
+                </span>
+                <span aria-hidden>·</span>
+              </>
+            )}
             <span className="first-letter:uppercase">{triggerName(d.trigger)}</span>
             <span aria-hidden> · </span>
             <time dateTime={d.createdAt} title={absoluteTime(d.createdAt)}>
@@ -181,7 +240,6 @@ function DeploymentRow({
           </p>
         </div>
       </button>
-      {isCurrent && <Badge tone="success">Current</Badge>}
       <MenuRoot>
         <MenuTrigger asChild>
           <IconButton size="sm" label="Deployment actions" tooltip={false}>
@@ -259,8 +317,8 @@ function DeploymentDetail({
   const [confirmStop, setConfirmStop] = useState(false)
 
   return (
-    <div className="flex h-full flex-col gap-3 p-5">
-      <div className="flex items-center gap-2">
+    <div className="flex h-full flex-col gap-4 px-7 pt-5 pb-6">
+      <div className="flex items-center gap-2.5">
         <IconButton label="Back to deployments" onClick={onBack}>
           <ArrowLeft className="size-4" />
         </IconButton>

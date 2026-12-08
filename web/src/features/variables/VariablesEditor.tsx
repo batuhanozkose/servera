@@ -57,9 +57,9 @@ export function VariablesEditor({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {warnings && warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-lg bg-warning-soft px-3 py-2" role="status">
+        <ul className="flex flex-col gap-1 rounded-[14px] bg-warning-soft px-4 py-3" role="status">
           {warnings.map((w) => (
             <li key={w} className="flex items-start gap-1.5 text-xs text-warning">
               <TriangleAlert className="mt-0.5 size-3 shrink-0" />
@@ -118,7 +118,7 @@ export function VariablesEditor({
           }
         />
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-[12px] bg-surface-2/60">
+        <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
           {visible.map((v) => (
             <VariableRow
               key={v.id}
@@ -132,7 +132,7 @@ export function VariablesEditor({
             />
           ))}
           {visible.length === 0 && variables.length > 0 && (
-            <li className="px-3 py-6 text-center text-[13px] text-fg-muted">No variables match “{filter}”.</li>
+            <li className="px-5 py-8 text-center text-[13px] text-fg-muted">No variables match “{filter}”.</li>
           )}
         </ul>
       )}
@@ -166,7 +166,7 @@ function VariableRow({
 
   if (editing) {
     return (
-      <li className="p-2">
+      <li className="p-3">
         <VariableForm
           fixedKey={variable.key}
           initialValue={variable.value}
@@ -183,12 +183,12 @@ function VariableRow({
   }
 
   return (
-    <li className="group flex items-start gap-3 bg-surface px-3 py-2 hover:bg-surface-2/60">
-      <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[12.5px]" title={variable.key}>
+    <li className="group flex min-h-[52px] items-start gap-4 px-5 py-3.5 transition-colors hover:bg-surface-3/40">
+      <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[13px] font-medium" title={variable.key}>
         {variable.key}
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
-        <p className={cn('font-mono text-[12.5px] break-all', show ? 'text-fg' : 'text-fg-subtle')}>
+        <p className={cn('font-mono text-[13px] break-all', show ? 'text-fg' : 'text-fg-subtle')}>
           {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '••••••••••••'}
         </p>
         {show && isRef && resolved !== undefined && resolved !== variable.value && (
@@ -264,7 +264,7 @@ function VariableForm({
 
   return (
     <form
-      className="flex flex-col gap-2 rounded-lg border border-accent/40 bg-surface p-2.5"
+      className="flex flex-col gap-3 rounded-[14px] bg-surface p-4 shadow-[0_0_0_1px_var(--border-strong)]"
       onSubmit={(e) => {
         e.preventDefault()
         setTouched(true)

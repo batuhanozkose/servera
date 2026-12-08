@@ -52,17 +52,17 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
     },
   })
 
-  if (bucket.isPending) return <SkeletonRows rows={5} className="p-5" />
+  if (bucket.isPending) return <SkeletonRows rows={5} className="px-7 py-6" />
   if (bucket.isError) {
     if (isApiError(bucket.error) && bucket.error.status === 404) {
       return (
-        <div className="p-5 text-[13px] text-fg-muted">
+        <div className="px-7 py-6 text-[13px] text-fg-muted">
           This bucket is not created in {ctx.environment.name} yet. Deploy it to create its bucket and credentials.
         </div>
       )
     }
     return (
-      <div className="p-5">
+      <div className="px-7 py-6">
         <ErrorState message={errorMessage(bucket.error)} onRetry={() => void bucket.refetch()} />
       </div>
     )
@@ -77,7 +77,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
   ].join('\n')
 
   return (
-    <div className="flex flex-col gap-6 p-5 pb-24">
+    <div className="flex flex-col gap-8 px-7 pt-6 pb-24">
       <section className="grid grid-cols-2 gap-3">
         <Stat label="Objects" value={b.objects !== undefined ? b.objects.toLocaleString() : '–'} />
         <Stat label="Size" value={b.sizeBytes !== undefined ? bytes(b.sizeBytes) : '–'} />

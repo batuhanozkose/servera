@@ -47,14 +47,15 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="settings-monitors">
-      <div>
-        <h3 id="settings-monitors" className="text-[13px] font-medium">
+      <div className="px-1">
+        <h3 id="settings-monitors" className="text-[17px] font-semibold tracking-tight">
           Monitors
         </h3>
-        <p className="mt-0.5 text-xs text-fg-muted">
-          Alert through the project&apos;s webhooks (Project settings → Webhooks) when a metric crosses a threshold. Checked every minute.
+        <p className="mt-0.5 text-[13px] text-fg-muted">
+          Alert through the project&apos;s webhooks (Project Settings → Webhooks) when a metric crosses a threshold. Checked every minute.
         </p>
       </div>
+      <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/60 p-5">
       {monitors.isPending ? (
         <Skeleton className="h-11 w-full" />
       ) : monitors.isError ? (
@@ -62,7 +63,7 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {monitors.data.monitors.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+            <ul className="divide-y divide-border rounded-[12px] bg-surface">
               {monitors.data.monitors.map((m) => (
                 <li key={m.id} className="flex items-center gap-2 px-3 py-2 text-[13px]">
                   <BellRing className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -84,7 +85,7 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.8fr] items-end gap-2 rounded-[12px] bg-surface-2/60 p-3"
+              className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.8fr] items-end gap-2 rounded-[12px] bg-surface p-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate()
@@ -135,6 +136,7 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
           )}
         </>
       )}
+      </div>
     </section>
   )
 }

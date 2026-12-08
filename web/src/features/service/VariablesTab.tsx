@@ -25,12 +25,7 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 p-5">
-      <p className="text-[13px] text-fg-muted">
-        Variables are injected into the service at deploy time. Reference other services with{' '}
-        <code className="rounded bg-surface-2 px-1 font-mono text-[12px]">{'${{service.NAME}}'}</code> and shared variables
-        with <code className="rounded bg-surface-2 px-1 font-mono text-[12px]">{'${{shared.NAME}}'}</code>.
-      </p>
+    <div className="flex flex-col gap-5 px-7 pt-6 pb-10">
       {q.isPending ? (
         <SkeletonRows rows={4} />
       ) : q.isError ? (
@@ -46,6 +41,11 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
           emptyHint="Add configuration and secrets like API keys. Values are encrypted at rest."
         />
       )}
+      <p className="px-1 text-[12.5px] leading-relaxed text-fg-subtle">
+        Variables are injected into the service at deploy time. Reference other services with{' '}
+        <code className="rounded bg-surface-2 px-1 text-fg-muted font-mono text-[12px]">{'${{service.NAME}}'}</code> and shared variables
+        with <code className="rounded bg-surface-2 px-1 text-fg-muted font-mono text-[12px]">{'${{shared.NAME}}'}</code>.
+      </p>
     </div>
   )
 }

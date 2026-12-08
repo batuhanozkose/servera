@@ -67,7 +67,7 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
     (create.isPending && create.variables === kind) || (requested?.kind === kind && !done)
 
   return (
-    <div className="flex flex-col gap-6 p-5">
+    <div className="flex flex-col gap-8 px-7 pt-6 pb-10">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-[14px] font-semibold tracking-tight">Backups</h3>
