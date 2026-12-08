@@ -204,6 +204,8 @@ func (s *Server) routes() http.Handler {
 			r.Get("/projects/{projectID}", s.getProject)
 			r.Patch("/projects/{projectID}", s.updateProject)
 			r.Delete("/projects/{projectID}", s.deleteProject)
+			r.Put("/projects/{projectID}/favorite", s.setFavorite(true))
+			r.Delete("/projects/{projectID}/favorite", s.setFavorite(false))
 			r.Post("/projects/{projectID}/environments", s.createEnvironment)
 			r.Get("/projects/{projectID}/canvas", s.canvas)
 			r.Get("/projects/{projectID}/observability", s.observabilitySeries)
@@ -474,15 +476,18 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		Preview   []ServicePreview `json:"preview"`
 		// Each environment with its own counts, for "production · 4/4 online".
 		Environments []EnvironmentSummary `json:"environments"`
+		// Starred by the user asking.
+		Favorite bool `json:"favorite"`
 	}
 	states := s.store.ProjectStates(r.Context())
 	envs := s.store.ProjectEnvironments(r.Context())
+	favorites := s.store.FavoriteProjects(r.Context(), principal(r.Context()).UserID)
 	previews := s.store.ProjectPreviews(r.Context())
 	out := make([]projectOut, 0, len(ps))
 	for _, p := range ps {
 		svcs, _ := s.store.ListServices(r.Context(), p.ID)
 		st := states[p.ID]
-		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2], Preview: previews[p.ID], Environments: envs[p.ID]})
+		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2], Preview: previews[p.ID], Environments: envs[p.ID], Favorite: favorites[p.ID]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -552,6 +557,23 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"project": p, "environments": envs})
+}
+
+// setFavorite stars (PUT) or unstars (DELETE) a project for the signed-in user. Any member who
+// can see the project may star it; it changes nothing for anyone else.
+func (s *Server) setFavorite(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.projectFromURL(r, "viewer")
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if err := s.store.SetFavorite(r.Context(), principal(r.Context()).UserID, p.ID, on); err != nil {
+			s.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {

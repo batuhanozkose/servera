@@ -366,8 +366,36 @@ func (s *Store) ListProjects(ctx context.Context, userID uuid.UUID) ([]Project, 
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 }
 
+// FavoriteProjects returns the projects a user starred.
+func (s *Store) FavoriteProjects(ctx context.Context, userID uuid.UUID) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	rows, err := s.db.Query(ctx, `SELECT project_id FROM project_favorites WHERE user_id=$1`, userID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if rows.Scan(&id) == nil {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// SetFavorite stars or unstars a project for a user; doing it twice changes nothing.
+func (s *Store) SetFavorite(ctx context.Context, userID, projectID uuid.UUID, on bool) error {
+	q := `DELETE FROM project_favorites WHERE user_id=$1 AND project_id=$2`
+	if on {
+		q = `INSERT INTO project_favorites (user_id, project_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`
+	}
+	_, err := s.db.Exec(ctx, q, userID, projectID)
+	return err
+}
+
 // ServicePreview is one service as the overview shows it inside its project's card.
 type ServicePreview struct {
+	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
 	Kind       string     `json:"kind"`
 	Template   string     `json:"template"`
@@ -380,7 +408,7 @@ type ServicePreview struct {
 // ProjectPreviews returns, per project, its services with their latest deployment.
 func (s *Store) ProjectPreviews(ctx context.Context) map[uuid.UUID][]ServicePreview {
 	out := map[uuid.UUID][]ServicePreview{}
-	rows, err := s.db.Query(ctx, `SELECT sv.project_id, sv.name, sv.kind, sv.template,
+	rows, err := s.db.Query(ctx, `SELECT sv.project_id, sv.id, sv.name, sv.kind, sv.template,
 		coalesce((SELECT si.config->'source'->>'type' FROM service_instances si WHERE si.service_id=sv.id LIMIT 1), ''),
 		coalesce(d.status, ''), coalesce(d.trigger, ''), d.created_at
 		FROM services sv
@@ -393,7 +421,7 @@ func (s *Store) ProjectPreviews(ctx context.Context) map[uuid.UUID][]ServicePrev
 	for rows.Next() {
 		var id uuid.UUID
 		var p ServicePreview
-		if rows.Scan(&id, &p.Name, &p.Kind, &p.Template, &p.SourceType, &p.Status, &p.Trigger, &p.At) == nil {
+		if rows.Scan(&id, &p.ID, &p.Name, &p.Kind, &p.Template, &p.SourceType, &p.Status, &p.Trigger, &p.At) == nil {
 			out[id] = append(out[id], p)
 		}
 	}

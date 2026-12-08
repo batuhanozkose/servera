@@ -1,48 +1,34 @@
-import { useSyncExternalStore } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { flushSync } from 'react-dom'
+import { toast } from 'sonner'
+import { api, errorMessage } from './api'
+import { keys } from './queries'
+import type { ProjectListItem } from './types'
 
-// Starred projects, kept in this browser (like a bookmark): they lead the sidebar and the
-// projects page. Nothing about them is stored on the server.
-const KEY = 'servera.favorites'
-const listeners = new Set<() => void>()
-let cache: string[] | null = null
+type ViewTransitionDocument = Document & { startViewTransition?: (cb: () => void) => unknown }
 
-function read(): string[] {
-  if (cache) return cache
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    cache = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-  } catch {
-    cache = []
-  }
-  return cache
-}
-
-function write(ids: string[]) {
-  cache = ids
-  localStorage.setItem(KEY, JSON.stringify(ids))
-  listeners.forEach((l) => l())
-}
-
-function subscribe(l: () => void) {
-  listeners.add(l)
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY) {
-      cache = null
-      l()
+/**
+ * Star or unstar a project for the signed-in user (stored on the server, per user). The card
+ * moves at once, as a view transition where the browser has them, and goes back if saving fails.
+ */
+export function useToggleFavorite() {
+  const qc = useQueryClient()
+  const set = (id: string, on: boolean) =>
+    qc.setQueryData<ProjectListItem[]>(keys.projects, (list) => list?.map((p) => (p.id === id ? { ...p, favorite: on } : p)))
+  const animate = (fn: () => void) => {
+    const doc = document as ViewTransitionDocument
+    if (doc.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      doc.startViewTransition(() => flushSync(fn))
+    } else {
+      fn()
     }
   }
-  window.addEventListener('storage', onStorage)
-  return () => {
-    listeners.delete(l)
-    window.removeEventListener('storage', onStorage)
-  }
-}
-
-export function useFavorites() {
-  const ids = useSyncExternalStore(subscribe, read)
-  return {
-    ids,
-    has: (id: string) => ids.includes(id),
-    toggle: (id: string) => write(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]),
+  return (p: Pick<ProjectListItem, 'id' | 'favorite'>) => {
+    const on = !p.favorite
+    animate(() => set(p.id, on))
+    api.setFavorite(p.id, on).catch((e) => {
+      animate(() => set(p.id, !on))
+      toast.error(errorMessage(e))
+    })
   }
 }

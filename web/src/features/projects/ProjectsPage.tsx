@@ -5,11 +5,12 @@ import { ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Kbd } from '@/components/ui/Kbd'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/Menu'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { useFavorites } from '@/lib/favorites'
+import { useToggleFavorite } from '@/lib/favorites'
 import { relativeTime } from '@/lib/format'
 import { isTypingTarget } from '@/lib/platform'
 import { useProjects } from '@/lib/queries'
@@ -38,7 +39,7 @@ function lastActivity(p: ProjectListItem): number {
  */
 export function ProjectsPage() {
   const projects = useProjects()
-  const favorites = useFavorites()
+  const toggleFavorite = useToggleFavorite()
   const [newOpen, setNewOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -58,7 +59,6 @@ export function ProjectsPage() {
   }, [])
 
   const all = useMemo(() => projects.data ?? [], [projects.data])
-  const starredIds = favorites.ids
   const attention = all.filter((p) => p.failing > 0).length
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -72,15 +72,16 @@ export function ProjectsPage() {
       name: (a, b) => a.name.localeCompare(b.name),
       created: (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     }
-    // Starred projects lead, in the chosen order.
-    return rows.sort((a, b) => Number(starredIds.includes(b.id)) - Number(starredIds.includes(a.id)) || by[sort](a, b))
-  }, [all, query, onlyAttention, sort, starredIds])
+    return rows.sort(by[sort])
+  }, [all, query, onlyAttention, sort])
+  const starred = list.filter((p) => p.favorite)
+  const rest = list.filter((p) => !p.favorite)
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1120px] px-10 pt-12 pb-20">
+      <div className="mx-auto max-w-[1240px] px-10 pt-12 pb-24">
         <header className="flex items-center gap-4">
-          <h1 className="flex-1 text-[28px] leading-tight font-bold tracking-tight">Projects</h1>
+          <h1 className="flex-1 text-[30px] leading-tight font-bold tracking-tight">Projects</h1>
           {all.length > 0 && (
             <>
               <div className="relative w-64">
@@ -121,7 +122,7 @@ export function ProjectsPage() {
         </header>
 
         {all.length > 0 && (
-          <div className="mt-6 mb-5 flex items-center gap-2 text-[13px]">
+          <div className="mt-7 mb-8 flex items-center gap-2 text-[13px]">
             <span className="font-medium">{all.length === 1 ? '1 project' : `${all.length} projects`}</span>
             {attention > 0 && (
               <button
@@ -189,16 +190,15 @@ export function ProjectsPage() {
           <FirstRun onNew={() => setNewOpen(true)} onImport={() => setImportOpen(true)} />
         ) : list.length === 0 ? (
           <p className="py-20 text-center text-[14px] text-fg-muted">No projects match “{query}”.</p>
-        ) : view === 'grid' ? (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-            {list.map((p) => (
-              <li key={p.id}>
-                <ProjectCard project={p} starred={favorites.has(p.id)} onStar={() => favorites.toggle(p.id)} />
-              </li>
-            ))}
-          </ul>
         ) : (
-          <ProjectTable projects={list} isStarred={favorites.has} onStar={favorites.toggle} />
+          <div className="flex flex-col gap-10">
+            {starred.length > 0 && (
+              <ProjectGroup title="Favorites" projects={starred} view={view} onStar={toggleFavorite} />
+            )}
+            {rest.length > 0 && (
+              <ProjectGroup title={starred.length ? 'All Projects' : undefined} projects={rest} view={view} onStar={toggleFavorite} />
+            )}
+          </div>
         )}
       </div>
       <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
@@ -218,26 +218,59 @@ const statusDot: Record<string, string> = {
 }
 
 type Preview = NonNullable<ProjectListItem['preview']>[number]
+type Star = (p: ProjectListItem) => void
 
-function ServiceTile({ s, size = 'md' }: { s: Preview; size?: 'md' | 'sm' }) {
-  const dot = statusDot[s.status]
+function ProjectGroup({ title, projects, view, onStar }: { title?: string; projects: ProjectListItem[]; view: View; onStar: Star }) {
   return (
-    <span
-      title={`${s.name}${s.status ? ` · ${s.status === 'active' ? 'online' : s.status}` : ''}`}
-      className={cn(
-        'relative flex shrink-0 items-center justify-center bg-surface shadow-[0_0_0_0.5px_var(--border-strong),0_2px_6px_-2px_rgb(0_0_0/0.3)]',
-        size === 'md' ? 'size-10 rounded-[11px]' : 'size-7 rounded-[8px]',
-        !s.status && 'opacity-55',
+    <section>
+      {title && <h2 className="mb-4 px-1 text-[13px] font-semibold text-fg-muted">{title}</h2>}
+      {view === 'grid' ? (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
+          {projects.map((p) => (
+            // Each card keeps its name across the move between groups, so it glides there.
+            <li key={p.id} style={{ viewTransitionName: `project-${p.id}` }}>
+              <ProjectCard project={p} onStar={() => onStar(p)} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ProjectTable projects={projects} onStar={onStar} />
       )}
-    >
-      <ServiceIcon service={{ kind: s.kind, template: s.template, icon: s.template }} source={{ type: s.sourceType } as SourceConfig} size="sm" className="bg-transparent" />
-      {dot && (
-        <span
-          aria-hidden
-          className={cn('absolute -top-0.5 -right-0.5 rounded-full ring-2 ring-surface-2', dot, size === 'md' ? 'size-2.5' : 'size-2', dot === 'bg-warning' && 'animate-pulse-dot')}
+    </section>
+  )
+}
+
+/** A service in its logo; hover names it, a click opens it in its project. */
+function ServiceTile({ projectId, s, size = 'md' }: { projectId: string; s: Preview; size?: 'md' | 'sm' }) {
+  const dot = statusDot[s.status]
+  const state = !s.status ? 'not deployed' : s.status === 'active' ? 'online' : s.status === 'removed' ? 'stopped' : s.status
+  return (
+    <Tooltip content={`${s.name} · ${state}`}>
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId }}
+        search={{ service: s.id }}
+        aria-label={`Open ${s.name}`}
+        className={cn(
+          'relative z-10 flex shrink-0 items-center justify-center bg-surface shadow-[0_0_0_0.5px_var(--border-strong),0_2px_8px_-3px_rgb(0_0_0/0.35)] transition-transform duration-150 hover:scale-[1.06] focus-visible:scale-[1.06]',
+          size === 'md' ? 'size-12 rounded-[14px]' : 'size-8 rounded-[9px]',
+          (!s.status || s.status === 'removed') && 'opacity-60',
+        )}
+      >
+        <ServiceIcon
+          service={{ kind: s.kind, template: s.template, icon: s.template }}
+          source={{ type: s.sourceType } as SourceConfig}
+          size={size === 'md' ? 'lg' : 'sm'}
+          className="bg-transparent"
         />
-      )}
-    </span>
+        {dot && (
+          <span
+            aria-hidden
+            className={cn('absolute -top-1 -right-1 rounded-full ring-2 ring-surface-2', dot, size === 'md' ? 'size-3' : 'size-2', dot === 'bg-warning' && 'animate-pulse-dot')}
+          />
+        )}
+      </Link>
+    </Tooltip>
   )
 }
 
@@ -276,13 +309,14 @@ function StarButton({ on, onClick, name }: { on: boolean; onClick: () => void; n
       type="button"
       aria-pressed={on}
       aria-label={on ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
+      title={on ? 'Remove from Favorites' : 'Add to Favorites'}
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
         onClick()
       }}
       className={cn(
-        'inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] transition-[opacity,color] hover:bg-surface-3',
+        'pointer-events-auto relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] transition-[opacity,color,background-color] hover:bg-surface-3',
         on ? 'text-warning' : 'text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fg',
       )}
     >
@@ -291,51 +325,50 @@ function StarButton({ on, onClick, name }: { on: boolean; onClick: () => void; n
   )
 }
 
-function ProjectCard({ project: p, starred, onStar }: { project: ProjectListItem; starred: boolean; onStar: () => void }) {
+function ProjectCard({ project: p, onStar }: { project: ProjectListItem; onStar: () => void }) {
   const services = p.preview ?? []
   const shown = services.slice(0, 8)
   return (
-    <Link
-      to="/projects/$projectId"
-      params={{ projectId: p.id }}
-      search={{}}
-      className="group flex flex-col rounded-[18px] bg-surface-2/50 p-2 shadow-[inset_0_0_0_1px_var(--border)] transition-[background-color,box-shadow] duration-200 hover:bg-surface-2/80 hover:shadow-[inset_0_0_0_1px_var(--border-strong),0_18px_40px_-24px_rgb(0_0_0/0.5)]"
-    >
-      <div className="flex items-start gap-2 px-2.5 pt-2 pb-2.5">
+    <article className="group relative flex flex-col rounded-[20px] bg-surface-2/50 p-2.5 shadow-[inset_0_0_0_1px_var(--border)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:bg-surface-2/80 hover:shadow-[inset_0_0_0_1px_var(--border-strong),0_20px_44px_-26px_rgb(0_0_0/0.55)]">
+      {/* The whole card opens the project; the star and the service tiles sit above this link. */}
+      <Link to="/projects/$projectId" params={{ projectId: p.id }} search={{}} aria-label={`Open ${p.name}`} className="absolute inset-0 rounded-[20px]" />
+      <div className="pointer-events-none flex items-start gap-2 px-3 pt-2.5 pb-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-semibold">{p.name}</h2>
-          {p.description && <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{p.description}</p>}
+          <h3 className="truncate text-[15.5px] font-semibold">{p.name}</h3>
+          <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{p.description || '\u00a0'}</p>
         </div>
-        <StarButton on={starred} onClick={onStar} name={p.name} />
+        <StarButton on={p.favorite} onClick={onStar} name={p.name} />
       </div>
-      <div className="flex h-[150px] items-center justify-center rounded-[12px] bg-bg/60 bg-[radial-gradient(var(--border-strong)_1px,transparent_1px)] bg-[length:14px_14px] px-6">
+      <div className="pointer-events-none flex h-[172px] items-center justify-center rounded-[14px] bg-bg/70 bg-[radial-gradient(circle,color-mix(in_oklab,var(--fg)_22%,transparent)_1px,transparent_1.3px)] bg-[length:11px_11px] bg-center px-6 shadow-[inset_0_0_0_1px_var(--border)]">
         {services.length === 0 ? (
-          <span className="text-[12.5px] text-fg-subtle">No services yet</span>
+          <span className="rounded-full bg-surface-2 px-3 py-1 text-[12.5px] text-fg-subtle">No services yet</span>
         ) : (
-          <div className="flex max-w-[232px] flex-wrap items-center justify-center gap-2.5">
+          <div className="pointer-events-auto flex max-w-[260px] flex-wrap items-center justify-center gap-3">
             {shown.map((s) => (
-              <ServiceTile key={s.name} s={s} />
+              <ServiceTile key={s.id} projectId={p.id} s={s} />
             ))}
             {services.length > shown.length && (
-              <span className="flex size-10 items-center justify-center rounded-[11px] text-[12px] font-medium text-fg-muted">
+              <span className="flex size-12 items-center justify-center rounded-[14px] text-[13px] font-medium text-fg-muted">
                 +{services.length - shown.length}
               </span>
             )}
           </div>
         )}
       </div>
-      <div className="flex items-center gap-3 px-2.5 pt-2.5 pb-1.5 text-[12.5px] text-fg-muted">
+      <div className="pointer-events-none flex items-center gap-3 px-3 pt-3 pb-1.5 text-[12.5px] text-fg-muted">
         <EnvLine envs={p.environments ?? []} />
         <span className="ml-auto shrink-0 text-fg-subtle">{relativeTime(new Date(lastActivity(p)).toISOString())}</span>
       </div>
-    </Link>
+    </article>
   )
 }
 
-function ProjectTable({ projects, isStarred, onStar }: { projects: ProjectListItem[]; isStarred: (id: string) => boolean; onStar: (id: string) => void }) {
+const TABLE_COLS = 'grid-cols-[minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_7rem_2rem]'
+
+function ProjectTable({ projects, onStar }: { projects: ProjectListItem[]; onStar: Star }) {
   return (
-    <div className="overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
-      <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_7rem_2rem] gap-4 border-b border-border px-5 py-2.5 text-[12px] font-medium text-fg-subtle">
+    <div className="overflow-hidden rounded-[20px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
+      <div className={cn('grid gap-4 border-b border-border px-5 py-3 text-[12px] font-medium text-fg-subtle', TABLE_COLS)}>
         <span>Project</span>
         <span>Services</span>
         <span>Status</span>
@@ -346,20 +379,16 @@ function ProjectTable({ projects, isStarred, onStar }: { projects: ProjectListIt
         {projects.map((p) => {
           const services = p.preview ?? []
           return (
-            <li key={p.id}>
-              <Link
-                to="/projects/$projectId"
-                params={{ projectId: p.id }}
-                search={{}}
-                className="group grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_7rem_2rem] items-center gap-4 px-5 py-3 transition-colors hover:bg-surface-3/40"
-              >
+            <li key={p.id} style={{ viewTransitionName: `project-${p.id}` }} className="group relative">
+              <Link to="/projects/$projectId" params={{ projectId: p.id }} search={{}} aria-label={`Open ${p.name}`} className="absolute inset-0 transition-colors hover:bg-surface-3/40" />
+              <div className={cn('pointer-events-none relative grid items-center gap-4 px-5 py-3.5', TABLE_COLS)}>
                 <span className="min-w-0">
                   <span className="block truncate text-[14px] font-medium">{p.name}</span>
                   {p.description && <span className="block truncate text-[12px] text-fg-muted">{p.description}</span>}
                 </span>
-                <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                <span className="pointer-events-auto flex min-w-0 items-center gap-1.5 overflow-hidden">
                   {services.slice(0, 6).map((s) => (
-                    <ServiceTile key={s.name} s={s} size="sm" />
+                    <ServiceTile key={s.id} projectId={p.id} s={s} size="sm" />
                   ))}
                   {services.length > 6 && <span className="text-[12px] text-fg-muted">+{services.length - 6}</span>}
                   {services.length === 0 && <span className="text-[12.5px] text-fg-subtle">None</span>}
@@ -368,8 +397,10 @@ function ProjectTable({ projects, isStarred, onStar }: { projects: ProjectListIt
                   <EnvLine envs={p.environments ?? []} />
                 </span>
                 <span className="text-right text-[12.5px] text-fg-subtle">{relativeTime(new Date(lastActivity(p)).toISOString())}</span>
-                <StarButton on={isStarred(p.id)} onClick={() => onStar(p.id)} name={p.name} />
-              </Link>
+                <span className="pointer-events-auto">
+                  <StarButton on={p.favorite} onClick={() => onStar(p)} name={p.name} />
+                </span>
+              </div>
             </li>
           )
         })}

@@ -1,16 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Check, Keyboard, LayoutGrid, LogOut, Monitor, Moon, Server, Settings, Star, Sun } from 'lucide-react'
+import { Check, Keyboard, LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { StatusDot } from '@/components/ui/Badge'
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { ImportRailwayDialog } from '@/features/projects/ImportRailwayDialog'
 import { NewProjectDialog } from '@/features/projects/NewProjectDialog'
 import { api } from '@/lib/api'
-import { useFavorites } from '@/lib/favorites'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
-import { projectState } from '@/lib/projectState'
 import { meQuery, useNodes, useProjects } from '@/lib/queries'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import { HeaderSlotContext, type HeaderSlots } from './headerSlotContext'
@@ -66,126 +64,84 @@ export function AppShell() {
 
   return (
     <HeaderSlotContext.Provider value={slots}>
-      <div className="flex h-full min-w-[960px] bg-bg">
+      <div className="flex h-full min-w-[960px] flex-col bg-bg">
         <a
           href="#main"
           className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
         >
           Skip to content
         </a>
-        <Sidebar onShortcuts={() => setShortcutsOpen(true)} />
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* The content's toolbar: pages put their title and actions here; it hides when empty. */}
-          <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4 [&:not(:has(div>*))]:hidden">
-            <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-1" />
-            <div ref={rightRef} className="flex items-center gap-2" />
-          </header>
-          <main id="main" className="relative min-h-0 flex-1">
-            <Outlet />
-          </main>
-        </div>
+        <TopBar onShortcuts={() => setShortcutsOpen(true)} />
+        {/* Kept for pages that put a toolbar of their own here; it hides when empty. */}
+        <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4 [&:not(:has(div>*))]:hidden">
+          <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-1" />
+          <div ref={rightRef} className="flex items-center gap-2" />
+        </header>
+        <main id="main" className="relative min-h-0 flex-1">
+          <Outlet />
+        </main>
       </div>
       {dialogs}
     </HeaderSlotContext.Provider>
   )
 }
 
-function Sidebar({ onShortcuts }: { onShortcuts: () => void }) {
+/**
+ * The home window's one bar (experience.md, "Information architecture"): the logo, the three
+ * places as tabs, and the account. There are too few places for a sidebar.
+ */
+function TopBar({ onShortcuts }: { onShortcuts: () => void }) {
   const me = useQuery(meQuery)
   const isOwner = me.data?.workspaces.some((w) => w.role === 'owner') ?? false
   const projects = useProjects()
-  const favorites = useFavorites()
   const nodes = useNodes(30_000)
   const offline = nodes.data?.filter((n) => !n.online).length ?? 0
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const starred = (projects.data ?? []).filter((p) => favorites.has(p.id))
   const attention = (projects.data ?? []).filter((p) => p.failing > 0).length
 
   return (
-    <nav aria-label="Sidebar" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-bg-subtle/80 backdrop-blur-xl">
-      <div className="flex h-[52px] shrink-0 items-center px-4">
+    <div className="sticky top-0 z-30 shrink-0 border-b border-border bg-bg/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-8 px-10">
         <Link to="/" aria-label="Servera projects" className="rounded-md">
           <Logo />
         </Link>
-      </div>
-
-      <div className="flex flex-col gap-0.5 px-2.5 pt-1">
-        <SidebarLink to="/" active={path === '/'} icon={<LayoutGrid />}>
-          <span className="flex-1">Projects</span>
-          {attention > 0 && (
-            <span
-              className="rounded-full bg-danger-soft px-1.5 text-[11px] font-semibold text-danger tabular-nums"
-              title={`${attention} need attention`}
-            >
-              {attention}
-            </span>
+        <nav aria-label="Places" className="flex items-center gap-1">
+          <TopLink to="/" active={path === '/'}>
+            Projects
+            {attention > 0 && (
+              <span className="rounded-full bg-danger-soft px-1.5 text-[11px] font-semibold text-danger tabular-nums" title={`${attention} need attention`}>
+                {attention}
+              </span>
+            )}
+          </TopLink>
+          <TopLink to="/nodes" active={path.startsWith('/nodes')}>
+            Servers
+            {offline > 0 && <StatusDot info={{ label: 'Offline', tone: 'danger', busy: false }} className="size-[7px] [&>span]:size-[7px]" />}
+          </TopLink>
+          {isOwner && (
+            <TopLink to="/settings" active={path.startsWith('/settings')}>
+              Settings
+            </TopLink>
           )}
-        </SidebarLink>
-        <SidebarLink to="/nodes" active={path.startsWith('/nodes')} icon={<Server />}>
-          <span className="flex-1">Servers</span>
-          {offline > 0 && <StatusDot info={{ label: 'Offline', tone: 'danger', busy: false }} className="size-[7px] [&>span]:size-[7px]" />}
-        </SidebarLink>
-        {isOwner && (
-          <SidebarLink to="/settings" active={path.startsWith('/settings')} icon={<Settings />}>
-            Settings
-          </SidebarLink>
-        )}
+        </nav>
+        <div className="ml-auto">
+          <AccountMenu onShortcuts={onShortcuts} compact side="bottom" />
+        </div>
       </div>
-
-      {starred.length > 0 && (
-        <>
-          <h2 className="mt-6 px-[18px] pb-1.5 text-[11px] font-semibold text-fg-subtle">Favorites</h2>
-          <ul className="min-h-0 overflow-y-auto px-2.5">
-            {starred.map((p) => {
-              const state = projectState(p)
-              return (
-                <li key={p.id}>
-                  <Link
-                    to="/projects/$projectId"
-                    params={{ projectId: p.id }}
-                    search={{}}
-                    title={`${p.name} · ${state.label}`}
-                    className="flex h-[30px] items-center gap-2 rounded-[7px] px-2 text-[13px] text-fg transition-colors hover:bg-surface-3/70"
-                  >
-                    <Star className="size-3.5 shrink-0 fill-current text-fg-subtle" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                    {!state.quiet && <StatusDot info={state} className="size-[7px] [&>span]:size-[7px]" />}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      )}
-
-      <div className="mt-auto border-t border-border px-2.5 py-2">
-        <AccountMenu onShortcuts={onShortcuts} />
-      </div>
-    </nav>
+    </div>
   )
 }
 
-function SidebarLink({
-  to,
-  active,
-  icon,
-  children,
-}: {
-  to: '/' | '/nodes' | '/settings'
-  active: boolean
-  icon: ReactNode
-  children: ReactNode
-}) {
+function TopLink({ to, active, children }: { to: '/' | '/nodes' | '/settings'; active: boolean; children: ReactNode }) {
   return (
     <Link
       to={to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-[30px] items-center gap-2 rounded-[7px] px-2 text-[13px] transition-colors [&>svg]:size-4',
-        active ? 'bg-surface-3 font-medium text-fg [&>svg]:text-fg' : 'text-fg-muted hover:bg-surface-3/60 hover:text-fg [&>svg]:text-fg-subtle',
+        'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors',
+        active ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:text-fg',
       )}
     >
-      {icon}
       {children}
     </Link>
   )
@@ -194,7 +150,15 @@ function SidebarLink({
 const themeIcons: Record<ThemePreference, typeof Sun> = { dark: Moon, light: Sun, system: Monitor }
 const themeNames: Record<ThemePreference, string> = { light: 'Light', dark: 'Dark', system: 'Automatic' }
 
-export function AccountMenu({ onShortcuts, compact }: { onShortcuts: () => void; compact?: boolean }) {
+export function AccountMenu({
+  onShortcuts,
+  compact,
+  side,
+}: {
+  onShortcuts: () => void
+  compact?: boolean
+  side?: 'top' | 'right' | 'bottom'
+}) {
   const { data } = useQuery(meQuery)
   const { preference, setPreference } = useTheme()
   const qc = useQueryClient()
@@ -213,7 +177,7 @@ export function AccountMenu({ onShortcuts, compact }: { onShortcuts: () => void;
         title={compact ? name : undefined}
         className={cn(
           'flex items-center gap-2.5 text-left',
-          compact ? 'size-10 justify-center rounded-full hover:bg-surface-2' : 'mt-1 h-10 w-full rounded-[8px] px-2 hover:bg-surface-3/70',
+          compact ? 'size-9 justify-center rounded-full hover:bg-surface-2' : 'mt-1 h-10 w-full rounded-[8px] px-2 hover:bg-surface-3/70',
         )}
       >
         <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-fg text-[11px] font-semibold text-bg">
@@ -226,7 +190,7 @@ export function AccountMenu({ onShortcuts, compact }: { onShortcuts: () => void;
           </span>
         )}
       </MenuTrigger>
-      <MenuContent side={compact ? 'right' : 'top'} align={compact ? 'end' : 'start'} className="min-w-56">
+      <MenuContent side={side ?? (compact ? 'right' : 'top')} align={compact ? 'end' : 'start'} className="min-w-56">
         <MenuLabel>Appearance</MenuLabel>
         {(['light', 'dark', 'system'] as const).map((t) => {
           const I = themeIcons[t]

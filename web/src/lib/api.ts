@@ -185,6 +185,7 @@ export const api = {
   project: (id: UUID) => request<ProjectDetail>('GET', `/projects/${id}`),
   updateProject: (id: UUID, input: { name?: string; description?: string }) =>
     request<Project>('PATCH', `/projects/${id}`, { body: input }),
+  setFavorite: (id: UUID, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/projects/${id}/favorite`),
   deleteProject: (id: UUID, confirmName: string) =>
     request<void>('DELETE', `/projects/${id}`, { body: { confirmName } }),
   createEnvironment: (projectId: UUID, input: { name: string; from?: UUID }) =>

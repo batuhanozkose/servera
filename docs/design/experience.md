@@ -46,19 +46,18 @@ everywhere ("Deploy", never "Ship" in one place and "Release" in another).
 
 ```
 Window
-├── Sidebar                      places
+├── Top bar                      places (a project has its own bar and rail instead)
 │   ├── Projects                 every project (a count when some need attention)
 │   ├── Servers                  the machines Servera runs on
-│   ├── Settings                 the installation
-│   └── Favorites                starred projects, when there are any
+│   └── Settings                 the installation
 ├── Content                      the selected place
 └── Inspector (when relevant)    the selected thing inside it
 ```
 
-The window follows the macOS three-column model (Mail, Xcode, Finder): a sidebar of places, the
-content of the selected place, and an inspector for the selected item. The sidebar never changes
-meaning; the inspector only appears when something is selected; closing it returns to the content
-without losing context.
+Outside a project there are only three places, so they sit as tabs in one top bar (logo, places,
+account) instead of a sidebar, and the content gets the full width. Inside a project the window
+belongs to the project: its own bar, an icon rail and the inspector for the selected item, which
+only appears when something is selected; closing it returns to the content without losing context.
 
 ### Sidebar
 
@@ -114,9 +113,13 @@ Activity, Name, Date Created) and a grid / list switch; sort and view are rememb
 Each project is a card: its name and description, a star, a small canvas (dotted, like the real one)
 with a tile per service in its logo (a red dot when it failed, an amber pulsing dot while it
 deploys), and a footer with the environment that matters, "production · 4/4 online" or what is
-wrong where ("staging · 1 failed"), "+1" for other environments, and when it last changed. The
-list view shows the same facts as rows. Starred projects (kept in the browser) lead both views and
-the sidebar. An empty installation shows the first step instead (see *First run*).
+wrong where ("staging · 1 failed"), "+1" for other environments, and when it last changed. Hovering
+a service tile names it and its state; clicking it opens that service in its project. The list view
+shows the same facts as rows.
+
+Starred projects (stored per user on the server) get their own **Favorites** row above **All
+Projects**; starring moves the card there with a view transition (none with Reduced Motion). An
+empty installation shows the first step instead (see *First run*).
 
 ### Project
 

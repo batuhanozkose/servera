@@ -42,6 +42,7 @@ export interface ProjectListItem extends Project {
   failing: number
   /** Its services with their latest deployment, for the overview card. */
   preview: Array<{
+    id: UUID
     name: string
     kind: string
     template: string
@@ -52,6 +53,8 @@ export interface ProjectListItem extends Project {
   }> | null
   /** Each environment with its own counts, oldest first. */
   environments: EnvironmentSummary[] | null
+  /** Starred by the signed-in user. */
+  favorite: boolean
 }
 
 export interface EnvironmentSummary {
