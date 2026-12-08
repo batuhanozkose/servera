@@ -69,6 +69,29 @@ without losing context.
 - At the bottom: the signed-in person, with account and appearance options.
 - **+** at the top of the Projects list creates a project; the same menu imports from Railway.
 
+### Inside a project
+
+Opening a project gives the window to it:
+
+```
+Project window
+├── Top bar        logo (back to all projects) · project ▾ / environment ▾ · Activity · Notifications
+├── Rail           icons only, the name in a tooltip: Architecture · Observability · Logs · Settings
+│                  and the signed-in person at the bottom
+└── Framed panel   the selected place, clearly apart from the chrome around it
+```
+
+- The **project** and **environment** pickers are searchable lists ("Find a project…", "Find an
+  environment…") ending in **New Project** / **New Environment**. Switching the environment keeps
+  the place you are in.
+- **Architecture** is the canvas. **Observability** (every service's metrics side by side) and
+  **Logs** (one stream for the environment) are being designed next. **Settings** has its own table
+  of contents: General (with the danger zone), Shared Variables, Environments, Webhooks.
+- **Activity** lists each service's latest deployment, newest first. **Notifications** go out
+  through the project's webhooks until an inbox exists.
+- The chrome (top bar and rail) sits on the subtle background; the panel is the page background
+  with a hairline border and 16 px corners, so the place reads as one sheet.
+
 ### Overview (home)
 
 When no project is open, the content area is the **Overview**: every project as a tile with its

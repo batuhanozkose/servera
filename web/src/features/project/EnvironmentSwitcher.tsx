@@ -72,7 +72,7 @@ export function EnvironmentSwitcher({
   )
 }
 
-function NewEnvironmentDialog({
+export function NewEnvironmentDialog({
   open,
   onOpenChange,
   ...form

@@ -14,7 +14,7 @@ import { meQuery, useNodes, useProjects } from '@/lib/queries'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import { HeaderSlotContext, type HeaderSlots } from './headerSlotContext'
 import { Logo } from './Logo'
-import { ProjectSidebar } from './ProjectSidebar'
+import { ProjectLayout } from './ProjectLayout'
 import { ShortcutsDialog } from './ShortcutsDialog'
 
 /**
@@ -42,6 +42,27 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const projectId = /^\/projects\/([^/]+)/.exec(path)?.[1]
+
+  const dialogs = (
+    <>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
+      <ImportRailwayDialog open={importOpen} onOpenChange={setImportOpen} />
+    </>
+  )
+
+  // Inside a project the window belongs to the project: its own bar, rail and places.
+  if (projectId) {
+    return (
+      <HeaderSlotContext.Provider value={slots}>
+        <ProjectLayout projectId={projectId} onNewProject={() => setNewOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
+        {dialogs}
+      </HeaderSlotContext.Provider>
+    )
+  }
+
   return (
     <HeaderSlotContext.Provider value={slots}>
       <div className="flex h-full min-w-[960px] bg-bg">
@@ -67,9 +88,7 @@ export function AppShell() {
           </main>
         </div>
       </div>
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
-      <ImportRailwayDialog open={importOpen} onOpenChange={setImportOpen} />
+      {dialogs}
     </HeaderSlotContext.Provider>
   )
 }
@@ -89,7 +108,6 @@ function Sidebar({
   const nodes = useNodes(30_000)
   const offline = nodes.data?.filter((n) => !n.online).length ?? 0
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const projectId = /^\/projects\/([^/]+)/.exec(path)?.[1]
 
   return (
     <nav
@@ -102,10 +120,6 @@ function Sidebar({
         </Link>
       </div>
 
-      {projectId ? (
-        <ProjectSidebar projectId={projectId} />
-      ) : (
-        <>
       <div className="px-2.5">
         <SidebarLink to="/" active={path === '/'} icon={<LayoutGrid />}>
           Overview
@@ -168,9 +182,6 @@ function Sidebar({
         )}
       </ul>
 
-        </>
-      )}
-
       <div className="border-t border-border px-2.5 py-2">
         <SidebarLink to="/nodes" active={path.startsWith('/nodes')} icon={<Server />}>
           <span className="flex-1">Servers</span>
@@ -218,7 +229,7 @@ function SidebarLink({
 const themeIcons: Record<ThemePreference, typeof Sun> = { dark: Moon, light: Sun, system: Monitor }
 const themeNames: Record<ThemePreference, string> = { light: 'Light', dark: 'Dark', system: 'Automatic' }
 
-function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
+export function AccountMenu({ onShortcuts, compact }: { onShortcuts: () => void; compact?: boolean }) {
   const { data } = useQuery(meQuery)
   const { preference, setPreference } = useTheme()
   const qc = useQueryClient()
@@ -234,17 +245,23 @@ function AccountMenu({ onShortcuts }: { onShortcuts: () => void }) {
     <MenuRoot>
       <MenuTrigger
         aria-label="Account and appearance"
-        className="mt-1 flex h-10 w-full items-center gap-2.5 rounded-[8px] px-2 text-left hover:bg-surface-3/70"
+        title={compact ? name : undefined}
+        className={cn(
+          'flex items-center gap-2.5 text-left',
+          compact ? 'size-10 justify-center rounded-full hover:bg-surface-2' : 'mt-1 h-10 w-full rounded-[8px] px-2 hover:bg-surface-3/70',
+        )}
       >
         <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-fg text-[11px] font-semibold text-bg">
           {initials}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium">{name}</span>
-          {data?.user.name && <span className="block truncate text-[11px] text-fg-subtle">{data.user.email}</span>}
-        </span>
+        {!compact && (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium">{name}</span>
+            {data?.user.name && <span className="block truncate text-[11px] text-fg-subtle">{data.user.email}</span>}
+          </span>
+        )}
       </MenuTrigger>
-      <MenuContent side="top" align="start" className="min-w-56">
+      <MenuContent side={compact ? 'right' : 'top'} align={compact ? 'end' : 'start'} className="min-w-56">
         <MenuLabel>Appearance</MenuLabel>
         {(['light', 'dark', 'system'] as const).map((t) => {
           const I = themeIcons[t]

@@ -145,11 +145,36 @@ export const projectSettingsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/project/ProjectSettingsPage'), 'ProjectSettingsPage'),
 })
 
+const envSearch = (s: Record<string, unknown>): { env?: string } => ({ env: typeof s.env === 'string' ? s.env : undefined })
+
+// Places of a project beside the canvas (experience.md, "Project"): one per icon in its rail.
+export const projectObservabilityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/projects/$projectId/observability',
+  validateSearch: envSearch,
+  component: lazyRouteComponent(() => import('@/features/project/ProjectPlaces'), 'ObservabilityPage'),
+})
+
+export const projectLogsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/projects/$projectId/logs',
+  validateSearch: envSearch,
+  component: lazyRouteComponent(() => import('@/features/project/ProjectPlaces'), 'LogsPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
   cliLoginRoute,
-  appRoute.addChildren([projectsRoute, nodesRoute, settingsRoute, projectRoute, projectSettingsRoute]),
+  appRoute.addChildren([
+    projectsRoute,
+    nodesRoute,
+    settingsRoute,
+    projectRoute,
+    projectSettingsRoute,
+    projectObservabilityRoute,
+    projectLogsRoute,
+  ]),
 ])
 
 export const router = createRouter({
