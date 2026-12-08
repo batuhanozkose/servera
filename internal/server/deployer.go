@@ -190,6 +190,9 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.fail(dep, fmt.Errorf("resolve variables: %w", err))
 		return
 	}
+	if err := d.srv.recordVariablesFingerprint(ctx, dep); err != nil {
+		d.logf(dep.ID, "build", "warning: could not record the variables fingerprint: %v", err)
+	}
 	for _, w := range warnings {
 		d.logf(dep.ID, "build", "warning: %s", w)
 	}

@@ -981,6 +981,31 @@ func (s *Store) SetDeploymentEnv(ctx context.Context, id uuid.UUID, env map[stri
 	return err
 }
 
+// SetDeploymentVarsHash stores the fingerprint of the variables a deployment was built with.
+func (s *Store) SetDeploymentVarsHash(ctx context.Context, id uuid.UUID, hash string) error {
+	_, err := s.db.Exec(ctx, `UPDATE deployments SET vars_hash=$2 WHERE id=$1`, id, hash)
+	return err
+}
+
+// DeploymentVarsHashes returns the variables fingerprints of deployments, by id.
+func (s *Store) DeploymentVarsHashes(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, vars_hash FROM deployments WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var h string
+		if err := rows.Scan(&id, &h); err != nil {
+			return nil, err
+		}
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
 // DeploymentEnv returns the frozen environment of a deployment.
 func (s *Store) DeploymentEnv(ctx context.Context, id uuid.UUID) (map[string]string, error) {
 	var enc []byte

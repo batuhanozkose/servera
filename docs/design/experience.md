@@ -25,7 +25,7 @@ come with their unit and their meaning ("18 objects", "Deployed 2 hours ago").
 
 **Deference.** The person's apps are the content; Servera's interface is the frame. The palette is
 black and white, so the only colour on screen means something: green is healthy, red is broken,
-amber is in progress or needs a decision. Nothing is decorative.
+amber is in progress, blue is saved but not deployed yet. Nothing is decorative.
 
 **Depth.** Each place shows the most important thing first and the rest on request: a project shows
 its services; a service shows its overview; advanced settings sit below the common ones. Nobody
@@ -187,7 +187,18 @@ dark mode**. Primary buttons, selection and focus use it; everything else is gre
 | Accent | #000000 | #ffffff |
 
 Meaningful colour, used only for state: green (#34c759 / #30d158) healthy, amber (#ff9f0a) in
-progress or attention, red (#ff3b30 / #ff453a) broken or destructive. Never as decoration.
+progress or attention, blue (#007aff / #0a84ff) changed but not deployed, red (#ff3b30 / #ff453a)
+broken or destructive. Never as decoration.
+
+### Change
+
+A change to a service's variables (its own or the environment's shared ones) or its settings is
+saved at once but only reaches the running containers on the next deploy. Until then the service
+is blue everywhere it appears: a blue outline and a "Variables changed" / "Settings changed" tag
+on its card, a "Changed" tag in the sidebar, a dot on the changed section in the inspector, and a
+bar at the top of the inspector with **Deploy Now**. A bar over the canvas names every service
+waiting for a deploy and deploys them all with one **Deploy**. The server tells variables apart by
+a fingerprint taken when each deployment is built, so a value edited and put back is no change.
 
 ### Type
 

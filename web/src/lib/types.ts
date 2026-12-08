@@ -482,6 +482,8 @@ export interface CanvasService {
   cpuPercent: number
   memoryMB: number
   replicas: WorkloadStatus[] | null
+  /** The variables differ from those the deployment was built with. */
+  variablesChanged: boolean
 }
 
 /** A service using another through its variables (internal/server/connections.go). */

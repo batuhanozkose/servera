@@ -7,6 +7,7 @@ import { EnvironmentSwitcher } from '@/features/project/EnvironmentSwitcher'
 import { cn } from '@/lib/cn'
 import { projectState } from '@/lib/projectState'
 import { useCanvas, useProject, useProjects } from '@/lib/queries'
+import { pendingChanges } from '@/lib/pending'
 import { serviceStatusInfo } from '@/lib/status'
 
 /**
@@ -108,6 +109,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
       <ul className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
         {canvas.data?.services.map((s) => {
           const st = serviceStatusInfo(s.deployment)
+          const pending = pendingChanges(s)
           const active = !onSettings && search.service === s.service.id
           return (
             <li key={s.service.id}>
@@ -127,8 +129,19 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
               >
                 <ServiceIcon service={s.service} source={s.config.source} size="sm" />
                 <span className="min-w-0 flex-1 truncate">{s.service.name}</span>
+                {pending.any && !st.busy && (
+                  <span
+                    title={pending.label}
+                    className="rounded-full bg-change-soft px-1.5 py-px text-[10.5px] font-semibold text-change"
+                  >
+                    Changed
+                  </span>
+                )}
                 <StatusDot info={st} className="size-[7px] [&>span]:size-[7px]" />
-                <span className="sr-only">{st.label}</span>
+                <span className="sr-only">
+                  {st.label}
+                  {pending.any ? `, ${pending.label.toLowerCase()}` : ''}
+                </span>
               </button>
             </li>
           )

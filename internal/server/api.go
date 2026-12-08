@@ -707,6 +707,20 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	vars, err := s.store.ListVariables(r.Context(), envID, nil, true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	depIDs := make([]uuid.UUID, 0, len(latest))
+	for _, d := range latest {
+		depIDs = append(depIDs, d.ID)
+	}
+	hashes, err := s.store.DeploymentVarsHashes(r.Context(), depIDs)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	type node struct {
 		Service    Service                   `json:"service"`
 		Config     model.ServiceConfig       `json:"config"`
@@ -716,6 +730,8 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		CPU        float64                   `json:"cpuPercent"`
 		MemoryMB   float64                   `json:"memoryMB"`
 		Replicas   []protocol.WorkloadStatus `json:"replicas"`
+		// VariablesChanged: the variables differ from those the deployment was built with.
+		VariablesChanged bool `json:"variablesChanged"`
 	}
 	out := make([]node, 0, len(svcs))
 	for _, sv := range svcs {
@@ -727,6 +743,9 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 			if latest[i].ServiceID == sv.ID {
 				d := latest[i]
 				n.Deployment = &d
+				if d.Status != "removed" && sv.Kind != "bucket" {
+					n.VariablesChanged = variablesChangedSince(vars, sv.ID, hashes[d.ID], d.CreatedAt)
+				}
 				for _, ws := range s.hub.WorkloadStatuses(d.ID) {
 					n.CPU += ws.CPUPercent
 					n.MemoryMB += float64(ws.MemoryBytes) / (1 << 20)
@@ -745,11 +764,6 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out = append(out, n)
-	}
-	vars, err := s.store.ListVariables(r.Context(), envID, nil, true)
-	if err != nil {
-		s.fail(w, err)
-		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"services": out, "connections": serviceConnections(svcs, vars)})
 }

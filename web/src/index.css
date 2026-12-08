@@ -30,6 +30,8 @@
   --success-soft: rgb(48 209 88 / 0.14);
   --warning: #ff9f0a;
   --warning-soft: rgb(255 159 10 / 0.14);
+  --change: #0a84ff;
+  --change-soft: rgb(10 132 255 / 0.16);
   --danger: #ff453a;
   --danger-strong: #ff453a;
   --danger-soft: rgb(255 69 58 / 0.14);
@@ -70,6 +72,8 @@
   --success-soft: rgb(52 199 89 / 0.14);
   --warning: #c93400;
   --warning-soft: rgb(255 149 0 / 0.14);
+  --change: #007aff;
+  --change-soft: rgb(0 122 255 / 0.1);
   --danger: #d70015;
   --danger-strong: #ff3b30;
   --danger-soft: rgb(255 59 48 / 0.1);
@@ -109,6 +113,8 @@
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-change: var(--change);
+  --color-change-soft: var(--change-soft);
   --color-danger: var(--danger);
   --color-danger-strong: var(--danger-strong);
   --color-danger-soft: var(--danger-soft);

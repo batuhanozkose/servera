@@ -5,6 +5,7 @@ import {
   Handle,
   Position,
   ReactFlow,
+  useNodesInitialized,
   useNodesState,
   useReactFlow,
   type EdgeTypes,
@@ -21,6 +22,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { bytes, megabytes, percent } from '@/lib/format'
 import { useNodes, useUpdateService } from '@/lib/queries'
+import { pendingChanges } from '@/lib/pending'
 import { serviceStatusInfo } from '@/lib/status'
 import type { CanvasService, Connection } from '@/lib/types'
 import { layoutPositions, NODE_WIDTH } from './canvasLayout'
@@ -183,8 +185,11 @@ export function ProjectCanvas({
  */
 function FocusSelected({ selectedId }: { selectedId: string | undefined }) {
   const flow = useReactFlow<ServiceNodeType>()
+  // On a fresh load the cards are measured (and fitted to view) only after the first render:
+  // wait for that, or a selection from the URL would stay hidden under the inspector.
+  const ready = useNodesInitialized()
   useEffect(() => {
-    if (!selectedId) return
+    if (!selectedId || !ready) return
     // Wait a frame for the inspector to mount so its edge is known.
     const id = requestAnimationFrame(() => {
       const node = flow.getNode(selectedId)
@@ -202,7 +207,7 @@ function FocusSelected({ selectedId }: { selectedId: string | undefined }) {
       void flow.setCenter(cx, cy, { zoom, duration: 520, ease: easeOutQuint })
     })
     return () => cancelAnimationFrame(id)
-  }, [selectedId, flow])
+  }, [selectedId, ready, flow])
   return null
 }
 
@@ -221,15 +226,6 @@ function useElapsed(since: string | null | undefined, on: boolean): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** Settings changed since the running deployment: they apply on the next deploy. */
-function hasUndeployedChanges(item: CanvasService): boolean {
-  const d = item.deployment
-  if (!d || d.status === 'removed' || item.service.kind === 'bucket') return false
-  const pick = (c: CanvasService['config']) =>
-    JSON.stringify({ source: c.source, build: c.build, deploy: c.deploy, networking: c.networking })
-  return pick(item.config) !== pick(d.config)
-}
-
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
   const { item, nodeName, dimmed, linked } = data
   const { service, config, deployment, domains, volumes } = item
@@ -239,12 +235,13 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
   const running = deployment?.status === 'active' && (item.replicas?.length ?? 0) > 0
   const failed = status.tone === 'danger'
   const busy = status.busy
-  const changed = hasUndeployedChanges(item)
+  const pending = pendingChanges(item)
+  const changed = pending.any
   const elapsed = useElapsed(deployment?.buildStartedAt ?? deployment?.createdAt, busy)
   return (
     <div
       role="button"
-      aria-label={`${service.name}, ${status.label}${changed ? ', undeployed changes' : ''}`}
+      aria-label={`${service.name}, ${status.label}${changed ? `, ${pending.label.toLowerCase()}` : ''}`}
       aria-pressed={selected}
       className={cn(
         'node-card relative flex flex-col rounded-[18px] bg-surface p-[18px] transition-[opacity,transform,box-shadow,filter] duration-300 ease-out',
@@ -253,7 +250,9 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
           ? 'z-10 scale-[1.04] shadow-[0_0_0_2px_var(--accent),0_24px_60px_-18px_rgb(0_0_0/0.45)]'
           : failed
             ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--danger)_70%,transparent),0_10px_30px_-14px_color-mix(in_srgb,var(--danger)_45%,transparent)]'
-            : 'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-12px_rgb(0_0_0/0.18),0_0_0_0.5px_var(--border-strong)] hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgb(0_0_0/0.06),0_16px_36px_-14px_rgb(0_0_0/0.28),0_0_0_0.5px_var(--border-strong)]',
+            : changed && !busy
+              ? 'shadow-[0_0_0_1.5px_var(--change),0_12px_32px_-14px_color-mix(in_srgb,var(--change)_60%,transparent)]'
+              : 'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-12px_rgb(0_0_0/0.18),0_0_0_0.5px_var(--border-strong)] hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgb(0_0_0/0.06),0_16px_36px_-14px_rgb(0_0_0/0.28),0_0_0_0.5px_var(--border-strong)]',
         dimmed && 'scale-[0.97] opacity-40 saturate-0',
         linked && 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_35%,transparent),0_8px_24px_-12px_rgb(0_0_0/0.25)]',
       )}
@@ -288,9 +287,15 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
       )}
 
       {changed && !busy && (
-        <p className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-1 text-[11.5px] font-medium text-warning">
-          <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-          Undeployed changes
+        <p
+          className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-change-soft px-2.5 py-1 text-[11.5px] font-semibold text-change"
+          title="Saved, not deployed yet: the running deployment still uses the previous values."
+        >
+          <span className="relative inline-flex size-1.5" aria-hidden>
+            <span className="absolute inset-0 rounded-full bg-change animate-pulse-dot" />
+            <span className="relative size-1.5 rounded-full bg-change" />
+          </span>
+          {pending.label}
         </p>
       )}
 

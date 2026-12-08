@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { TabsContent, TabsRoot } from '@/components/ui/Tabs'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
+import { pendingChanges } from '@/lib/pending'
 import { useDeploy } from '@/lib/queries'
 import { serviceKindLabel } from '@/lib/serviceKind'
 import type { CanvasService, Environment } from '@/lib/types'
@@ -102,7 +103,9 @@ export function ServicePanel({
 }) {
   const { service, config, domains } = node
   const isBucket = service.kind === 'bucket'
-  const [pending, setPending] = useState(false)
+  const [edited, setEdited] = useState(false)
+  const changes = pendingChanges(node)
+  const pending = edited || changes.any
   const deploy = useDeploy(projectId, environment.id)
   const tabs = sectionsFor(service.kind)
   const wanted = aliases[tab] ?? tab
@@ -113,7 +116,7 @@ export function ServicePanel({
     environment,
     node,
     allServices,
-    markPending: () => setPending(true),
+    markPending: () => setEdited(true),
     history,
     selectService: onSelectService,
   }
@@ -136,7 +139,7 @@ export function ServicePanel({
   const runDeploy = () =>
     deploy.mutate(service.id, {
       onSuccess: () => {
-        setPending(false)
+        setEdited(false)
         toast.success(`Deploying ${service.name}`)
         if (!isBucket) onTabChange('deployments')
       },
@@ -197,17 +200,24 @@ export function ServicePanel({
       {pending && (
         <div
           role="status"
-          className="mx-6 mb-3 flex items-center justify-between gap-3 rounded-[10px] bg-surface-2 px-3.5 py-2 text-[13px]"
+          className="mx-6 mb-4 flex items-center justify-between gap-3 rounded-[14px] bg-change-soft py-2 pr-2 pl-4 text-[13px]"
         >
-          <span>Changes take effect on the next deploy.</span>
-          <div className="flex gap-1.5">
-            <Button size="xs" variant="ghost" onClick={() => setPending(false)}>
-              Later
-            </Button>
-            <Button size="xs" variant="primary" loading={deploy.isPending} onClick={runDeploy}>
-              Deploy Now
-            </Button>
-          </div>
+          <span className="flex min-w-0 items-center gap-2.5">
+            <span className="size-2 shrink-0 rounded-full bg-change" aria-hidden />
+            <span className="min-w-0">
+              <span className="font-semibold text-change">{changes.label || 'Changes saved'}</span>
+              <span className="text-fg-muted"> · they take effect on the next deploy.</span>
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={runDeploy}
+            disabled={deploy.isPending}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-change px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            <Rocket className="size-3.5" />
+            Deploy Now
+          </button>
         </div>
       )}
 
@@ -228,7 +238,15 @@ export function ServicePanel({
                 '[&_svg]:size-[18px] [&_svg]:stroke-[1.75]',
               )}
             >
-              {sectionIcons[t.id]}
+              <span className="relative">
+                {sectionIcons[t.id]}
+                {((t.id === 'variables' && changes.variables) || (t.id === 'settings' && changes.settings)) && (
+                  <span
+                    aria-label="changed"
+                    className="absolute -top-0.5 -right-1 size-2 rounded-full bg-change ring-2 ring-surface"
+                  />
+                )}
+              </span>
               {t.label}
             </RT.Trigger>
           ))}

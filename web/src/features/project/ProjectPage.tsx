@@ -11,6 +11,7 @@ import { isTypingTarget, modKey } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
 import { ServicePanel } from '../service/ServicePanel'
 import { CommandPalette } from './CommandPalette'
+import { PendingChangesBar } from './PendingChangesBar'
 import { ProjectCanvas } from './ProjectCanvas'
 
 export function ProjectPage() {
@@ -89,6 +90,14 @@ export function ProjectPage() {
             Add
           </Button>
         </div>
+        {env && (
+          <PendingChangesBar
+            projectId={projectId}
+            environmentId={env.id}
+            services={services}
+            onSelect={(id) => selectService(id, 'overview')}
+          />
+        )}
         {canvas.isError ? (
           <div className="p-8">
             <ErrorState message={errorMessage(canvas.error)} onRetry={() => void canvas.refetch()} />
