@@ -70,16 +70,6 @@ them); their controls form one toolbar row. Inside a project the window
 belongs to the project: its own bar, an icon rail and the inspector for the selected item, which
 only appears when something is selected; closing it returns to the content without losing context.
 
-### Sidebar
-
-- **Projects**, each with a status dot: none when all is well (silence is the good state), amber
-  while something deploys, red when something failed. The list is the navigation; there is no
-  separate "Projects" page to visit first.
-- **Servers**: the nodes, with a warning dot when one is offline.
-- **Settings**: installation-wide configuration (owners only).
-- At the bottom: the signed-in person, with account and appearance options.
-- **+** at the top of the Projects list creates a project; the same menu imports from Railway.
-
 ### Inside a project
 
 Opening a project gives the window to it:
