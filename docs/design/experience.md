@@ -86,8 +86,10 @@ one look. An empty installation shows the first step instead (see *First run*).
 
 ### Inspector
 
-A segmented control at the top switches sections. The sections depend on what the service is, and
-the first one is always the answer to "is it OK?":
+A floating sheet over the canvas (22 px radius, inset 12 px from the window edges). A toolbar of
+sections, icon over label as in a macOS settings window, switches what it shows; the selected card on
+the canvas re-centres in the space left of the sheet, lifts, and the others dim. The sections depend
+on what the service is, and the first one is always the answer to "is it OK?":
 
 | Service | Sections |
 |---|---|
@@ -186,9 +188,10 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 
 | Style | Size / weight | Use |
 |---|---|---|
-| Large Title | 28 / 700, tight | Page titles (Overview, Settings) |
-| Title | 20 / 600 | Inspector title, dialogs |
-| Headline | 15 / 600 | Section titles, tile names |
+| Large Title | 34 / 700, tight | Page titles (Overview, project settings pages) |
+| Title | 24 / 700 | Inspector title; 22 / 700 for sheets |
+| Title 3 | 17 / 600 | Section titles inside the inspector and settings |
+| Headline | 15 / 600 | Tile names, row titles |
 | Body | 14 / 400 | Default |
 | Callout | 13 / 400 | Rows, descriptions |
 | Footnote | 12 / 400 | Secondary details |
@@ -196,7 +199,8 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 
 ### Shape, depth, motion
 
-- Radius: 14 px for windows and cards, 10 px for controls, 6 px for small chips. Continuous corners.
+- Radius: 22–24 px for floating sheets and overview tiles, 18 px for grouped cards, 11 px for
+  controls, 6 px for small chips. Controls are 36 px tall.
 - Depth from layering, not borders: hairline separators, soft shadows only on things that float
   (menus, dialogs, the inspector).
 - Materials: the sidebar and toolbars are translucent with a background blur.
@@ -208,9 +212,15 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 - **Primary button**: filled with the accent (black / white), one per view at most.
 - **Secondary button**: raised grey. **Plain button**: text only, for low-emphasis actions.
 - **Destructive**: red text, filled red only in the final confirmation.
-- **Segmented control** for switching views of the same thing (inspector sections).
+- **Section toolbar** (icon over label) for the inspector; **segmented control** for switching views
+  of the same thing elsewhere.
+- **Sheets** for tasks (centred near the top, 32 px padding) and **alerts** for confirmations
+  (centred icon, title, two equal buttons; destructive ones ask for the name to be typed).
 - **Pop-up button** for choosing one of a list (environment).
-- **Grouped rows** (label left, value or control right) for settings and details.
+- **Grouped rows** (label left, value or control right) for settings and details, inside 18 px
+  cards with a 17 px section title above; the danger zone is always its own card, last.
+- **Deployments** read as three groups: In Progress, Live Now, History; the commit message leads
+  each row, the state word sits beneath it in its colour.
 
 ## Accessibility
 
