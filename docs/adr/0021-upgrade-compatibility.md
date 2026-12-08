@@ -63,7 +63,8 @@ and harmless; restoring without a backup is possible later on top of it.
   migration dropped. Expand/contract avoids needing them.
 - **A `servera upgrade` command or an Upgrade button driven by the control plane:** the control plane
   would restart itself mid-upgrade and could not roll itself back. The host script stays in charge;
-  the dashboard shows the command.
+  the dashboard shows the command. [ADR 0022](0022-one-click-upgrades.md) adds a button that only
+  starts the same script in a separate container, which avoids this.
 - **Polling the container registry for new versions:** the registry has no release notes; GitHub
   releases have both.
 

@@ -27,6 +27,7 @@ record supersedes an earlier one.
 | [0019](0019-services-per-environment.md) | A service may exist in some environments only | Accepted |
 | [0020](0020-central-log-store.md) | A central store for runtime logs | Accepted |
 | [0021](0021-upgrade-compatibility.md) | Upgrade compatibility rules | Accepted |
+| [0022](0022-one-click-upgrades.md) | One-click upgrades from the dashboard | Accepted |
 
 ## Template
 

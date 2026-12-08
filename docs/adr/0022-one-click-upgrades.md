@@ -1,0 +1,65 @@
+# 0022. One-click upgrades from the dashboard
+
+- **Status:** Accepted (to be built after the first production install, M12)
+- **Date:** 2026-12-08
+
+## Context
+
+[ADR 0021](0021-upgrade-compatibility.md) made upgrades safe and tested, but they still need a
+terminal: Settings → Updates shows `sudo /opt/servera/upgrade.sh`. Many people who run Servera will
+not be comfortable on a server's shell, and an upgrade they put off is a security fix they do not
+get.
+
+ADR 0021 rejected an Upgrade button because the control plane would restart itself mid-upgrade and
+could not roll itself back. That holds only if the control plane runs the upgrade. It does not have
+to: it can start it, and something that survives its restart can run it.
+
+Other self-hosted platforms do this. Coolify shows an Upgrade button when a new version is out,
+offers automatic updates on a schedule, and restarts its own containers from a background script.
+Its issue tracker also shows the failure mode to design against: an upgrade started from the
+button that never finishes, with nothing on screen saying why.
+
+## Decision
+
+1. **The button starts, a separate container upgrades.** Settings → Updates gets **Upgrade to
+   vX.Y.Z**. The control plane asks the agent on its node to start a one-off **upgrader** container
+   from the new release's agent image, with the Docker socket and `/opt/servera` mounted. It runs
+   the same `upgrade.sh` as the command line (backup, stack hand-over, health wait, automatic
+   rollback). The upgrader is neither the control plane nor the agent, so it keeps running while
+   both restart. One upgrade at a time: the upgrader holds a lock file in `/opt/servera`.
+2. **Progress survives the restart.** The upgrader writes its steps and outcome to
+   `/var/lib/servera/upgrade-status.json` and its log next to it. The dashboard shows the steps
+   (backing up, switching, checking), loses the connection for a few seconds, reconnects to the
+   new version and shows the result: "Now on v0.3.0", or "The upgrade failed and Servera went back
+   to v0.2.1", with the reason and the log. A started upgrade always ends in one of those two
+   screens; a status that stops changing for longer than the timeout is shown as failed, with the log.
+3. **Only official releases, only by an owner.** The API accepts a version, never an image name. The
+   image comes from the configured registry and must pass the cosign signature check, and the
+   version must be newer than the running one (going back stays a command-line action). The
+   owner confirms with their password; the request, its outcome and who made it go to the audit log.
+4. **Said before, not discovered after.** Before the button is pressed the dashboard shows the
+   release notes and their upgrade notes, whether the edge restarts (requests refused for about a
+   second), and whether a deploy is running; with one running it offers to upgrade when it ends.
+5. **Nodes follow.** After the control plane, the dashboard upgrades each other node's agent one at a
+   time through the same upgrader (`--agent-only`) and stops at the first failure. This replaces
+   upgrading worker nodes by hand.
+6. **Automatic upgrades are a later, separate choice:** off by default, patch releases only, in a
+   maintenance window the owner sets, built on the same path.
+
+## Alternatives considered
+
+- **The control plane runs the upgrade:** it would stop itself mid-way and could not roll back.
+- **A systemd unit on the host, triggered by the dashboard:** also survives restarts, but needs a
+  host-side channel the installer must create and keep in sync; the agent can already start
+  containers.
+- **Keep the command line only:** safe, but leaves the people least at home on a server without
+  upgrades, which is a security problem of its own.
+
+## Consequences
+
+- Someone who takes over an owner's session can also upgrade Servera, but only to a newer,
+  signed, official release, after the owner's password: no arbitrary code.
+- The agent gains one narrow ability: start the upgrader from a signed release image.
+- The progress screen is the hard part, and the part to test: a failed upgrade, a rollback, a
+  browser closed mid-way, two owners pressing at once.
+- `scripts/upgrade-path-test.sh` gains a run started from the API instead of the shell.

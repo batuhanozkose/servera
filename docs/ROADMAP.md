@@ -256,7 +256,10 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
   upgrade notes
 - ○ Upgrades without restarting the edge (Caddy) when its definition changes
 - ○ Control-plane Postgres major-version upgrades (18 → 19)
-- ○ Rolling agent upgrades driven by the control plane (multi-node)
+- ○ One-click upgrades from the dashboard ([ADR 0022](adr/0022-one-click-upgrades.md)), after the
+  first production install: upgrader container started by the agent, progress that survives the
+  restart, owner password and signed official releases only, worker nodes upgraded one at a time;
+  later, optional automatic patch upgrades in a maintenance window
 - Operator documentation
 
 **Exit:** a clean Ubuntu VM goes from zero to a working Servera in one command; upgrade and DR drills pass.
