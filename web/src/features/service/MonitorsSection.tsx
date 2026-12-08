@@ -9,6 +9,7 @@ import { Field, Input, Select, Switch } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import type { ServicePanelContext } from './ServicePanel'
+import { Setting } from './settings/primitives'
 
 const UNITS: Record<string, string> = {
   cpu_percent: '% CPU',
@@ -46,16 +47,11 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
   const del = useMutation({ mutationFn: api.deleteMonitor, onSuccess: refresh })
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="settings-monitors">
-      <div className="px-1">
-        <h3 id="settings-monitors" className="text-[17px] font-semibold tracking-tight">
-          Monitors
-        </h3>
-        <p className="mt-0.5 text-[13px] text-fg-muted">
-          Alert through the project&apos;s webhooks (Project Settings → Webhooks) when a metric crosses a threshold. Checked every minute.
-        </p>
-      </div>
-      <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/60 p-5">
+    <Setting
+      title="Monitors"
+      description="Notify the project's webhooks when a metric crosses a threshold."
+      keywords="alert threshold cpu memory error rate notify webhook"
+    >
       {monitors.isPending ? (
         <Skeleton className="h-11 w-full" />
       ) : monitors.isError ? (
@@ -63,9 +59,9 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
       ) : (
         <>
           {monitors.data.monitors.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface">
+            <ul className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
               {monitors.data.monitors.map((m) => (
-                <li key={m.id} className="flex items-center gap-2 px-3 py-2 text-[13px]">
+                <li key={m.id} className="flex items-center gap-2 py-2.5 pr-2 pl-4 text-[13px]">
                   <BellRing className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
                   <span className="truncate">
                     {UNITS[m.metric] ?? m.metric} {m.comparison === 'below' ? '<' : '>'} {m.threshold}
@@ -85,7 +81,7 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
           )}
           {adding ? (
             <form
-              className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.8fr] items-end gap-2 rounded-[12px] bg-surface p-3"
+              className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.8fr] items-end gap-2 rounded-[14px] bg-surface-2/60 p-4"
               onSubmit={(e) => {
                 e.preventDefault()
                 create.mutate()
@@ -129,14 +125,13 @@ export function MonitorsSection({ ctx }: { ctx: ServicePanelContext }) {
             </form>
           ) : (
             <div>
-              <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-                Add Monitor
+              <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
+                Monitor
               </Button>
             </div>
           )}
         </>
       )}
-      </div>
-    </section>
+    </Setting>
   )
 }

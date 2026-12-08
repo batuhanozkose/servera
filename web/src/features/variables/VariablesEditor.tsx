@@ -1,11 +1,12 @@
-import { Braces, Check, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Braces, Check, Ellipsis, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Input, Textarea } from '@/components/ui/Input'
+import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
 import { isValidKey, parseDotenv, toDotenv } from '@/lib/dotenv'
@@ -25,6 +26,10 @@ export interface VariablesEditorProps {
   emptyHint: string
   /** Variables changed since the running deployment, marked in blue. */
   changed?: Record<string, 'added' | 'edited' | 'removed'>
+  /** The noun after the count, e.g. "Shared Variables". */
+  title?: string
+  /** An (i) beside the title, for what this list is. */
+  info?: ReactNode
 }
 
 export function VariablesEditor({
@@ -36,10 +41,13 @@ export function VariablesEditor({
   referenceSources,
   emptyHint,
   changed,
+  title,
+  info,
 }: VariablesEditorProps) {
   const [raw, setRaw] = useState(false)
   const [revealAll, setRevealAll] = useState(false)
   const [filter, setFilter] = useState('')
+  const [searching, setSearching] = useState(false)
   const [adding, setAdding] = useState(false)
   const sorted = useMemo(() => [...variables].sort((a, b) => a.key.localeCompare(b.key)), [variables])
   const visible = filter
@@ -72,17 +80,40 @@ export function VariablesEditor({
           ))}
         </ul>
       )}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
-          <Input
-            aria-label="Filter variables"
-            placeholder="Filter variables"
-            className="pl-8"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </div>
+      <div className="flex h-9 items-center gap-2">
+        {searching || filter ? (
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
+            <Input
+              aria-label="Filter variables"
+              placeholder="Filter variables"
+              autoFocus
+              className="pl-8"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onBlur={() => !filter && setSearching(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  setFilter('')
+                  setSearching(false)
+                }
+              }}
+            />
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <h3 className="mr-1 truncate text-[15px] font-semibold tracking-tight">
+              {variables.length} {title ?? (variables.length === 1 ? 'Variable' : 'Variables')}
+            </h3>
+            {info}
+            {variables.length > 0 && (
+              <IconButton label="Search variables" onClick={() => setSearching(true)}>
+                <Search className="size-4" />
+              </IconButton>
+            )}
+          </div>
+        )}
         <div className="flex h-9 items-center rounded-[11px] bg-surface-2 p-0.5">
           <Tooltip content={revealAll ? 'Hide values' : 'Show values'}>
             <button
@@ -236,14 +267,18 @@ function VariableRow({
       >
         {variable.key}
       </span>
-      <div className="min-w-0 flex-1 pt-0.5">
+      <div
+        className="min-w-0 flex-1 cursor-pointer pt-0.5"
+        onClick={() => !window.getSelection()?.toString() && setRevealed((r) => !r)}
+        title={show ? undefined : 'Click to show'}
+      >
         <p
           className={cn(
             'font-mono text-[13px] break-all',
             change ? 'text-change' : show ? 'text-fg' : 'text-fg-subtle',
           )}
         >
-          {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '••••••••••••'}
+          {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '•••••••••'}
         </p>
         {show && isRef && resolved !== undefined && resolved !== variable.value && (
           <p className="mt-0.5 font-mono text-[11.5px] break-all text-fg-muted">
@@ -253,17 +288,27 @@ function VariableRow({
         )}
         {isRef && !show && <span className="text-[11px] text-accent-text">reference</span>}
       </div>
-      <div className="flex shrink-0 items-center opacity-70 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        <IconButton size="sm" label={show ? `Hide ${variable.key}` : `Reveal ${variable.key}`} onClick={() => setRevealed((r) => !r)}>
-          {show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-        </IconButton>
+      <div className="-my-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
         <CopyButton value={resolved ?? variable.value} label={`Copy ${variable.key}`} />
-        <IconButton size="sm" label={`Edit ${variable.key}`} onClick={() => setEditing(true)}>
-          <Pencil className="size-3.5" />
-        </IconButton>
-        <IconButton size="sm" label={`Delete ${variable.key}`} onClick={() => setConfirmDelete(true)}>
-          <Trash2 className="size-3.5" />
-        </IconButton>
+        <MenuRoot>
+          <MenuTrigger asChild>
+            <IconButton size="sm" label={`${variable.key} actions`} tooltip={false}>
+              <Ellipsis className="size-4" />
+            </IconButton>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuItem icon={show ? <EyeOff /> : <Eye />} onSelect={() => setRevealed((r) => !r)}>
+              {show ? 'Hide Value' : 'Show Value'}
+            </MenuItem>
+            <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
+              Edit
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem icon={<Trash2 />} danger onSelect={() => setConfirmDelete(true)}>
+              Delete…
+            </MenuItem>
+          </MenuContent>
+        </MenuRoot>
       </div>
       <ConfirmDialog
         open={confirmDelete}

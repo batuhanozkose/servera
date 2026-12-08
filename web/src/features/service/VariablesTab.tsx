@@ -1,4 +1,5 @@
 import { ErrorState } from '@/components/ui/EmptyState'
+import { InfoTip } from '@/components/ui/InfoTip'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { pendingChanges } from '@/lib/pending'
@@ -28,7 +29,7 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
   }
 
   return (
-    <div className="flex flex-col gap-5 px-7 pt-6 pb-10">
+    <div className="flex flex-col gap-5 px-7 pt-5 pb-10">
       {q.isPending ? (
         <SkeletonRows rows={4} />
       ) : q.isError ? (
@@ -42,14 +43,15 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
           saving={patch.isPending}
           referenceSources={sources}
           changed={changed}
-          emptyHint="Add configuration and secrets like API keys. Values are encrypted at rest."
+          emptyHint="Configuration and secrets, encrypted at rest and injected at deploy."
+          info={
+            <InfoTip>
+              Injected into the service at deploy time. Reference another service&apos;s variable with {'${{service.NAME}}'} and a
+              shared one with {'${{shared.NAME}}'}.
+            </InfoTip>
+          }
         />
       )}
-      <p className="px-1 text-[12.5px] leading-relaxed text-fg-subtle">
-        Variables are injected into the service at deploy time. Reference other services with{' '}
-        <code className="rounded bg-surface-2 px-1 text-fg-muted font-mono text-[12px]">{'${{service.NAME}}'}</code> and shared variables
-        with <code className="rounded bg-surface-2 px-1 text-fg-muted font-mono text-[12px]">{'${{shared.NAME}}'}</code>.
-      </p>
     </div>
   )
 }

@@ -130,10 +130,10 @@ one look. An empty installation shows the first step instead (see *First run*).
 
 ### Inspector
 
-A floating sheet over the canvas (22 px radius, inset 12 px from the window edges). A toolbar of
-sections, icon over label as in a macOS settings window, switches what it shows; the selected card on
-the canvas re-centres in the space left of the sheet, lifts, and the others dim. The sections depend
-on what the service is, and the first one is always the answer to "is it OK?":
+A floating sheet over the canvas (22 px radius, inset 12 px from the window edges). Under its title,
+one row of text tabs over a hairline (the selected one underlined) switches what it shows; the
+selected card on the canvas re-centres in the space left of the sheet, lifts, and the others dim.
+The sections depend on what the service is, and the first one is always the answer to "is it OK?":
 
 | Service | Sections |
 |---|---|
@@ -145,6 +145,39 @@ on what the service is, and the first one is always the answer to "is it OK?":
 ("main · a1b2c3d · Fix login redirect"), live CPU and memory, and the primary action (Deploy,
 Redeploy, Open). When something is wrong, Overview leads with it: the failure, the last log lines
 and the action that fixes it.
+
+**Deployments** leads with the live deployment in its own card (a green-tinted edge, a LIVE label,
+the commit, how long it has been live and how long it took to build), work in flight above it, and
+the history below as a quieter list that can hide removed deployments. Every deployment has the same
+menu: Redeploy, Roll Back to This, Cancel, Stop.
+
+Opening a deployment slides a **deployment sheet** over the inspector, leaving the inspector's edge
+in view so the way back is obvious (Esc, the back arrow or a click on that edge). Its tabs: **Details**
+(a status banner, the source with a link to the commit, a timeline of queued → build → deploy →
+live with times and durations, and the configuration it ran with, as a summary or as JSON),
+**Build Logs** and **Deploy Logs**. It opens on the tab that matters: the logs of the step that
+failed or is running, otherwise Details.
+
+**Logs** reads as a table: a time column, the message, and a thin bar per line that turns red for
+errors (amber for warnings). `/` focuses the filter, lines can be downloaded, and arrows jump to the
+first and newest line. Apps with a domain switch between **Output** and **HTTP** (each request:
+method, path, status, duration).
+
+**Variables** starts with the count ("14 Variables") and an (i) that explains references; the
+search opens from its icon. Values are masked; a click shows one. Each row keeps one copy button
+and a ⋯ menu (Show, Edit, Delete) that appear on hover.
+
+**Settings** is one scrolling page of sections on a rail: General, Source, Networking, Build, Deploy,
+Scale, Storage, (Backups), Alerts and Danger Zone, each an icon on a vertical line. A sticky bar on
+top holds a filter (`/`; non-matching settings and empty sections hide) and a row of section chips
+that follows the scroll. Each setting is a title, at most one line saying what it does, and its
+control. Settings most services leave empty stay folded behind a **+ Add** button (root directory,
+watch paths, build, start and pre-deploy commands, cron schedule) and have Remove once used; on/off
+settings are a row with a switch that opens what they enable (deploy on push, healthcheck, resource
+limits, a database's public access). Builder and restart policy are radio lists with a line per
+option; watch paths a list edited in place; replicas a stepper; resource limits sliders capped at
+the server's capacity. Edits collect in one draft: a floating bar says "Unsaved changes" with
+Discard and Save Changes, and saved settings apply on the next deploy.
 
 ### Settings
 
@@ -183,9 +216,9 @@ working deployment). Crashes show the exit reason ("Out of memory") in words.
 
 ### Change
 
-Settings are grouped by intent (Source, Build, Deploy, Networking, Danger Zone), with the common
-ones first. A change that needs a deploy says so in a bar at the top of the inspector: "Changes
-take effect on the next deploy. **Deploy Now**".
+Settings are grouped by intent (Source, Networking, Build, Deploy, Scale, …, Danger Zone), with the
+common ones first and rare ones folded. A change that needs a deploy says so in one row at the top
+of the inspector: what changed, by name, then **Discard** and **Deploy**.
 
 ### Destroy
 
@@ -280,15 +313,15 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 - **Primary button**: filled with the accent (black / white), one per view at most.
 - **Secondary button**: raised grey. **Plain button**: text only, for low-emphasis actions.
 - **Destructive**: red text, filled red only in the final confirmation.
-- **Section toolbar** (icon over label) for the inspector; **segmented control** for switching views
-  of the same thing elsewhere.
+- **Text tabs** (underlined when selected) for the inspector and the deployment sheet;
+  **segmented control** for switching views of the same thing elsewhere.
 - **Sheets** for tasks (centred near the top, 32 px padding) and **alerts** for confirmations
   (centred icon, title, two equal buttons; destructive ones ask for the name to be typed).
 - **Pop-up button** for choosing one of a list (environment).
 - **Grouped rows** (label left, value or control right) for settings and details, inside 18 px
   cards with a 17 px section title above; the danger zone is always its own card, last.
-- **Deployments** read as three groups: In Progress, Live Now, History; the commit message leads
-  each row, the state word sits beneath it in its colour.
+- **Deployments**: in-flight cards, the live card, then History; the commit message leads each
+  row and a small uppercase label (LIVE, BUILDING, FAILED, REMOVED) carries the state and its colour.
 
 ## Accessibility
 

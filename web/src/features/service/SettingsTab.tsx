@@ -1,96 +1,865 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Globe, HardDrive, Network, Plus, Server, Sparkles, Trash2, Truck } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import {
+  Archive,
+  BellRing,
+  Box,
+  CircleCheck,
+  Clock,
+  Code,
+
+  Gauge,
+  Globe,
+  HardDrive,
+  Network,
+  Plus,
+  Rocket,
+  Search,
+  Settings2,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  Truck,
+} from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/Badge'
+import { ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyInline } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
-import { Field, Input, Select, Switch } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
+import { Kbd } from '@/components/ui/Kbd'
 import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { bytes, relativeTime } from '@/lib/format'
+import { isTypingTarget } from '@/lib/platform'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
-import type { Builder, RestartPolicy, ServiceConfig, SourceType } from '@/lib/types'
+import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { MonitorsSection } from './MonitorsSection'
 import type { ServicePanelContext } from './ServicePanel'
+import { SettingsFilter } from './settings/filter'
+import { ChoiceList, OptionalSetting, Setting, SettingsSection, Slider, Stepper, TagList, ToggleSetting } from './settings/primitives'
 
+type SectionDef = { id: string; title: string; icon: ReactNode; danger?: boolean; body: ReactNode }
+
+/**
+ * A service's settings as one scrolling page of sections on a rail (Source, Networking, Build,
+ * Deploy, Scale, Storage, …), with a filter and a jump bar on top. Optional settings stay folded
+ * until used; edits collect in one draft that is saved together and applies on the next deploy.
+ */
 export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: () => void }) {
   const { service } = ctx.node
   const config = useServiceConfig(service.id, ctx.environment.id)
   if (service.kind === 'bucket') {
     return (
-      <div className="flex flex-col gap-9 px-7 pt-6 pb-24">
-        <ServiceNameSection ctx={ctx} />
-        <DangerZone ctx={ctx} onDeleted={onDeleted} />
-      </div>
+      <SettingsLayout
+        sections={[
+          { id: 'general', title: 'General', icon: <Settings2 />, body: <GeneralSettings ctx={ctx} /> },
+          { id: 'danger', title: 'Danger Zone', icon: <TriangleAlert />, danger: true, body: <DangerSettings ctx={ctx} onDeleted={onDeleted} /> },
+        ]}
+      />
     )
   }
-  return (
-    <div className="flex flex-col gap-9 px-7 pt-6 pb-24">
-      <ServiceNameSection ctx={ctx} />
-      <NodeSection ctx={ctx} />
-      {config.isPending ? (
-        <SkeletonRows rows={6} />
-      ) : config.isError ? (
-        <ErrorState message={errorMessage(config.error)} onRetry={() => void config.refetch()} />
-      ) : (
-        <ConfigForm key={JSON.stringify(config.data)} ctx={ctx} initial={config.data} />
-      )}
-      <DomainsSection ctx={ctx} />
-      <TCPProxySection ctx={ctx} />
-      <MonitorsSection ctx={ctx} />
-      {ctx.node.service.kind === 'database' && <PasswordSection ctx={ctx} />}
-      <VolumeSection ctx={ctx} />
-      <DangerZone ctx={ctx} onDeleted={onDeleted} />
-    </div>
-  )
+  if (config.isPending) return <div className="px-7 pt-6"><SkeletonRows rows={6} /></div>
+  if (config.isError) return <div className="px-7 pt-6"><ErrorState message={errorMessage(config.error)} onRetry={() => void config.refetch()} /></div>
+  return <ConfigEditor key={JSON.stringify(config.data)} ctx={ctx} initial={config.data} onDeleted={onDeleted} />
 }
 
-function Section({ title, description, children, id }: { title: string; description?: ReactNode; children: ReactNode; id?: string }) {
+function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?: ReactNode }) {
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState<string | undefined>(sections[0]?.id)
+  const root = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  // A chip that was clicked stays marked while the smooth scroll it started runs.
+  const lockUntil = useRef(0)
+
+  // The section at the top of the view is the one marked in the jump bar.
+  const first = sections[0]?.id
+  useEffect(() => {
+    const el = root.current
+    const scroller = el?.closest('[role="tabpanel"]')
+    if (!el || !scroller) return
+    const onScroll = () => {
+      if (Date.now() < lockUntil.current) return
+      const bar = el.querySelector<HTMLElement>('[data-settings-bar]')?.getBoundingClientRect().bottom ?? 0
+      let current: string | undefined
+      el.querySelectorAll<HTMLElement>('[data-section]').forEach((s) => {
+        if (s.offsetParent && s.getBoundingClientRect().top <= bar + 24) current = s.dataset.section
+      })
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+        const all = el.querySelectorAll<HTMLElement>('[data-section]')
+        current = all[all.length - 1]?.dataset.section ?? current
+      }
+      setActive(current ?? first)
+    }
+    onScroll()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [first])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || isTypingTarget(e.target) || !search.current?.offsetParent) return
+      e.preventDefault()
+      search.current.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <div className="px-1">
-        <h3 id={id} className="text-[17px] font-semibold tracking-tight">
-          {title}
-        </h3>
-        {description && <p className="mt-0.5 text-[13px] text-fg-muted">{description}</p>}
+    <SettingsFilter.Provider value={query}>
+      <div ref={root} className="relative">
+        <div data-settings-bar className="sticky top-0 z-10 flex flex-col gap-3 border-b border-border bg-surface/90 px-7 pt-4 pb-3 backdrop-blur-xl">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
+            <input
+              ref={search}
+              aria-label="Filter settings"
+              placeholder="Filter settings"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.stopPropagation()
+                  setQuery('')
+                }
+              }}
+              className="h-9 w-full rounded-[10px] bg-[var(--field)] pr-10 pl-8.5 text-[13px] shadow-[inset_0_0_0_1px_var(--border-strong)] outline-none placeholder:text-fg-subtle focus:shadow-[inset_0_0_0_1px_var(--fg-subtle),0_0_0_4px_var(--accent-soft)]"
+            />
+            {!query && <Kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">/</Kbd>}
+          </div>
+          {!query && (
+            <nav aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none]">
+              {sections.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    lockUntil.current = Date.now() + 900
+                    setActive(s.id)
+                    document.getElementById(`settings-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                  className={cn(
+                    'h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium transition-colors',
+                    active === s.id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+                    s.danger && active !== s.id && 'text-danger/80 hover:text-danger',
+                  )}
+                >
+                  {s.title}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+        <div className="px-7 pt-7 pb-6">
+          {sections.map((s, i) => (
+            <SettingsSection key={s.id} id={s.id} title={s.title} icon={s.icon} danger={s.danger} last={i === sections.length - 1}>
+              {s.body}
+            </SettingsSection>
+          ))}
+          {query && (
+            <p className="py-10 text-center text-[13px] text-fg-muted [div:has([data-setting])>&]:hidden">No settings match “{query}”.</p>
+          )}
+        </div>
+        {footer}
       </div>
-      <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/60 p-5">{children}</div>
-    </section>
+    </SettingsFilter.Provider>
   )
 }
 
-function ServiceNameSection({ ctx }: { ctx: ServicePanelContext }) {
+// ---- draft ----------------------------------------------------------------------------------
+
+function num(v: string): number | undefined {
+  if (v.trim() === '') return undefined
+  const n = Number(v)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function str(v: string | undefined): string | undefined {
+  return !v || v.trim() === '' ? undefined : v
+}
+
+/** Drops empty optional fields so the stored config stays minimal. */
+function normalize(c: ServiceConfig): ServiceConfig {
+  const isRepo = c.source.type === 'repo'
+  return {
+    source: {
+      type: c.source.type,
+      ...(isRepo
+        ? {
+            repo: str(c.source.repo),
+            branch: str(c.source.branch),
+            rootDir: str(c.source.rootDir),
+            watchPaths: c.source.watchPaths?.length ? c.source.watchPaths : undefined,
+          }
+        : { image: str(c.source.image) }),
+      autoDeploy: isRepo ? c.source.autoDeploy : false,
+    },
+    build: isRepo
+      ? { builder: c.build.builder || undefined, dockerfilePath: str(c.build.dockerfilePath), buildCommand: str(c.build.buildCommand) }
+      : {},
+    deploy: {
+      ...c.deploy,
+      startCommand: str(c.deploy.startCommand),
+      preDeployCommand: str(c.deploy.preDeployCommand),
+      healthcheckPath: str(c.deploy.healthcheckPath),
+      healthcheckTimeout: c.deploy.healthcheckPath ? c.deploy.healthcheckTimeout || undefined : undefined,
+      cronSchedule: str(c.deploy.cronSchedule),
+      restartPolicy: c.deploy.restartPolicy || undefined,
+      drainSeconds: c.deploy.drainSeconds ?? undefined,
+      resources: { cpus: c.deploy.resources.cpus || undefined, memoryMB: c.deploy.resources.memoryMB || undefined },
+    },
+    networking: { port: c.networking.port || undefined },
+    backup: { ...c.backup, schedule: str(c.backup.schedule), retentionDays: c.backup.retentionDays || undefined },
+  }
+}
+
+type Draft = {
+  c: ServiceConfig
+  set: <K extends keyof ServiceConfig>(section: K, patch: Partial<ServiceConfig[K]>) => void
+  setRes: (patch: Partial<ServiceConfig['deploy']['resources']>) => void
+}
+
+function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; initial: ServiceConfig; onDeleted: () => void }) {
+  const { service } = ctx.node
+  const isDatabase = service.kind === 'database'
+  const fresh = () => ({
+    ...initial,
+    source: { ...initial.source },
+    build: { ...initial.build },
+    deploy: { ...initial.deploy, resources: { ...(initial.deploy.resources ?? {}) } },
+    networking: { ...initial.networking },
+    backup: { ...initial.backup },
+  })
+  const [c, setC] = useState<ServiceConfig>(fresh)
+  const [epoch, setEpoch] = useState(0)
+  const put = usePutConfig(ctx.projectId, service.id, ctx.environment.id)
+  const dirty = JSON.stringify(normalize(c)) !== JSON.stringify(normalize(initial))
+  const isRepo = c.source.type === 'repo'
+  const draft: Draft = {
+    c,
+    set: (section, patch) => setC((prev) => ({ ...prev, [section]: { ...prev[section], ...patch } })),
+    setRes: (patch) => setC((prev) => ({ ...prev, deploy: { ...prev.deploy, resources: { ...prev.deploy.resources, ...patch } } })),
+  }
+  const save = () =>
+    put.mutate(normalize(c), {
+      onSuccess: () => {
+        toast.success('Settings saved')
+        ctx.markPending()
+      },
+    })
+
+  const sections: SectionDef[] = [
+    { id: 'general', title: 'General', icon: <Settings2 />, body: <GeneralSettings ctx={ctx} /> },
+    ...(isDatabase ? [] : [{ id: 'source', title: 'Source', icon: <Code />, body: <SourceSettings draft={draft} ctx={ctx} /> }]),
+    { id: 'networking', title: 'Networking', icon: <Globe />, body: <NetworkingSettings ctx={ctx} draft={draft} /> },
+    ...(isRepo ? [{ id: 'build', title: 'Build', icon: <Box />, body: <BuildSettings draft={draft} /> }] : []),
+    { id: 'deploy', title: 'Deploy', icon: <Rocket />, body: <DeploySettings draft={draft} isDatabase={isDatabase} /> },
+    { id: 'scale', title: 'Scale', icon: <Gauge />, body: <ScaleSettings ctx={ctx} draft={draft} /> },
+    { id: 'storage', title: 'Storage', icon: <HardDrive />, body: <VolumeSettings ctx={ctx} /> },
+    ...(isDatabase ? [{ id: 'backups', title: 'Backups', icon: <Archive />, body: <DatabaseSettings ctx={ctx} draft={draft} /> }] : []),
+    { id: 'alerts', title: 'Alerts', icon: <BellRing />, body: <MonitorsSection ctx={ctx} /> },
+    { id: 'danger', title: 'Danger Zone', icon: <TriangleAlert />, danger: true, body: <DangerSettings ctx={ctx} onDeleted={onDeleted} /> },
+  ]
+
+  return (
+    <SettingsLayout
+      key={epoch}
+      sections={sections}
+      footer={
+        (dirty || put.isPending) && (
+          <div className="sticky bottom-4 z-10 mx-7 mb-4 flex items-center justify-between gap-3 rounded-[16px] bg-material py-2 pr-2 pl-4 backdrop-blur-xl [box-shadow:0_0_0_0.5px_var(--border-strong),0_16px_40px_-12px_rgb(0_0_0/0.5)] animate-rise">
+            <span className="flex items-center gap-2 text-[13px]">
+              <span className="size-2 rounded-full bg-change" aria-hidden />
+              Unsaved changes
+              <span className="text-fg-muted">· apply on the next deploy</span>
+            </span>
+            <div className="flex gap-1.5">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={put.isPending}
+                onClick={() => {
+                  setC(fresh())
+                  setEpoch((e) => e + 1)
+                }}
+              >
+                Discard
+              </Button>
+              <Button size="sm" variant="primary" loading={put.isPending} onClick={save}>
+                Save Changes
+              </Button>
+            </div>
+          </div>
+        )
+      }
+    />
+  )
+}
+
+// ---- sections -------------------------------------------------------------------------------
+
+function GeneralSettings({ ctx }: { ctx: ServicePanelContext }) {
   const { service } = ctx.node
   const [name, setName] = useState(service.name)
   const update = useUpdateService(ctx.projectId)
   const dirty = name.trim() !== service.name && name.trim() !== ''
   return (
-    <Section title="Service" id="settings-service">
+    <Setting title="Name" description="Shown on the canvas and in logs." keywords="rename service">
       <form
-        className="flex items-end gap-2"
+        className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (dirty) update.mutate({ id: service.id, name: name.trim() }, { onSuccess: () => toast.success('Service renamed') })
         }}
       >
-        <Field label="Name" htmlFor="svc-name" className="flex-1" hint={`Private hostname: ${service.slug}.servera.internal`}>
-          <Input id="svc-name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Button type="submit" disabled={!dirty} loading={update.isPending} className="mb-[22px]">
-          Rename
-        </Button>
+        <Input aria-label="Service name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+        {dirty && (
+          <Button type="submit" variant="primary" loading={update.isPending}>
+            Rename
+          </Button>
+        )}
       </form>
-    </Section>
+    </Setting>
   )
 }
 
-// ---- node ---------------------------------------------------------------------------------
+function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext }) {
+  const { c, set } = draft
+  const isRepo = c.source.type === 'repo'
+  const [editing, setEditing] = useState(!c.source.type)
+  const label = isRepo
+    ? (c.source.repo ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') || 'No repository'
+    : c.source.image || 'No image'
+  return (
+    <>
+      <Setting title={isRepo ? 'Repository' : c.source.type === 'image' ? 'Image' : 'Source'} description={c.source.type ? undefined : 'Where the code or image comes from.'} keywords="source repo github image docker">
+        {editing ? (
+          <div className="flex flex-col gap-3 rounded-[14px] bg-surface-2/60 p-4">
+            <div className="inline-flex w-fit rounded-[10px] bg-surface p-0.5" role="radiogroup" aria-label="Source type">
+              {(
+                [
+                  ['repo', 'GitHub Repository'],
+                  ['image', 'Docker Image'],
+                ] as const
+              ).map(([t, l]) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="radio"
+                  aria-checked={c.source.type === t}
+                  onClick={() => set('source', { type: t })}
+                  className={cn('h-7 rounded-[8px] px-3 text-[12.5px] font-medium', c.source.type === t ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            {c.source.type === 'image' ? (
+              <Input aria-label="Image" spellCheck={false} placeholder="ghcr.io/owner/app:latest" className="font-mono" value={c.source.image ?? ''} onChange={(e) => set('source', { image: e.target.value })} />
+            ) : (
+              <Input aria-label="Repository" spellCheck={false} placeholder="owner/repository" className="font-mono" value={c.source.repo ?? ''} onChange={(e) => set('source', { type: 'repo', repo: e.target.value })} />
+            )}
+            {c.source.type && (
+              <div>
+                <Button size="sm" onClick={() => setEditing(false)}>
+                  Done
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2.5 pr-2.5 pl-4">
+            <ServiceIcon service={ctx.node.service} source={c.source} />
+            <span className="min-w-0 flex-1 truncate font-mono text-[13.5px]">{label}</span>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              Change
+            </Button>
+          </div>
+        )}
+      </Setting>
 
-function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
+      {isRepo && (
+        <>
+          <Setting title="Branch" description="Deployments build this branch." keywords="git branch">
+            <Input aria-label="Branch" spellCheck={false} placeholder="Default branch" className="font-mono" value={c.source.branch ?? ''} onChange={(e) => set('source', { branch: e.target.value })} />
+          </Setting>
+          <ToggleSetting
+            title="Deploy on push"
+            description={`A push to ${c.source.branch || 'the branch'} deploys it.`}
+            keywords="auto deploy automatic github push"
+            checked={c.source.autoDeploy}
+            onChange={(v) => set('source', { autoDeploy: v })}
+          />
+          <OptionalSetting
+            title="Root directory"
+            description="For monorepos: build from this folder."
+            keywords="monorepo folder path"
+            addLabel="Root Directory"
+            hasValue={!!c.source.rootDir}
+            onClear={() => set('source', { rootDir: '' })}
+          >
+            <Input aria-label="Root directory" autoFocus={!c.source.rootDir} spellCheck={false} placeholder="/apps/api" className="font-mono" value={c.source.rootDir ?? ''} onChange={(e) => set('source', { rootDir: e.target.value })} />
+          </OptionalSetting>
+          <OptionalSetting
+            title="Watch paths"
+            description="Deploy only when files matching these patterns change."
+            keywords="gitignore glob patterns trigger"
+            addLabel="Watch Paths"
+            hasValue={!!c.source.watchPaths?.length}
+            onClear={() => set('source', { watchPaths: [] })}
+          >
+            <TagList label="Add a pattern" placeholder="Add a pattern, e.g. /apps/api/**" values={c.source.watchPaths ?? []} onChange={(v) => set('source', { watchPaths: v })} />
+          </OptionalSetting>
+        </>
+      )}
+    </>
+  )
+}
+
+function NetworkingSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Draft }) {
+  const { service } = ctx.node
+  const isDatabase = service.kind === 'database'
+  return (
+    <>
+      {!isDatabase && <PublicNetworking ctx={ctx} />}
+      {isDatabase && <TCPProxies ctx={ctx} />}
+      <Setting title="Private network" description={`Other services in ${ctx.environment.name} reach it here.`} keywords="internal hostname dns private">
+        <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2 pr-2 pl-4">
+          <CircleCheck className="size-4 shrink-0 text-success" />
+          <span className="min-w-0 flex-1 truncate font-mono text-[13.5px]">{service.slug}.servera.internal</span>
+          <CopyInline value={`${service.slug}.servera.internal`} label="Copy private hostname" />
+        </div>
+      </Setting>
+      {!isDatabase && (
+        <Setting title="Port" description="The port the app listens on. Empty: it gets a PORT variable to use." keywords="listen http">
+          <Input aria-label="Port" type="number" min={1} max={65535} placeholder="Automatic" className="max-w-40" value={draft.c.networking.port ?? ''} onChange={(e) => draft.set('networking', { port: num(e.target.value) })} />
+        </Setting>
+      )}
+    </>
+  )
+}
+
+function PublicNetworking({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const domains = useDomains(service.id, envId)
+  const proxies = useTCPProxies(service.id, envId)
+  const qc = useQueryClient()
+  const [form, setForm] = useState<'domain' | 'tcp' | null>(null)
+  const [hostname, setHostname] = useState('')
+  const [port, setPort] = useState('')
+  const [toDelete, setToDelete] = useState<{ kind: 'domain' | 'tcp'; id: string; name: string } | null>(null)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.domains(service.id, envId) })
+    void qc.invalidateQueries({ queryKey: keys.tcpProxies(service.id, envId) })
+    void qc.invalidateQueries({ queryKey: keys.canvas(ctx.projectId, envId) })
+  }
+  const close = () => {
+    setForm(null)
+    setHostname('')
+    setPort('')
+  }
+  const createDomain = useMutation({
+    mutationFn: (input: { hostname?: string; targetPort?: number }) => api.createDomain(service.id, envId, input),
+    onSuccess: (d) => {
+      toast.success(`${d.hostname} added`)
+      close()
+      refresh()
+    },
+  })
+  const createTCP = useMutation({
+    mutationFn: (applicationPort?: number) => api.createTCPProxy(service.id, envId, applicationPort),
+    onSuccess: (p) => {
+      toast.success(`Listening on ${p.domain}:${p.publicPort}`)
+      close()
+      refresh()
+    },
+  })
+  const del = useMutation({
+    mutationFn: (t: { kind: 'domain' | 'tcp'; id: string }) => (t.kind === 'domain' ? api.deleteDomain(t.id) : api.deleteTCPProxy(t.id)),
+    onSuccess: () => {
+      setToDelete(null)
+      toast.success('Removed')
+      refresh()
+    },
+  })
+  const hasGenerated = domains.data?.some((d) => d.kind === 'generated')
+  const rows = [
+    ...(domains.data ?? []).map((d) => ({
+      key: d.id,
+      kind: 'domain' as const,
+      name: d.hostname,
+      href: `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`,
+      meta: [d.kind === 'generated' ? 'Generated' : 'Custom', d.targetPort ? `port ${d.targetPort}` : ''].filter(Boolean).join(' · '),
+      ok: d.status === 'active',
+      status: d.status,
+    })),
+    ...(proxies.data ?? []).map((p) => ({
+      key: p.id,
+      kind: 'tcp' as const,
+      name: `${p.domain}:${p.publicPort}`,
+      href: '',
+      meta: `TCP → port ${p.applicationPort}`,
+      ok: true,
+      status: 'active',
+    })),
+  ]
+
+  return (
+    <Setting title="Public network" description="Reach the service from the internet over HTTPS, or raw TCP." keywords="domain custom generated tcp proxy https">
+      {domains.isPending || proxies.isPending ? (
+        <Skeleton className="h-14 w-full" />
+      ) : domains.isError ? (
+        <ErrorState message={errorMessage(domains.error)} />
+      ) : (
+        rows.length > 0 && (
+          <ul className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
+            {rows.map((r) => (
+              <li key={r.key} className="group flex items-center gap-3 py-2.5 pr-2 pl-4">
+                {r.kind === 'tcp' ? (
+                  <Network className="size-4 shrink-0 text-fg-muted" />
+                ) : r.ok ? (
+                  <CircleCheck className="size-4 shrink-0 text-success" />
+                ) : (
+                  <Clock className="size-4 shrink-0 text-warning" />
+                )}
+                <div className="min-w-0 flex-1">
+                  {r.href ? (
+                    <a href={r.href} target="_blank" rel="noreferrer noopener" className="block truncate text-[14px] hover:underline">
+                      {r.name}
+                    </a>
+                  ) : (
+                    <span className="block truncate font-mono text-[13.5px]">{r.name}</span>
+                  )}
+                  <span className="text-[12px] text-fg-muted">
+                    {r.meta}
+                    {!r.ok && <span className="text-warning"> · {r.status}</span>}
+                  </span>
+                </div>
+                <span className="flex items-center opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                  <CopyButton value={r.name} label={`Copy ${r.name}`} />
+                  <IconButton size="sm" label={`Remove ${r.name}`} onClick={() => setToDelete({ kind: r.kind, id: r.key, name: r.name })}>
+                    <Trash2 className="size-3.5" />
+                  </IconButton>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+      {form === 'domain' ? (
+        <form
+          className="flex items-center gap-2 rounded-[14px] bg-surface-2/60 p-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            createDomain.mutate({ hostname: hostname.trim(), targetPort: num(port) })
+          }}
+        >
+          <Input aria-label="Hostname" autoFocus required spellCheck={false} placeholder="app.example.com" value={hostname} onChange={(e) => setHostname(e.target.value)} />
+          <Input aria-label="Target port" type="number" min={1} max={65535} placeholder="Port" className="w-24" value={port} onChange={(e) => setPort(e.target.value)} />
+          <Button variant="ghost" onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={createDomain.isPending} disabled={!hostname.trim()}>
+            Add
+          </Button>
+        </form>
+      ) : form === 'tcp' ? (
+        <form
+          className="flex items-center gap-2 rounded-[14px] bg-surface-2/60 p-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            createTCP.mutate(num(port))
+          }}
+        >
+          <Input aria-label="Application port" autoFocus required type="number" min={1} max={65535} placeholder="Port the service listens on" value={port} onChange={(e) => setPort(e.target.value)} />
+          <Button variant="ghost" onClick={close}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={createTCP.isPending} disabled={!port}>
+            Add
+          </Button>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            icon={<Sparkles className="size-3.5" />}
+            loading={createDomain.isPending}
+            disabled={hasGenerated}
+            title={hasGenerated ? 'It already has a generated domain' : undefined}
+            onClick={() => createDomain.mutate({})}
+          >
+            Generate Domain
+          </Button>
+          <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => setForm('domain')}>
+            Custom Domain
+          </Button>
+          <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => setForm('tcp')}>
+            TCP Proxy
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={toDelete !== null}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={`Remove ${toDelete?.name}?`}
+        description={toDelete?.kind === 'tcp' ? 'Clients using the public port lose access.' : 'The hostname stops routing to the service at once.'}
+        confirmLabel="Remove"
+        danger
+        loading={del.isPending}
+        onConfirm={() => toDelete && del.mutate(toDelete)}
+      />
+    </Setting>
+  )
+}
+
+/** For databases: public access through a TCP proxy, one switch. */
+function TCPProxies({ ctx }: { ctx: ServicePanelContext }) {
+  const { service } = ctx.node
+  const envId = ctx.environment.id
+  const proxies = useTCPProxies(service.id, envId)
+  const qc = useQueryClient()
+  const [confirmOff, setConfirmOff] = useState(false)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.tcpProxies(service.id, envId) })
+    void qc.invalidateQueries({ queryKey: ['service', service.id, envId] })
+  }
+  const create = useMutation({ mutationFn: () => api.createTCPProxy(service.id, envId), onSuccess: refresh })
+  const del = useMutation({
+    mutationFn: (id: string) => api.deleteTCPProxy(id),
+    onSuccess: () => {
+      setConfirmOff(false)
+      refresh()
+    },
+  })
+  const proxy = proxies.data?.[0]
+  return (
+    <>
+      <ToggleSetting
+        title="Public access"
+        description="Connect from outside Servera through a TCP proxy. Adds a *_PUBLIC_URL variable."
+        keywords="tcp proxy external connect public url"
+        checked={!!proxy}
+        disabled={proxies.isPending || create.isPending || del.isPending}
+        onChange={(on) => (on ? create.mutate() : setConfirmOff(true))}
+      >
+        {proxy && (
+          <div className="flex items-center gap-3">
+            <Network className="size-4 text-fg-muted" />
+            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+              {proxy.domain}:{proxy.publicPort}
+            </span>
+            <CopyInline value={`${proxy.domain}:${proxy.publicPort}`} label="Copy address" />
+          </div>
+        )}
+      </ToggleSetting>
+      <ConfirmDialog
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title="Turn off public access?"
+        description="Clients outside Servera lose access. Services using the public URL keep the old value until they are redeployed."
+        confirmLabel="Turn Off"
+        danger
+        loading={del.isPending}
+        onConfirm={() => proxy && del.mutate(proxy.id)}
+      />
+    </>
+  )
+}
+
+const BUILDERS: Array<{ value: Builder | ''; label: string; description: string }> = [
+  { value: '', label: 'Automatic', description: 'The Dockerfile if the repository has one, otherwise Railpack.' },
+  { value: 'railpack', label: 'Railpack', description: 'Detects the language and builds without a Dockerfile.' },
+  { value: 'dockerfile', label: 'Dockerfile', description: 'Builds the Dockerfile with BuildKit.' },
+]
+
+function BuildSettings({ draft }: { draft: Draft }) {
+  const { c, set } = draft
+  return (
+    <>
+      <Setting title="Builder" keywords="railpack dockerfile buildkit nixpacks">
+        <ChoiceList label="Builder" value={(c.build.builder ?? '') as Builder | ''} onChange={(v) => set('build', { builder: v })} options={BUILDERS} />
+      </Setting>
+      {c.build.builder === 'dockerfile' ? (
+        <Setting title="Dockerfile path" description="Relative to the root directory." keywords="dockerfile">
+          <Input aria-label="Dockerfile path" spellCheck={false} placeholder="Dockerfile" className="font-mono" value={c.build.dockerfilePath ?? ''} onChange={(e) => set('build', { dockerfilePath: e.target.value })} />
+        </Setting>
+      ) : (
+        <OptionalSetting
+          title="Build command"
+          description="Replaces the command Railpack detects."
+          keywords="npm run build compile"
+          addLabel="Build Command"
+          hasValue={!!c.build.buildCommand}
+          onClear={() => set('build', { buildCommand: '' })}
+        >
+          <Input aria-label="Build command" autoFocus={!c.build.buildCommand} spellCheck={false} placeholder="npm run build" className="font-mono" value={c.build.buildCommand ?? ''} onChange={(e) => set('build', { buildCommand: e.target.value })} />
+        </OptionalSetting>
+      )}
+    </>
+  )
+}
+
+const RESTART: Array<{ value: RestartPolicy; label: string; description: string }> = [
+  { value: 'on-failure', label: 'On failure', description: 'Restart when it exits with an error.' },
+  { value: 'always', label: 'Always', description: 'Restart whenever it stops.' },
+  { value: 'never', label: 'Never', description: 'Leave it stopped.' },
+]
+
+const CRON_PRESETS = [
+  ['Every 15 minutes', '*/15 * * * *'],
+  ['Hourly', '0 * * * *'],
+  ['Daily at 03:00', '0 3 * * *'],
+  ['Weekly', '0 3 * * 1'],
+] as const
+
+function DeploySettings({ draft, isDatabase }: { draft: Draft; isDatabase: boolean }) {
+  const { c, set } = draft
+  const policy = (c.deploy.restartPolicy || 'on-failure') as RestartPolicy
+  return (
+    <>
+      <OptionalSetting
+        title="Start command"
+        description="Replaces the image's own command."
+        keywords="run cmd entrypoint"
+        addLabel="Start Command"
+        hasValue={!!c.deploy.startCommand}
+        onClear={() => set('deploy', { startCommand: '' })}
+      >
+        <Input aria-label="Start command" autoFocus={!c.deploy.startCommand} spellCheck={false} placeholder="node server.js" className="font-mono" value={c.deploy.startCommand ?? ''} onChange={(e) => set('deploy', { startCommand: e.target.value })} />
+      </OptionalSetting>
+      {!isDatabase && (
+        <OptionalSetting
+          title="Pre-deploy command"
+          description="Runs once before the new version starts, e.g. migrations."
+          keywords="migrate migration release"
+          addLabel="Pre-deploy Command"
+          hasValue={!!c.deploy.preDeployCommand}
+          onClear={() => set('deploy', { preDeployCommand: '' })}
+        >
+          <Input aria-label="Pre-deploy command" autoFocus={!c.deploy.preDeployCommand} spellCheck={false} placeholder="npm run migrate" className="font-mono" value={c.deploy.preDeployCommand ?? ''} onChange={(e) => set('deploy', { preDeployCommand: e.target.value })} />
+        </OptionalSetting>
+      )}
+      {!isDatabase && (
+        <ToggleSetting
+          title="Healthcheck"
+          description="Switch traffic only when this path answers 2xx."
+          keywords="health ready liveness zero downtime timeout"
+          checked={c.deploy.healthcheckPath !== undefined && c.deploy.healthcheckPath !== ''}
+          onChange={(on) => set('deploy', { healthcheckPath: on ? '/health' : '', healthcheckTimeout: on ? c.deploy.healthcheckTimeout : undefined })}
+        >
+          <div className="grid grid-cols-[1fr_9rem] gap-3">
+            <label className="flex flex-col gap-1.5 text-[12.5px] text-fg-muted">
+              Path
+              <Input spellCheck={false} className="font-mono" value={c.deploy.healthcheckPath ?? ''} onChange={(e) => set('deploy', { healthcheckPath: e.target.value || '/' })} />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[12.5px] text-fg-muted">
+              Timeout (seconds)
+              <Input type="number" min={1} placeholder="300" value={c.deploy.healthcheckTimeout ?? ''} onChange={(e) => set('deploy', { healthcheckTimeout: num(e.target.value) })} />
+            </label>
+          </div>
+        </ToggleSetting>
+      )}
+      {!isDatabase && (
+        <OptionalSetting
+          title="Cron schedule"
+          description="Run on a schedule instead of staying up."
+          keywords="cron job schedule periodic"
+          addLabel="Schedule"
+          hasValue={!!c.deploy.cronSchedule}
+          onClear={() => set('deploy', { cronSchedule: '' })}
+        >
+          <div className="flex flex-col gap-2">
+            <Input aria-label="Cron schedule" autoFocus={!c.deploy.cronSchedule} spellCheck={false} placeholder="*/15 * * * *" className="font-mono" value={c.deploy.cronSchedule ?? ''} onChange={(e) => set('deploy', { cronSchedule: e.target.value })} />
+            <div className="flex flex-wrap gap-1.5">
+              {CRON_PRESETS.map(([label, expr]) => (
+                <button
+                  key={expr}
+                  type="button"
+                  onClick={() => set('deploy', { cronSchedule: expr })}
+                  className={cn(
+                    'h-7 rounded-full px-3 text-[12px] font-medium transition-colors',
+                    c.deploy.cronSchedule === expr ? 'bg-accent text-accent-fg' : 'bg-surface-2 text-fg-muted hover:text-fg',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </OptionalSetting>
+      )}
+      <Setting title="Restart policy" description="What happens when the process exits." keywords="crash restart">
+        <ChoiceList label="Restart policy" value={policy} onChange={(v) => set('deploy', { restartPolicy: v })} options={RESTART} />
+        {policy === 'on-failure' && (
+          <label className="flex items-center justify-between gap-3 px-1 text-[13px] text-fg-muted">
+            Give up after
+            <span className="flex items-center gap-2">
+              <Input type="number" min={0} placeholder="10" className="w-20" value={c.deploy.maxRestarts ?? ''} onChange={(e) => set('deploy', { maxRestarts: num(e.target.value) })} />
+              restarts
+            </span>
+          </label>
+        )}
+      </Setting>
+      {!isDatabase && (
+        <Setting title="Overlap" description="Seconds the previous deployment keeps serving after the new one is live." keywords="teardown drain draining zero downtime">
+          <Input aria-label="Overlap in seconds" type="number" min={0} max={3600} placeholder="10" className="max-w-40" value={c.deploy.drainSeconds ?? ''} onChange={(e) => set('deploy', { drainSeconds: num(e.target.value) })} />
+        </Setting>
+      )}
+    </>
+  )
+}
+
+function ScaleSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Draft }) {
+  const { c, set, setRes } = draft
+  const nodes = useNodes(30_000)
+  const node = nodes.data?.find((n) => n.id === ctx.node.deployment?.nodeId)
+  const maxCpu = Math.max(1, node?.capacity?.cpus ?? 8)
+  const maxMem = Math.max(512, Math.floor((node?.capacity?.memoryBytes ?? 16 * 2 ** 30) / 2 ** 20 / 128) * 128)
+  const limited = !!(c.deploy.resources.cpus || c.deploy.resources.memoryMB)
+  const isDatabase = ctx.node.service.kind === 'database'
+  return (
+    <>
+      <NodeSetting ctx={ctx} />
+      {!isDatabase && (
+        <Setting title="Replicas" description="Copies running side by side, sharing the traffic." keywords="instances horizontal scale">
+          <div>
+            <Stepper label="Replicas" value={c.deploy.replicas ?? 1} min={1} max={50} onChange={(v) => set('deploy', { replicas: v })} unit={(n) => (n === 1 ? 'replica' : 'replicas')} />
+          </div>
+        </Setting>
+      )}
+      <ToggleSetting
+        title="Resource limits"
+        description="Cap CPU and memory per replica. Off: it may use what the server has."
+        keywords="cpu memory ram vcpu limit"
+        checked={limited}
+        onChange={(on) => setRes(on ? { cpus: Math.min(1, maxCpu), memoryMB: Math.min(1024, maxMem) } : { cpus: undefined, memoryMB: undefined })}
+      >
+        <div className="flex flex-col gap-5">
+          <Slider label="CPU" value={c.deploy.resources.cpus ?? 1} min={0.25} max={maxCpu} step={0.25} onChange={(v) => setRes({ cpus: v })} format={(v) => `${v} vCPU`} />
+          <Slider
+            label="Memory"
+            value={c.deploy.resources.memoryMB ?? 1024}
+            min={128}
+            max={maxMem}
+            step={128}
+            onChange={(v) => setRes({ memoryMB: v })}
+            format={(v) => (v >= 1024 ? `${+(v / 1024).toFixed(2)} GB` : `${v} MB`)}
+          />
+        </div>
+      </ToggleSetting>
+    </>
+  )
+}
+
+function NodeSetting({ ctx }: { ctx: ServicePanelContext }) {
   const { service, deployment, volumes } = ctx.node
   const nodes = useNodes(10_000)
   const qc = useQueryClient()
@@ -112,571 +881,54 @@ function NodeSection({ ctx }: { ctx: ServicePanelContext }) {
       toast.error(errorMessage(err))
     },
   })
-
   const list = nodes.data ?? []
   const current = list.find((n) => n.id === deployment?.nodeId)
   const candidates = list.filter((n) => n.id !== current?.id && n.online && n.schedulable)
   const hasVolume = volumes.length > 0
-  const isDatabase = service.kind === 'database'
   const targetNode = list.find((n) => n.id === target)
-  if (nodes.isPending) return <Skeleton className="h-16 w-full" />
-  if (list.length < 2 && current) {
-    return (
-      <Section title="Server" id="settings-node">
-        <p className="flex items-center gap-2 text-[13px] text-fg-muted">
-          <Server className="size-3.5" /> Runs on <span className="font-medium text-fg">{current.name}</span>, the only server.
-        </p>
-      </Section>
-    )
-  }
-
+  if (nodes.isPending) return <Skeleton className="h-14 w-full" />
   return (
-    <Section
-      title="Server"
-      id="settings-node"
-      description={
-        hasVolume
-          ? 'The service stops, its data is copied to the other server over the private network and verified, then it starts there. Databases are backed up first. The old copy stays where it was.'
-          : 'The service starts on the other server; traffic switches once it is healthy.'
-      }
-    >
-      <div className="flex items-center gap-2 rounded-[12px] bg-surface px-3 py-2.5 text-[13px]">
-        <Server className="size-3.5 text-fg-muted" />
-        {current ? (
-          <span>
-            Runs on <span className="font-medium">{current.name}</span>
-            {current.meshIndex != null && <span className="font-mono text-xs text-fg-muted"> · 10.127.0.{current.meshIndex}</span>}
-            {!current.online && <span className="text-danger"> · offline</span>}
-          </span>
-        ) : (
-          <span className="text-fg-muted">Not running on any node</span>
+    <Setting title="Server" description={candidates.length ? 'Move it to another server; traffic switches once it is healthy.' : undefined} keywords="node move host machine">
+      <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2 pr-2 pl-4">
+        <span className={cn('size-2 shrink-0 rounded-full', current?.online ? 'bg-success' : 'bg-fg-subtle')} />
+        <span className="min-w-0 flex-1 truncate text-[14px]">
+          {current ? current.name : 'Not running'}
+          {current?.meshIndex != null && <span className="ml-2 font-mono text-[12px] text-fg-muted">10.127.0.{current.meshIndex}</span>}
+        </span>
+        {candidates.length > 0 && (
+          <div className="flex items-center gap-1.5">
+            <Select aria-label="Move to" value={target} className="h-8 w-44" disabled={move.isPending} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Move to…</option>
+              {candidates.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                </option>
+              ))}
+            </Select>
+            <Button size="sm" icon={<Truck className="size-3.5" />} disabled={!target} loading={move.isPending} onClick={() => setConfirm(true)}>
+              Move
+            </Button>
+          </div>
         )}
       </div>
-      <form
-        className="flex items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (target) setConfirm(true)
-        }}
-      >
-        <Field label="Move to" htmlFor="move-node" className="flex-1" hint={candidates.length ? undefined : 'No other online, schedulable node.'}>
-          <Select id="move-node" value={target} disabled={!candidates.length || move.isPending} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">Choose a node…</option>
-            {candidates.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name} ({n.workloads} workloads)
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Button type="submit" icon={<Truck className="size-3.5" />} disabled={!target} loading={move.isPending} className={candidates.length ? undefined : 'mb-[22px]'}>
-          Move
-        </Button>
-      </form>
-      {move.isPending && (
-        <p className="text-xs text-fg-muted" role="status">
-          {hasVolume
-            ? 'Moving… The volume is being copied and verified. This can take a while for large databases; keep this panel open.'
-            : 'Moving…'}
-        </p>
-      )}
       <ConfirmDialog
         open={confirm}
         onOpenChange={(o) => !move.isPending && setConfirm(o)}
-        title={`Move ${service.name} to ${targetNode?.name ?? 'another node'}?`}
+        title={`Move ${service.name} to ${targetNode?.name ?? 'another server'}?`}
         description={
           hasVolume
-            ? `${service.name} stops while its volume is copied${isDatabase ? ' (after a backup)' : ''}, then starts on ${targetNode?.name}. The old copy stays on ${current?.name ?? 'the previous node'}.`
-            : `${service.name} is redeployed on ${targetNode?.name}.`
+            ? `It stops while its volume is copied${service.kind === 'database' ? ' (after a backup)' : ''} and verified, then starts on ${targetNode?.name}. The old copy stays on ${current?.name ?? 'the previous server'}.`
+            : `It is redeployed on ${targetNode?.name}.`
         }
-        confirmLabel="Move service"
+        confirmLabel="Move Service"
         loading={move.isPending}
         onConfirm={() => target && move.mutate(target)}
       />
-    </Section>
+    </Setting>
   )
 }
 
-// ---- config ------------------------------------------------------------------------------
-
-function num(v: string): number | undefined {
-  if (v.trim() === '') return undefined
-  const n = Number(v)
-  return Number.isFinite(n) ? n : undefined
-}
-
-function str(v: string): string | undefined {
-  return v.trim() === '' ? undefined : v
-}
-
-/** Drops empty optional fields so the stored config stays minimal. */
-function normalize(c: ServiceConfig): ServiceConfig {
-  const isRepo = c.source.type === 'repo'
-  return {
-    source: {
-      type: c.source.type,
-      ...(isRepo
-        ? {
-            repo: str(c.source.repo ?? ''),
-            branch: str(c.source.branch ?? ''),
-            rootDir: str(c.source.rootDir ?? ''),
-            watchPaths: c.source.watchPaths?.length ? c.source.watchPaths : undefined,
-          }
-        : { image: str(c.source.image ?? '') }),
-      autoDeploy: isRepo ? c.source.autoDeploy : false,
-    },
-    build: isRepo
-      ? {
-          builder: c.build.builder || undefined,
-          dockerfilePath: str(c.build.dockerfilePath ?? ''),
-          buildCommand: str(c.build.buildCommand ?? ''),
-        }
-      : {},
-    deploy: {
-      ...c.deploy,
-      startCommand: str(c.deploy.startCommand ?? ''),
-      preDeployCommand: str(c.deploy.preDeployCommand ?? ''),
-      healthcheckPath: str(c.deploy.healthcheckPath ?? ''),
-      cronSchedule: str(c.deploy.cronSchedule ?? ''),
-      restartPolicy: c.deploy.restartPolicy || undefined,
-      resources: { cpus: c.deploy.resources.cpus || undefined, memoryMB: c.deploy.resources.memoryMB || undefined },
-    },
-    networking: { port: c.networking.port || undefined },
-    backup: { schedule: str(c.backup.schedule ?? ''), retentionDays: c.backup.retentionDays || undefined },
-  }
-}
-
-function ConfigForm({ ctx, initial }: { ctx: ServicePanelContext; initial: ServiceConfig }) {
-  const { service } = ctx.node
-  const isDatabase = service.kind === 'database'
-  const [c, setC] = useState<ServiceConfig>(() => ({
-    ...initial,
-    source: { ...initial.source },
-    build: { ...initial.build },
-    deploy: { ...initial.deploy, resources: { ...(initial.deploy.resources ?? {}) } },
-    networking: { ...initial.networking },
-    backup: { ...initial.backup },
-  }))
-  const put = usePutConfig(ctx.projectId, service.id, ctx.environment.id)
-  const dirty = JSON.stringify(normalize(c)) !== JSON.stringify(normalize(initial))
-  const isRepo = c.source.type === 'repo'
-
-  const set = <K extends keyof ServiceConfig>(section: K, patch: Partial<ServiceConfig[K]>) =>
-    setC((prev) => ({ ...prev, [section]: { ...prev[section], ...patch } }))
-  const setRes = (patch: Partial<ServiceConfig['deploy']['resources']>) =>
-    setC((prev) => ({ ...prev, deploy: { ...prev.deploy, resources: { ...prev.deploy.resources, ...patch } } }))
-
-  return (
-    <form
-      className="flex flex-col gap-8"
-      onSubmit={(e) => {
-        e.preventDefault()
-        put.mutate(normalize(c), {
-          onSuccess: () => {
-            toast.success('Settings saved')
-            ctx.markPending()
-          },
-        })
-      }}
-    >
-      <Section title="Source" id="settings-source" description="Where the code or image comes from.">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Source type" htmlFor="src-type">
-            <Select
-              id="src-type"
-              value={c.source.type}
-              disabled={isDatabase}
-              onChange={(e) => set('source', { type: e.target.value as SourceType })}
-            >
-              <option value="repo">GitHub repository</option>
-              <option value="image">Docker image</option>
-              {c.source.type === '' && <option value="">Not connected</option>}
-            </Select>
-          </Field>
-          {isRepo ? (
-            <Field label="Repository" htmlFor="src-repo" hint="owner/name or https URL">
-              <Input id="src-repo" spellCheck={false} value={c.source.repo ?? ''} onChange={(e) => set('source', { repo: e.target.value })} />
-            </Field>
-          ) : (
-            <Field label="Image" htmlFor="src-image">
-              <Input id="src-image" spellCheck={false} value={c.source.image ?? ''} onChange={(e) => set('source', { image: e.target.value })} />
-            </Field>
-          )}
-          {isRepo && (
-            <>
-              <Field label="Branch" htmlFor="src-branch" hint="Default branch if empty.">
-                <Input id="src-branch" spellCheck={false} value={c.source.branch ?? ''} onChange={(e) => set('source', { branch: e.target.value })} />
-              </Field>
-              <Field label="Root directory" htmlFor="src-root" hint="For monorepos.">
-                <Input id="src-root" spellCheck={false} placeholder="/" value={c.source.rootDir ?? ''} onChange={(e) => set('source', { rootDir: e.target.value })} />
-              </Field>
-              <Field label="Watch paths" htmlFor="src-watch" hint="Comma-separated globs; only deploy when they change." className="col-span-2">
-                <Input
-                  id="src-watch"
-                  spellCheck={false}
-                  placeholder="apps/api/**, packages/shared/**"
-                  value={(c.source.watchPaths ?? []).join(', ')}
-                  onChange={(e) =>
-                    set('source', { watchPaths: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })
-                  }
-                />
-              </Field>
-              <div className="col-span-2 flex items-center justify-between rounded-[12px] bg-surface px-3 py-2.5">
-                <div>
-                  <p className="text-[13px] font-medium">Auto deploy</p>
-                  <p className="text-xs text-fg-muted">Deploy automatically when the branch receives a push.</p>
-                </div>
-                <Switch label="Auto deploy" checked={c.source.autoDeploy} onChange={(v) => set('source', { autoDeploy: v })} />
-              </div>
-            </>
-          )}
-        </div>
-      </Section>
-
-      {isRepo && (
-        <Section title="Build" id="settings-build" description="Railpack detects the language and builds without a Dockerfile.">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Builder" htmlFor="b-builder">
-              <Select id="b-builder" value={c.build.builder ?? ''} onChange={(e) => set('build', { builder: e.target.value as Builder | '' })}>
-                <option value="">Automatic (Dockerfile if present, else Railpack)</option>
-                <option value="railpack">Railpack</option>
-                <option value="dockerfile">Dockerfile</option>
-              </Select>
-            </Field>
-            {c.build.builder === 'dockerfile' ? (
-              <Field label="Dockerfile path" htmlFor="b-dockerfile">
-                <Input id="b-dockerfile" spellCheck={false} placeholder="Dockerfile" value={c.build.dockerfilePath ?? ''} onChange={(e) => set('build', { dockerfilePath: e.target.value })} />
-              </Field>
-            ) : (
-              <Field label="Build command" htmlFor="b-cmd" hint="Overrides the detected build command.">
-                <Input id="b-cmd" spellCheck={false} className="font-mono" value={c.build.buildCommand ?? ''} onChange={(e) => set('build', { buildCommand: e.target.value })} />
-              </Field>
-            )}
-          </div>
-        </Section>
-      )}
-
-      <Section title="Deploy" id="settings-deploy">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Start command" htmlFor="d-start" className="col-span-2">
-            <Input id="d-start" spellCheck={false} className="font-mono" value={c.deploy.startCommand ?? ''} onChange={(e) => set('deploy', { startCommand: e.target.value })} />
-          </Field>
-          <Field label="Pre-deploy command" htmlFor="d-pre" className="col-span-2" hint="Runs once before the new version starts, e.g. database migrations.">
-            <Input id="d-pre" spellCheck={false} className="font-mono" value={c.deploy.preDeployCommand ?? ''} onChange={(e) => set('deploy', { preDeployCommand: e.target.value })} />
-          </Field>
-          <Field label="Healthcheck path" htmlFor="d-hc" hint="Traffic switches once it returns 2xx.">
-            <Input id="d-hc" spellCheck={false} placeholder="/health" value={c.deploy.healthcheckPath ?? ''} onChange={(e) => set('deploy', { healthcheckPath: e.target.value })} />
-          </Field>
-          <Field label="Healthcheck timeout (s)" htmlFor="d-hct">
-            <Input id="d-hct" type="number" min={1} placeholder="300" value={c.deploy.healthcheckTimeout ?? ''} onChange={(e) => set('deploy', { healthcheckTimeout: num(e.target.value) })} />
-          </Field>
-          <Field label="Restart policy" htmlFor="d-rp">
-            <Select id="d-rp" value={c.deploy.restartPolicy ?? ''} onChange={(e) => set('deploy', { restartPolicy: e.target.value as RestartPolicy | '' })}>
-              <option value="">Default (on failure)</option>
-              <option value="on-failure">On failure</option>
-              <option value="always">Always</option>
-              <option value="never">Never</option>
-            </Select>
-          </Field>
-          <Field label="Max restarts" htmlFor="d-mr" hint="For on-failure.">
-            <Input id="d-mr" type="number" min={0} placeholder="10" value={c.deploy.maxRestarts ?? ''} onChange={(e) => set('deploy', { maxRestarts: num(e.target.value) })} />
-          </Field>
-          <Field label="Replicas" htmlFor="d-rep">
-            <Input id="d-rep" type="number" min={1} max={50} placeholder="1" value={c.deploy.replicas ?? ''} onChange={(e) => set('deploy', { replicas: num(e.target.value) })} />
-          </Field>
-          <Field label="Cron schedule" htmlFor="d-cron" hint="Run as a cron job instead of a long-running service.">
-            <Input id="d-cron" spellCheck={false} className="font-mono" placeholder="*/15 * * * *" value={c.deploy.cronSchedule ?? ''} onChange={(e) => set('deploy', { cronSchedule: e.target.value })} />
-          </Field>
-          <Field label="CPU limit (vCPU)" htmlFor="d-cpu" hint="Empty for no limit.">
-            <Input id="d-cpu" type="number" min={0} step={0.25} value={c.deploy.resources.cpus ?? ''} onChange={(e) => setRes({ cpus: num(e.target.value) })} />
-          </Field>
-          <Field label="Memory limit (MB)" htmlFor="d-mem" hint="Empty for no limit.">
-            <Input id="d-mem" type="number" min={0} step={64} value={c.deploy.resources.memoryMB ?? ''} onChange={(e) => setRes({ memoryMB: num(e.target.value) })} />
-          </Field>
-        </div>
-      </Section>
-
-      <Section title="Networking" id="settings-networking">
-        <Field label="Port" htmlFor="n-port" hint="The port your app listens on. If empty, a PORT variable is injected and used." className="max-w-xs">
-          <Input id="n-port" type="number" min={1} max={65535} value={c.networking.port ?? ''} onChange={(e) => set('networking', { port: num(e.target.value) })} />
-        </Field>
-      </Section>
-
-      {isDatabase && (
-        <Section title="Backups" id="settings-backups" description="Scheduled logical backups of the database.">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Schedule (cron)" htmlFor="bk-s" hint="Empty disables scheduled backups.">
-              <Input id="bk-s" spellCheck={false} className="font-mono" placeholder="17 3 * * *" value={c.backup.schedule ?? ''} onChange={(e) => set('backup', { schedule: e.target.value })} />
-            </Field>
-            <Field label="Retention (days)" htmlFor="bk-r">
-              <Input id="bk-r" type="number" min={1} placeholder="14" value={c.backup.retentionDays ?? ''} onChange={(e) => set('backup', { retentionDays: num(e.target.value) })} />
-            </Field>
-          </div>
-        </Section>
-      )}
-
-      {(dirty || put.isPending) && (
-        <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-[16px] bg-material px-4 py-2.5 shadow-pop backdrop-blur-xl [box-shadow:0_0_0_0.5px_var(--border-strong),0_16px_40px_-12px_rgb(0_0_0/0.4)]">
-          <span className="text-[13px]">Unsaved changes. They apply on the next deploy.</span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setC(initial)} disabled={put.isPending}>
-              Discard
-            </Button>
-            <Button size="sm" type="submit" variant="primary" loading={put.isPending}>
-              Save Changes
-            </Button>
-          </div>
-        </div>
-      )}
-    </form>
-  )
-}
-
-// ---- domains -----------------------------------------------------------------------------
-
-function DomainsSection({ ctx }: { ctx: ServicePanelContext }) {
-  const { service } = ctx.node
-  const envId = ctx.environment.id
-  const domains = useDomains(service.id, envId)
-  const qc = useQueryClient()
-  const [adding, setAdding] = useState(false)
-  const [hostname, setHostname] = useState('')
-  const [port, setPort] = useState('')
-  const [toDelete, setToDelete] = useState<string | null>(null)
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: keys.domains(service.id, envId) })
-    void qc.invalidateQueries({ queryKey: keys.canvas(ctx.projectId, envId) })
-  }
-  const create = useMutation({
-    mutationFn: (input: { hostname?: string; targetPort?: number }) => api.createDomain(service.id, envId, input),
-    onSuccess: (d) => {
-      toast.success(`${d.hostname} added`)
-      setAdding(false)
-      setHostname('')
-      setPort('')
-      refresh()
-    },
-  })
-  const del = useMutation({
-    mutationFn: api.deleteDomain,
-    onSuccess: () => {
-      setToDelete(null)
-      toast.success('Domain removed')
-      refresh()
-    },
-  })
-  const hasGenerated = domains.data?.some((d) => d.kind === 'generated')
-
-  return (
-    <Section title="Domains" id="settings-domains" description="Public hostnames routed to this service over HTTPS.">
-      {domains.isPending ? (
-        <Skeleton className="h-11 w-full" />
-      ) : domains.isError ? (
-        <ErrorState message={errorMessage(domains.error)} />
-      ) : (
-        <>
-          {domains.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface">
-              {domains.data.map((d) => (
-                <li key={d.id} className="flex items-center gap-2 px-3 py-2">
-                  <Globe className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-                  <a
-                    href={`${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex min-w-0 items-center gap-1 truncate text-[13px] hover:underline"
-                  >
-                    <span className="truncate">{d.hostname}</span>
-                    <ExternalLink className="size-3 shrink-0 text-fg-subtle" />
-                  </a>
-                  <Badge>{d.kind}</Badge>
-                  {d.targetPort && <Badge>port {d.targetPort}</Badge>}
-                  {d.status !== 'active' && <Badge tone="warning">{d.status}</Badge>}
-                  <span className="ml-auto flex items-center">
-                    <CopyButton value={d.hostname} label="Copy hostname" />
-                    <IconButton size="sm" label={`Remove ${d.hostname}`} onClick={() => setToDelete(d.id)}>
-                      <Trash2 className="size-3.5" />
-                    </IconButton>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {adding ? (
-            <form
-              className="flex flex-col gap-3 rounded-[12px] bg-surface p-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                create.mutate({ hostname: hostname.trim(), targetPort: num(port) })
-              }}
-            >
-              <div className="grid grid-cols-[1fr_140px] gap-3">
-                <Field label="Hostname" htmlFor="dom-host" hint="Point a CNAME or A record at this server first.">
-                  <Input id="dom-host" autoFocus required spellCheck={false} placeholder="app.example.com" value={hostname} onChange={(e) => setHostname(e.target.value)} />
-                </Field>
-                <Field label="Target port" htmlFor="dom-port" hint="Optional.">
-                  <Input id="dom-port" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
-                </Field>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-                  Cancel
-                </Button>
-                <Button size="sm" type="submit" variant="primary" loading={create.isPending} disabled={!hostname.trim()}>
-                  Add Domain
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <div className="flex gap-2">
-              <Button
-                icon={<Sparkles className="size-3.5" />}
-                loading={create.isPending && !create.variables?.hostname}
-                disabled={hasGenerated}
-                title={hasGenerated ? 'This service already has a generated domain' : undefined}
-                onClick={() => create.mutate({})}
-              >
-                Generate domain
-              </Button>
-              <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-                Custom Domain
-              </Button>
-            </div>
-          )}
-        </>
-      )}
-      <ConfirmDialog
-        open={toDelete !== null}
-        onOpenChange={(o) => !o && setToDelete(null)}
-        title="Remove this domain?"
-        description="The hostname stops routing to the service immediately."
-        confirmLabel="Remove domain"
-        danger
-        loading={del.isPending}
-        onConfirm={() => toDelete && del.mutate(toDelete)}
-      />
-    </Section>
-  )
-}
-
-// ---- TCP proxy ----------------------------------------------------------------------------
-
-function TCPProxySection({ ctx }: { ctx: ServicePanelContext }) {
-  const { service } = ctx.node
-  const envId = ctx.environment.id
-  const proxies = useTCPProxies(service.id, envId)
-  const qc = useQueryClient()
-  const isDatabase = service.kind === 'database'
-  const [adding, setAdding] = useState(false)
-  const [port, setPort] = useState('')
-  const [toDelete, setToDelete] = useState<string | null>(null)
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: keys.tcpProxies(service.id, envId) })
-    void qc.invalidateQueries({ queryKey: ['service', service.id, envId] })
-  }
-  const create = useMutation({
-    mutationFn: (applicationPort?: number) => api.createTCPProxy(service.id, envId, applicationPort),
-    onSuccess: (p) => {
-      toast.success(`Listening on ${p.domain}:${p.publicPort}`)
-      setAdding(false)
-      setPort('')
-      refresh()
-    },
-  })
-  const del = useMutation({
-    mutationFn: api.deleteTCPProxy,
-    onSuccess: () => {
-      setToDelete(null)
-      toast.success('TCP proxy removed')
-      refresh()
-    },
-  })
-
-  return (
-    <Section
-      title="TCP proxy"
-      id="settings-tcp-proxy"
-      description={
-        isDatabase
-          ? 'Connect to this database from outside Servera (local tools, other hosts). Adds a *_PUBLIC_URL variable. Anyone who has the password can connect, so keep it strong.'
-          : 'Expose a raw TCP port of this service on a public port.'
-      }
-    >
-      {proxies.isPending ? (
-        <Skeleton className="h-11 w-full" />
-      ) : proxies.isError ? (
-        <ErrorState message={errorMessage(proxies.error)} />
-      ) : (
-        <>
-          {proxies.data.length > 0 && (
-            <ul className="divide-y divide-border rounded-[12px] bg-surface">
-              {proxies.data.map((p) => (
-                <li key={p.id} className="flex items-center gap-2 px-3 py-2">
-                  <Network className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-                  <span className="truncate font-mono text-[13px]">
-                    {p.domain}:{p.publicPort}
-                  </span>
-                  <Badge>→ port {p.applicationPort}</Badge>
-                  <span className="ml-auto flex items-center">
-                    <CopyButton value={`${p.domain}:${p.publicPort}`} label="Copy address" />
-                    <IconButton size="sm" label={`Remove ${p.domain}:${p.publicPort}`} onClick={() => setToDelete(p.id)}>
-                      <Trash2 className="size-3.5" />
-                    </IconButton>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {adding ? (
-            <form
-              className="flex items-end gap-3 rounded-[12px] bg-surface p-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                create.mutate(num(port))
-              }}
-            >
-              <Field label="Application port" htmlFor="tcp-port" hint="The port the service listens on.">
-                <Input id="tcp-port" type="number" min={1} max={65535} autoFocus required value={port} onChange={(e) => setPort(e.target.value)} />
-              </Field>
-              <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" type="submit" variant="primary" loading={create.isPending}>
-                Create
-              </Button>
-            </form>
-          ) : (
-            proxies.data.length === 0 || !isDatabase ? (
-              <div>
-                <Button
-                  icon={<Plus className="size-3.5" />}
-                  loading={create.isPending}
-                  onClick={() => (isDatabase ? create.mutate(undefined) : setAdding(true))}
-                >
-                  {isDatabase ? 'Enable public access' : 'Add TCP proxy'}
-                </Button>
-              </div>
-            ) : null
-          )}
-        </>
-      )}
-      <ConfirmDialog
-        open={toDelete !== null}
-        onOpenChange={(o) => !o && setToDelete(null)}
-        title="Remove this TCP proxy?"
-        description="Clients connected through the public port lose access. Services that use the public URL keep the old value until they are redeployed."
-        confirmLabel="Remove TCP proxy"
-        danger
-        loading={del.isPending}
-        onConfirm={() => toDelete && del.mutate(toDelete)}
-      />
-    </Section>
-  )
-}
-
-// ---- volume -------------------------------------------------------------------------------
-
-function VolumeSection({ ctx }: { ctx: ServicePanelContext }) {
+function VolumeSettings({ ctx }: { ctx: ServicePanelContext }) {
   const { service } = ctx.node
   const envId = ctx.environment.id
   const volumes = useVolumes(service.id, envId)
@@ -695,108 +947,65 @@ function VolumeSection({ ctx }: { ctx: ServicePanelContext }) {
   })
   const volume = volumes.data?.[0]
   return (
-    <Section title="Volume" id="settings-volume" description="Persistent storage that survives deploys and restarts.">
+    <Setting title="Volume" description="Storage that survives deploys and restarts." keywords="disk persistent data mount">
       {volumes.isPending ? (
         <Skeleton className="h-14 w-full" />
       ) : volume ? (
-        <div className="flex items-center gap-3 rounded-[12px] bg-surface px-3 py-2.5">
-          <HardDrive className="size-4 text-fg-muted" aria-hidden />
+        <div className="flex items-center gap-3.5 rounded-[14px] bg-surface-2/60 px-4 py-3">
+          <HardDrive className="size-4 shrink-0 text-fg-muted" />
           <div className="min-w-0 flex-1">
-            <p className="font-mono text-[13px]">{volume.mountPath}</p>
-            <p className="text-xs text-fg-muted">
-              {volume.name} · {volume.usedBytes ? `${bytes(volume.usedBytes)} used` : 'usage not reported yet'} · created{' '}
-              {relativeTime(volume.createdAt)}
+            <p className="font-mono text-[13.5px]">{volume.mountPath}</p>
+            <p className="mt-0.5 text-[12px] text-fg-muted">
+              {volume.usedBytes ? `${bytes(volume.usedBytes)} used` : 'Size not measured yet'} · created {relativeTime(volume.createdAt)}
             </p>
           </div>
         </div>
       ) : adding ? (
         <form
-          className="flex items-end gap-2"
+          className="flex items-center gap-2 rounded-[14px] bg-surface-2/60 p-2"
           onSubmit={(e) => {
             e.preventDefault()
             create.mutate()
           }}
         >
-          <Field label="Mount path" htmlFor="vol-path" className="flex-1" hint="Absolute path inside the container.">
-            <Input id="vol-path" autoFocus required spellCheck={false} placeholder="/data" value={mountPath} onChange={(e) => setMountPath(e.target.value)} />
-          </Field>
-          <div className="mb-[22px] flex gap-2">
-            <Button variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" loading={create.isPending} disabled={!mountPath.startsWith('/')}>
-              Add Volume
-            </Button>
-          </div>
+          <Input aria-label="Mount path" autoFocus required spellCheck={false} placeholder="/data" className="font-mono" value={mountPath} onChange={(e) => setMountPath(e.target.value)} />
+          <Button variant="ghost" onClick={() => setAdding(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={create.isPending} disabled={!mountPath.startsWith('/')}>
+            Add
+          </Button>
         </form>
       ) : (
         <div>
-          <Button icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
-            Add Volume
+          <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => setAdding(true)}>
+            Volume
           </Button>
         </div>
       )}
-    </Section>
+    </Setting>
   )
 }
 
-// ---- danger zone --------------------------------------------------------------------------
-
-function DangerZone({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: () => void }) {
-  const { service } = ctx.node
-  const isDatabase = service.kind === 'database'
-  const [open, setOpen] = useState(false)
-  const qc = useQueryClient()
-  const del = useMutation({
-    mutationFn: () => api.deleteService(service.id, service.name),
-    onSuccess: () => {
-      setOpen(false)
-      toast.success(`${service.name} deleted`)
-      onDeleted()
-      void qc.invalidateQueries({ queryKey: ['canvas', ctx.projectId] })
-      void qc.invalidateQueries({ queryKey: keys.projects })
-    },
-  })
+function DatabaseSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Draft }) {
+  const { c, set } = draft
   return (
-    <section aria-labelledby="settings-danger" className="flex flex-col gap-3">
-      <h3 id="settings-danger" className="px-1 text-[17px] font-semibold tracking-tight">
-        Danger Zone
-      </h3>
-      <div className="flex items-center gap-6 rounded-[18px] bg-surface-2/60 p-5">
-        <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold">Delete this service</p>
-          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
-            Stops the service in every environment and removes it from the project.
-            {isDatabase &&
-              ' A final backup of the database is taken in every environment where it runs; if a backup fails, nothing is deleted.'}
-          </p>
+    <>
+      <Setting title="Schedule" description="Logical backups on this cron schedule. Empty turns them off." keywords="backup cron">
+        <div className="grid grid-cols-[1fr_9rem] gap-3">
+          <Input aria-label="Backup schedule" spellCheck={false} placeholder="17 3 * * *" className="font-mono" value={c.backup.schedule ?? ''} onChange={(e) => set('backup', { schedule: e.target.value })} />
+          <label className="relative">
+            <Input aria-label="Retention in days" type="number" min={1} placeholder="14" className="pr-12" value={c.backup.retentionDays ?? ''} onChange={(e) => set('backup', { retentionDays: num(e.target.value) })} />
+            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12px] text-fg-subtle">days</span>
+          </label>
         </div>
-        <Button variant="danger" className="shrink-0" onClick={() => setOpen(true)}>
-          Delete Service
-        </Button>
-      </div>
-      <ConfirmDialog
-        open={open}
-        onOpenChange={setOpen}
-        title={`Delete ${service.name}?`}
-        description={
-          isDatabase
-            ? 'A final backup is taken first. Deleting can take a while for large databases.'
-            : 'Running deployments are stopped in every environment.'
-        }
-        confirmLabel="Delete service"
-        confirmText={service.name}
-        danger
-        loading={del.isPending}
-        onConfirm={() => del.mutate()}
-      />
-    </section>
+      </Setting>
+      <PasswordSetting ctx={ctx} />
+    </>
   )
 }
 
-// ---- database password ---------------------------------------------------------------------
-
-function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
+function PasswordSetting({ ctx }: { ctx: ServicePanelContext }) {
   const { service } = ctx.node
   const envId = ctx.environment.id
   const qc = useQueryClient()
@@ -816,42 +1025,82 @@ function PasswordSection({ ctx }: { ctx: ServicePanelContext }) {
   })
   const r = rotation.data
   return (
-    <Section
+    <Setting
       title="Password"
-      id="settings-password"
-      description="Generate a new password, apply it inside the database, update the variables that hold it and redeploy the database and every service that uses it."
-    >
-      {r && (
-        <div className="rounded-[12px] bg-surface p-3 text-[13px]">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">Last rotation</span>
-            <Badge tone={r.status === 'failed' ? 'danger' : r.status === 'running' ? 'info' : 'success'}>{r.status}</Badge>
-            <span className="text-xs text-fg-subtle">{relativeTime(r.startedAt)}</span>
-          </div>
-          <ul className="mt-1.5 list-disc pl-5 text-xs text-fg-muted">
-            {r.steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
-          {r.error && <p className="mt-1.5 text-xs text-danger">{r.error}</p>}
-        </div>
-      )}
-      <div>
-        <Button onClick={() => setOpen(true)} disabled={r?.status === 'running' || ctx.node.deployment?.status !== 'active'}>
+      description="A new password, applied in the database and in every service that uses it."
+      keywords="rotate credentials reset"
+      action={
+        <Button size="sm" variant="outline" onClick={() => setOpen(true)} disabled={r?.status === 'running' || ctx.node.deployment?.status !== 'active'}>
           Reset Password
         </Button>
-      </div>
+      }
+    >
+      {r && (
+        <div className="rounded-[14px] bg-surface-2/60 px-4 py-3 text-[13px]">
+          <p className="flex items-center gap-2">
+            <span className={cn('size-2 rounded-full', r.status === 'failed' ? 'bg-danger' : r.status === 'running' ? 'bg-warning animate-pulse-dot' : 'bg-success')} />
+            Last rotation {r.status === 'running' ? 'running' : r.status} · {relativeTime(r.startedAt)}
+          </p>
+          {r.steps.length > 0 && <p className="mt-1 text-[12px] text-fg-muted">{r.steps.join(' · ')}</p>}
+          {r.error && <p className="mt-1 text-[12px] text-danger">{r.error}</p>}
+        </div>
+      )}
       {reset.error && <ErrorState message={errorMessage(reset.error)} />}
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
         title={`Reset the password of ${service.name}?`}
-        description="Open connections keep working. Services that connect with the old password are redeployed with the new one; until their redeploy finishes (usually under a minute) new connections from them fail. Clients outside Servera need the new password from the variables."
-        confirmLabel="Reset password"
+        description="Open connections keep working. Services that use it are redeployed with the new password; until then, their new connections fail (usually under a minute)."
+        confirmLabel="Reset Password"
         danger
         loading={reset.isPending}
         onConfirm={() => reset.mutate()}
       />
-    </Section>
+    </Setting>
+  )
+}
+
+function DangerSettings({ ctx, onDeleted }: { ctx: ServicePanelContext; onDeleted: () => void }) {
+  const { service } = ctx.node
+  const isDatabase = service.kind === 'database'
+  const [open, setOpen] = useState(false)
+  const qc = useQueryClient()
+  const del = useMutation({
+    mutationFn: () => api.deleteService(service.id, service.name),
+    onSuccess: () => {
+      setOpen(false)
+      toast.success(`${service.name} deleted`)
+      onDeleted()
+      void qc.invalidateQueries({ queryKey: ['canvas', ctx.projectId] })
+      void qc.invalidateQueries({ queryKey: keys.projects })
+    },
+  })
+  return (
+    <Setting
+      title="Delete service"
+      description={
+        isDatabase
+          ? 'Stops it in every environment after a final backup, and removes it.'
+          : 'Stops it in every environment and removes it with its deployments and variables.'
+      }
+      keywords="remove destroy"
+      action={
+        <Button variant="danger" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+          Delete Service
+        </Button>
+      }
+    >
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Delete ${service.name}?`}
+        description={isDatabase ? 'A final backup is taken first. Large databases take a while.' : 'Running deployments stop in every environment.'}
+        confirmLabel="Delete Service"
+        confirmText={service.name}
+        danger
+        loading={del.isPending}
+        onConfirm={() => del.mutate()}
+      />
+    </Setting>
   )
 }

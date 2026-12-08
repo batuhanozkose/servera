@@ -2,6 +2,7 @@ import { Rocket, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { InfoTip } from '@/components/ui/InfoTip'
 import { errorMessage } from '@/lib/api'
 import type { PendingChanges } from '@/lib/pending'
 import { useDiscardChanges, useServiceChanges } from '@/lib/queries'
@@ -56,56 +57,52 @@ export function ChangesBar({
   ]
 
   return (
-    <div role="status" className="mx-6 mb-4 rounded-[14px] bg-change-soft py-2 pr-2 pl-4 text-[13px]">
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-2.5">
-          <span className="size-2 shrink-0 rounded-full bg-change" aria-hidden />
-          <span className="min-w-0">
-            <span className="font-semibold text-change">{pending.label || 'Changes saved'}</span>
-            <span className="text-fg-muted"> · not deployed yet</span>
-          </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {canDiscard && (
-            <button
-              type="button"
-              onClick={() => setConfirm(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-change transition-colors hover:bg-change-soft"
-            >
-              <Undo2 className="size-3.5" />
-              Discard
-            </button>
-          )}
+    <div role="status" className="mx-6 mb-3 flex items-center gap-3 rounded-[14px] bg-change-soft py-1.5 pr-1.5 pl-4 text-[13px]">
+      <span className="size-2 shrink-0 rounded-full bg-change" aria-hidden />
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        <span className="shrink-0 font-semibold text-change">{pending.label || 'Changes saved'}</span>
+        {items.length > 0 && (
+          <ul className="flex min-w-0 gap-1 overflow-hidden" aria-label="Changes">
+            {items.slice(0, 3).map((i) => (
+              <li
+                key={i.key}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface/70 px-2 py-0.5 text-[11.5px] text-fg-muted"
+              >
+                {i.mono && <span className="font-mono font-medium text-fg">{i.mono}</span>}
+                {i.text}
+              </li>
+            ))}
+            {items.length > 3 && <li className="shrink-0 px-1 py-0.5 text-[11.5px] text-fg-muted">+{items.length - 3}</li>}
+          </ul>
+        )}
+        {own.length > 0 && c && !c.variablesRestorable && (
+          <InfoTip>
+            These variable edits were made before Servera kept a copy of the running deployment&apos;s variables, so they
+            cannot be discarded. Change them back by hand, or deploy.
+          </InfoTip>
+        )}
+      </div>
+      <span className="flex shrink-0 items-center gap-1">
+        {canDiscard && (
           <button
             type="button"
-            onClick={onDeploy}
-            disabled={deploying}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-change px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+            onClick={() => setConfirm(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-change transition-colors hover:bg-change-soft"
           >
-            <Rocket className="size-3.5" />
-            Deploy Now
+            <Undo2 className="size-3.5" />
+            Discard
           </button>
-        </span>
-      </div>
-      {items.length > 0 && (
-        <ul className="mt-2 mb-1 flex flex-wrap gap-1.5" aria-label="Changes">
-          {items.map((i) => (
-            <li
-              key={i.key}
-              className="inline-flex items-center gap-1.5 rounded-full bg-surface/70 px-2.5 py-0.5 text-[12px] text-fg-muted"
-            >
-              {i.mono && <span className="font-mono text-[11.5px] font-medium text-fg">{i.mono}</span>}
-              {i.text}
-            </li>
-          ))}
-        </ul>
-      )}
-      {own.length > 0 && c && !c.variablesRestorable && (
-        <p className="mb-1 text-[12px] leading-relaxed text-fg-muted">
-          These variable edits were made against a deployment from before Servera kept a copy of its variables, so
-          they cannot be discarded; change them back by hand, or deploy.
-        </p>
-      )}
+        )}
+        <button
+          type="button"
+          onClick={onDeploy}
+          disabled={deploying}
+          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-change px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+        >
+          <Rocket className="size-3.5" />
+          Deploy
+        </button>
+      </span>
 
       <ConfirmDialog
         open={confirm}

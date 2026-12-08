@@ -32,7 +32,7 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
         : ''
 
   return (
-    <div className="flex flex-col gap-8 px-7 pt-6 pb-24">
+    <div className="flex flex-col gap-7 px-7 pt-5 pb-24">
       <section
         className={
           failed
@@ -86,8 +86,8 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
       </section>
 
       <section>
-        <h3 className="mb-3 text-[17px] font-semibold">Details</h3>
-        <dl className="divide-y divide-border overflow-hidden rounded-[16px] bg-surface-2/70 text-[14px]">
+        <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Details</h3>
+        <dl className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 text-[14px]">
           {domain && (
             <Row label="Address">
               <a
@@ -144,7 +144,7 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
 
       {deployment?.status === 'active' && (
         <section className="-mx-5 -mb-24">
-          <h3 className="mb-0 px-7 text-[17px] font-semibold">Activity</h3>
+          <h3 className="mb-0 px-8 text-[13px] font-semibold text-fg-muted">Activity</h3>
           <MetricsTab ctx={ctx} />
         </section>
       )}

@@ -1,6 +1,5 @@
 import * as RT from '@radix-ui/react-tabs'
-import { Activity, Archive, ExternalLink, FileText, Gauge, Rocket, Settings2, SlidersHorizontal, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ExternalLink, Rocket, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { ServiceTab } from '@/app/router'
@@ -16,7 +15,7 @@ import type { CanvasService, Environment } from '@/lib/types'
 import { BackupsTab } from './BackupsTab'
 import { BucketTab } from './BucketTab'
 import { ChangesBar } from './ChangesBar'
-import { DeploymentsTab } from './DeploymentsTab'
+import { DeploymentSheet, DeploymentsTab } from './DeploymentsTab'
 import { LogsTab } from './LogsTab'
 import { useMetricsHistory, type MetricsHistory } from './metricsHistory'
 import { OverviewTab } from './OverviewTab'
@@ -37,16 +36,6 @@ export interface ServicePanelContext {
 }
 
 /** The sections a service shows, in order: the first one always answers "is it OK?". */
-const sectionIcons: Partial<Record<ServiceTab, ReactNode>> = {
-  overview: <Gauge />,
-  deployments: <Rocket />,
-  logs: <FileText />,
-  variables: <SlidersHorizontal />,
-  settings: <Settings2 />,
-  backups: <Archive />,
-  metrics: <Activity />,
-}
-
 function sectionsFor(kind: string): Array<{ id: ServiceTab; label: string }> {
   if (kind === 'bucket') {
     return [
@@ -154,11 +143,11 @@ export function ServicePanel({
       data-inspector
       className="absolute top-3 right-3 bottom-3 z-40 flex w-[clamp(540px,44vw,800px)] flex-col overflow-hidden rounded-[22px] bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45),0_0_0_0.5px_var(--border-strong)] animate-slide-in"
     >
-      <header className="flex items-start gap-4 px-7 pt-6 pb-5">
+      <header className="flex items-center gap-3.5 px-7 pt-6 pb-4">
         <ServiceIcon service={service} source={config.source} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[24px] leading-tight font-bold">{service.name}</h2>
-          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
+          <h2 className="truncate text-[22px] leading-tight font-bold tracking-tight">{service.name}</h2>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
             <span className="shrink-0">{serviceKindLabel(service, config.source)}</span>
             {domain && (
               <>
@@ -216,39 +205,34 @@ export function ServicePanel({
         onValueChange={(v) => onTabChange(v as ServiceTab)}
         className="flex min-h-0 flex-1 flex-col"
       >
-        {/* A toolbar of sections, icon over label, as in a macOS settings window. */}
-        <RT.List aria-label="Service sections" className="flex items-stretch gap-1 border-b border-border px-5 pb-2">
-          {tabs.map((t) => (
+        {/* Text tabs over a hairline, the selected one underlined: the panel's one row of navigation. */}
+        <RT.List aria-label="Service sections" className="flex items-end gap-6 border-b border-border px-7">
+          {tabs.map((t, i) => (
             <RT.Trigger
               key={t.id}
               value={t.id}
+              title={`${t.label} (${i + 1})`}
               className={cn(
-                'group flex min-w-[76px] flex-col items-center gap-1 rounded-[10px] px-3 pt-2 pb-1.5 text-[11.5px] font-medium text-fg-muted transition-colors',
-                'hover:bg-surface-2 hover:text-fg data-[state=active]:bg-surface-2 data-[state=active]:text-fg',
-                '[&_svg]:size-[18px] [&_svg]:stroke-[1.75]',
+                'relative flex h-11 items-center gap-1.5 text-[14px] font-medium text-fg-muted transition-colors hover:text-fg',
+                'after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-transparent after:transition-colors',
+                'data-[state=active]:text-fg data-[state=active]:after:bg-fg',
               )}
             >
-              <span className="relative">
-                {sectionIcons[t.id]}
-                {((t.id === 'variables' && changes.variables) || (t.id === 'settings' && changes.settings)) && (
-                  <span
-                    aria-label="changed"
-                    className="absolute -top-0.5 -right-1 size-2 rounded-full bg-change ring-2 ring-surface"
-                  />
-                )}
-              </span>
               {t.label}
+              {((t.id === 'variables' && changes.variables) || (t.id === 'settings' && changes.settings)) && (
+                <span aria-label="changed" className="size-1.5 rounded-full bg-change" />
+              )}
             </RT.Trigger>
           ))}
         </RT.List>
-        <div className="min-h-0 flex-1 overflow-hidden">
+        <div className="relative min-h-0 flex-1 overflow-hidden">
           <TabsContent value="overview" className="h-full overflow-y-auto focus:outline-none">
             {isBucket ? <BucketTab ctx={ctx} /> : <OverviewTab ctx={ctx} onShowLogs={() => onTabChange('logs')} />}
           </TabsContent>
           {!isBucket && (
             <>
               <TabsContent value="deployments" className="h-full overflow-y-auto focus:outline-none">
-                <DeploymentsTab ctx={ctx} deploymentId={deploymentId} onDeploymentChange={onDeploymentChange} />
+                <DeploymentsTab ctx={ctx} onOpen={onDeploymentChange} />
               </TabsContent>
               <TabsContent value="logs" className="h-full focus:outline-none">
                 <LogsTab ctx={ctx} />
@@ -268,6 +252,9 @@ export function ServicePanel({
           )}
         </div>
       </TabsRoot>
+      {deploymentId && !isBucket && (
+        <DeploymentSheet key={deploymentId} ctx={ctx} deploymentId={deploymentId} onClose={() => onDeploymentChange(undefined)} />
+      )}
     </aside>
   )
 }
