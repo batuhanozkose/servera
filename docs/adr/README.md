@@ -6,8 +6,8 @@ record supersedes an earlier one.
 
 | # | Title | Status |
 |---|---|---|
-| [0001](0001-hosting-provider.md) | Hosting provider for the first production node | Proposed (order at M12) |
-| [0002](0002-operating-system.md) | Host operating system | Proposed |
+| [0001](0001-hosting-provider.md) | Hosting provider for the first production node | Accepted |
+| [0002](0002-operating-system.md) | Host operating system | Accepted |
 | [0003](0003-language-and-stack.md) | Language and stack | Accepted |
 | [0004](0004-orchestration.md) | Orchestration: our own node agent on Docker Engine | Accepted |
 | [0005](0005-edge-proxy.md) | Edge proxy and TLS: Caddy driven by the agent | Accepted |

@@ -266,7 +266,7 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 ## M12: Production rollout (our own projects)
 
-- Buy the server (see [ADR 0001](adr/0001-hosting-provider.md); re-check prices and sizing first)
+- 🚧 Buy the server: AX42-1 in FSN1 ordered 2026-12-08, Storage Box BX11 in HEL1 ([ADR 0001](adr/0001-hosting-provider.md))
 - Install with the M11 installer, configure off-site backups
 - Migrate projects in waves, lowest risk first: static/stateless → apps with databases → critical
 - Run each wave in parallel with Railway until verified; cut DNS; decommission on Railway

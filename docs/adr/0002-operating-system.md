@@ -1,6 +1,6 @@
 # 0002. Host operating system
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 
 ## Context
