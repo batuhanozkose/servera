@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Cloud, CloudOff, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
@@ -19,6 +20,7 @@ export function ControlPlaneBackupsCard() {
   const list = useQuery({ queryKey, queryFn: api.controlPlaneBackups })
   const qc = useQueryClient()
   const [done, flashDone] = useFlash()
+  const [all, setAll] = useState(false)
   const [fresh, markFresh] = useFresh(2400)
   const create = useMutation({
     mutationFn: api.createControlPlaneBackup,
@@ -63,7 +65,7 @@ export function ControlPlaneBackupsCard() {
         </p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
-          {list.data.map((b) => (
+          {(all ? list.data : list.data.slice(0, 5)).map((b) => (
             <li key={b.location} className={cn('flex items-center gap-3 px-4 py-2.5 text-[13px]', fresh === b.location && 'animate-row-fresh')}>
               <time dateTime={b.createdAt} title={absoluteTime(b.createdAt)} className="flex-1">
                 {relativeTime(b.createdAt)}
@@ -77,6 +79,13 @@ export function ControlPlaneBackupsCard() {
               <OffsiteState backup={b} />
             </li>
           ))}
+          {list.data.length > 5 && (
+            <li>
+              <button type="button" onClick={() => setAll((a) => !a)} className="w-full px-4 py-2.5 text-left text-[12.5px] font-medium text-fg-muted hover:text-fg">
+                {all ? 'Show fewer' : `Show all ${list.data.length}`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>

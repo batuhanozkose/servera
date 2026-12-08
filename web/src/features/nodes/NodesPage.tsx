@@ -332,7 +332,7 @@ function NodeActions({ node }: { node: ClusterNode }) {
       {/* Drain: confirm, then show what happened. */}
       {drained ? (
         <DialogRoot open={dialog === 'drain'} onOpenChange={(o) => !o && close()}>
-          <DialogContent title={`${node.name} drained`} description="No new services will be placed on this server." size="lg">
+          <DialogContent title={`Services moved away from ${node.name}`} description="It takes no new services until you allow it again." size="lg">
             <DrainSummary result={drained} />
             <DialogFooter>
               <Button variant="primary" onClick={close}>
@@ -345,9 +345,9 @@ function NodeActions({ node }: { node: ClusterNode }) {
         <ConfirmDialog
           open={dialog === 'drain'}
           onOpenChange={(o) => !o && close()}
-          title={`Drain ${node.name}?`}
-          description="The node is cordoned. Stateless services running on it are redeployed on other nodes. Services with volumes stay put and must be moved one by one from their Settings, so their data is copied safely."
-          confirmLabel="Drain node"
+          title={`Move services away from ${node.name}?`}
+          description="It stops taking new services. Services without volumes are redeployed on other servers; services with volumes stay and are moved one by one from their Settings, so their data is copied safely."
+          confirmLabel="Move Services"
           loading={drain.isPending}
           onConfirm={() => drain.mutate()}
         >
@@ -371,9 +371,9 @@ function NodeActions({ node }: { node: ClusterNode }) {
         <ConfirmDialog
           open={dialog === 'token'}
           onOpenChange={(o) => !o && close()}
-          title={`Issue a new join token for ${node.name}?`}
-          description="Use this after reinstalling the server. The current token stops working immediately; the agent on the old installation will be disconnected."
-          confirmLabel="Issue new token"
+          title={`New join token for ${node.name}?`}
+          description="Use this after reinstalling the server. The current token stops working at once and the agent on the old installation is disconnected."
+          confirmLabel="Issue New Token"
           loading={token.isPending}
           onConfirm={() => token.mutate()}
         >
@@ -385,8 +385,8 @@ function NodeActions({ node }: { node: ClusterNode }) {
         open={dialog === 'remove'}
         onOpenChange={(o) => !o && close()}
         title={`Remove ${node.name}?`}
-        description="The node leaves the installation and its token stops working. A node that still runs services or holds volumes cannot be removed: drain it and move its databases first."
-        confirmLabel="Remove node"
+        description="It leaves the installation and its token stops working. A server that still runs services or holds volumes cannot be removed: move its services away and its databases first."
+        confirmLabel="Remove Server"
         confirmText={node.name}
         danger
         loading={remove.isPending}
@@ -402,7 +402,7 @@ function DrainSummary({ result }: { result: DrainResult }) {
   return (
     <div className="flex flex-col gap-3 text-[13px]">
       <div>
-        <p className="font-medium">Redeployed on other nodes</p>
+        <p className="font-medium">Redeployed on other servers</p>
         {result.moved.length ? (
           <ul className="mt-1 list-disc pl-5 text-fg-muted">
             {result.moved.map((n) => (
@@ -416,14 +416,14 @@ function DrainSummary({ result }: { result: DrainResult }) {
       {result.needsVolumeMove.length > 0 && (
         <div className="rounded-lg bg-warning-soft px-3 py-2.5">
           <p className="flex items-center gap-1.5 font-medium text-warning">
-            <TriangleAlert className="size-3.5" /> Still on this node (they have volumes)
+            <TriangleAlert className="size-3.5" /> Still here (they have volumes)
           </p>
           <ul className="mt-1 list-disc pl-5 text-fg-muted">
             {result.needsVolumeMove.map((n) => (
               <li key={n}>{n}</li>
             ))}
           </ul>
-          <p className="mt-1.5 text-xs text-fg-muted">Open each service → Settings → Node → Move to… to copy its volume to another node.</p>
+          <p className="mt-1.5 text-xs text-fg-muted">Open each service → Settings → Scale → Server → Move to copy its volume to another server.</p>
         </div>
       )}
     </div>

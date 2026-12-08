@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Spinner } from './Spinner'
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive' | 'outline'
 type Size = 'xs' | 'sm' | 'md'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -19,6 +19,9 @@ const variants: Record<Variant, string> = {
   outline: 'bg-surface text-fg shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-surface-2 active:scale-[0.98]',
   ghost: 'text-fg-muted hover:text-fg hover:bg-surface-2',
   danger: 'bg-danger-strong text-white hover:brightness-110 active:scale-[0.98]',
+  // Lists and settings: red text on a hairline; the filled red is kept for the final confirmation.
+  destructive:
+    'text-danger shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--danger)_40%,transparent)] hover:bg-danger-soft active:scale-[0.98]',
 }
 
 const sizes: Record<Size, string> = {

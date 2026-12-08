@@ -92,17 +92,7 @@ export function NotificationsSection() {
     },
   })
   const [fresh, markFresh] = useFresh()
-  const [smtpSaved, flashSmtp] = useFlash()
 
-  const smtp = data.data?.smtp
-  const [smtpForm, setSmtpForm] = useState({ host: '', port: '587', username: '', password: '', from: '', tls: 'starttls' })
-  const saveSMTP = useMutation({
-    mutationFn: () => api.putSMTP({ ...smtpForm, port: Number(smtpForm.port) }),
-    onSuccess: () => {
-      flashSmtp()
-      refresh()
-    },
-  })
 
   if (data.isPending) return <SkeletonRows rows={3} />
   if (data.isError) return <ErrorState message={errorMessage(data.error)} />
@@ -196,28 +186,42 @@ export function NotificationsSection() {
         }}
       >
         <h3 className="text-[14px] font-semibold">Add a channel</h3>
-        <div className="grid grid-cols-[160px_1fr] gap-3">
-          <Field label="Type" htmlFor="ch-kind">
-            <Select id="ch-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-              {KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {k.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Name" htmlFor="ch-name" hint={kindInfo.hint}>
+        <div className="inline-flex w-fit rounded-[11px] bg-surface p-1 shadow-[inset_0_0_0_1px_var(--border)]" role="radiogroup" aria-label="Channel type">
+          {KINDS.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              role="radio"
+              aria-checked={kind === k.value}
+              onClick={() => setKind(k.value)}
+              className={cn(
+                'h-8 rounded-[8px] px-3.5 text-[13px] font-medium transition-colors',
+                kind === k.value ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+              )}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Name" htmlFor="ch-name">
             <Input id="ch-name" placeholder={`${kindInfo.label} alerts`} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Send" htmlFor="ch-scope">
+            <Select id="ch-scope" value={scope} onChange={(e) => setScope(e.target.value as 'all' | 'platform')}>
+              <option value="all">Platform alerts and project events</option>
+              <option value="platform">Platform alerts only</option>
+            </Select>
           </Field>
         </div>
         {(kind === 'slack' || kind === 'discord' || kind === 'webhook') && (
-          <Field label="URL" htmlFor="ch-url">
+          <Field label="URL" htmlFor="ch-url" hint={kindInfo.hint}>
             <Input id="ch-url" type="url" required spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
         )}
         {kind === 'telegram' && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Bot token" htmlFor="ch-bot">
+            <Field label="Bot token" htmlFor="ch-bot" hint="From @BotFather">
               <Input id="ch-bot" required spellCheck={false} placeholder="123456:ABC…" value={botToken} onChange={(e) => setBotToken(e.target.value)} />
             </Field>
             <Field label="Chat ID" htmlFor="ch-chat" hint="Your user ID, a group ID (negative) or @channelname">
@@ -226,71 +230,89 @@ export function NotificationsSection() {
           </div>
         )}
         {kind === 'email' && (
-          <Field label="Email address" htmlFor="ch-email">
+          <Field label="Email address" htmlFor="ch-email" hint={d.smtp.configured ? undefined : 'Set up the email server below first'}>
             <Input id="ch-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
         )}
-        <Field label="Send" htmlFor="ch-scope">
-          <Select id="ch-scope" value={scope} onChange={(e) => setScope(e.target.value as 'all' | 'platform')}>
-            <option value="all">Platform alerts and all project events</option>
-            <option value="platform">Platform alerts only</option>
-          </Select>
-        </Field>
         {create.error && <ErrorState message={errorMessage(create.error)} />}
-        <div>
-          <Button type="submit" size="sm" variant="primary" icon={<Plus className="size-3.5" />} loading={create.isPending}>
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button type="submit" variant="primary" icon={<Plus className="size-3.5" />} loading={create.isPending}>
             Add Channel
           </Button>
         </div>
       </form>
 
-      <form
-        className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
-        onSubmit={(e) => {
-          e.preventDefault()
-          saveSMTP.mutate()
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <h3 className="text-[14px] font-semibold">Email server</h3>
-          <span className="flex items-center gap-1.5 text-[12.5px] text-fg-muted">
-            <span className={smtp?.configured ? 'size-1.5 rounded-full bg-success' : 'size-1.5 rounded-full bg-fg-subtle'} aria-hidden />
-            {smtp?.configured ? `Using ${String(smtp.host)}` : 'Not set up'}
-          </span>
-        </div>
-        <div className="grid grid-cols-[1fr_90px_140px] gap-3">
-          <Field label="Host" htmlFor="smtp-host">
-            <Input id="smtp-host" required placeholder="smtp.example.com" value={smtpForm.host} onChange={(e) => setSmtpForm({ ...smtpForm, host: e.target.value })} />
-          </Field>
-          <Field label="Port" htmlFor="smtp-port">
-            <Input id="smtp-port" type="number" required value={smtpForm.port} onChange={(e) => setSmtpForm({ ...smtpForm, port: e.target.value })} />
-          </Field>
-          <Field label="Security" htmlFor="smtp-tls">
-            <Select id="smtp-tls" value={smtpForm.tls} onChange={(e) => setSmtpForm({ ...smtpForm, tls: e.target.value })}>
-              <option value="starttls">STARTTLS (587)</option>
-              <option value="tls">TLS (465)</option>
-              <option value="none">None (local relay)</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Username" htmlFor="smtp-user">
-            <Input id="smtp-user" autoComplete="off" value={smtpForm.username} onChange={(e) => setSmtpForm({ ...smtpForm, username: e.target.value })} />
-          </Field>
-          <Field label="Password" htmlFor="smtp-pass" hint="Leave empty to keep the stored one">
-            <Input id="smtp-pass" type="password" autoComplete="new-password" value={smtpForm.password} onChange={(e) => setSmtpForm({ ...smtpForm, password: e.target.value })} />
-          </Field>
-          <Field label="From" htmlFor="smtp-from">
-            <Input id="smtp-from" type="email" required placeholder="servera@example.com" value={smtpForm.from} onChange={(e) => setSmtpForm({ ...smtpForm, from: e.target.value })} />
-          </Field>
-        </div>
-        {saveSMTP.error && <ErrorState message={errorMessage(saveSMTP.error)} />}
-        <div>
-          <DoneButton type="submit" size="sm" loading={saveSMTP.isPending} done={smtpSaved} doneLabel="Saved">
-            Save
-          </DoneButton>
-        </div>
-      </form>
+      <SmtpForm key={JSON.stringify(d.smtp)} smtp={d.smtp} onSaved={refresh} />
     </section>
+  )
+}
+
+/** The email server, filled in with what is stored (the password stays write-only). */
+function SmtpForm({ smtp, onSaved }: { smtp: NotificationSettings['smtp']; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    host: smtp.host ?? '',
+    port: String(smtp.port ?? 587),
+    username: smtp.username ?? '',
+    password: '',
+    from: smtp.from ?? '',
+    tls: smtp.tls ?? 'starttls',
+  })
+  const [saved, flash] = useFlash()
+  const save = useMutation({
+    mutationFn: () => api.putSMTP({ ...form, port: Number(form.port) }),
+    onSuccess: () => {
+      flash()
+      onSaved()
+    },
+  })
+  const set = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }))
+  return (
+    <form
+      className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      <div className="flex items-center gap-2.5">
+        <h3 className="text-[14px] font-semibold">Email server</h3>
+        <span className="flex items-center gap-1.5 text-[12.5px] text-fg-muted">
+          <span className={smtp.configured ? 'size-1.5 rounded-full bg-success' : 'size-1.5 rounded-full bg-fg-subtle'} aria-hidden />
+          {smtp.configured ? 'Set up' : 'Not set up'}
+        </span>
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_88px_180px] gap-3">
+        <Field label="Host" htmlFor="smtp-host">
+          <Input id="smtp-host" required placeholder="smtp.example.com" value={form.host} onChange={(e) => set({ host: e.target.value })} />
+        </Field>
+        <Field label="Port" htmlFor="smtp-port">
+          <Input id="smtp-port" type="number" required value={form.port} onChange={(e) => set({ port: e.target.value })} />
+        </Field>
+        <Field label="Security" htmlFor="smtp-tls">
+          <Select id="smtp-tls" value={form.tls} onChange={(e) => set({ tls: e.target.value })}>
+            <option value="starttls">STARTTLS</option>
+            <option value="tls">TLS</option>
+            <option value="none">None (local relay)</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Username" htmlFor="smtp-user">
+          <Input id="smtp-user" autoComplete="off" value={form.username} onChange={(e) => set({ username: e.target.value })} />
+        </Field>
+        <Field label="Password" htmlFor="smtp-pass" hint={smtp.configured ? 'Empty keeps the stored one' : undefined}>
+          <Input id="smtp-pass" type="password" autoComplete="new-password" value={form.password} onChange={(e) => set({ password: e.target.value })} />
+        </Field>
+        <Field label="From" htmlFor="smtp-from">
+          <Input id="smtp-from" type="email" required placeholder="servera@example.com" value={form.from} onChange={(e) => set({ from: e.target.value })} />
+        </Field>
+      </div>
+      {save.error && <ErrorState message={errorMessage(save.error)} />}
+      <div className="flex justify-end border-t border-border pt-4">
+        <DoneButton type="submit" variant="primary" loading={save.isPending} done={saved} doneLabel="Saved">
+          Save
+        </DoneButton>
+      </div>
+    </form>
   )
 }

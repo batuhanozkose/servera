@@ -29,6 +29,7 @@ export function DoneButton({
       {...rest}
       icon={done ? <DrawnCheck /> : icon}
       aria-live="polite"
+      aria-label={done ? doneLabel : typeof children === 'string' ? children : undefined}
       className={cn('transition-[background-color,color,box-shadow] duration-200', done && 'pointer-events-none', className)}
     >
       <span key={done ? 'done' : 'idle'} className="animate-label-in">

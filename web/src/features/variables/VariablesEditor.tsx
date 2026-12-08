@@ -80,7 +80,7 @@ export function VariablesEditor({
           ))}
         </ul>
       )}
-      <div className="flex h-9 items-center gap-2">
+      <div className={cn('flex h-9 items-center gap-2', variables.length === 0 && !adding && 'hidden')}>
         {searching || filter ? (
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />

@@ -13,6 +13,7 @@ import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
 import { withViewTransition } from '@/lib/motion'
 import { useProjects } from '@/lib/queries'
+import { ProjectAccess } from './ProjectAccess'
 import type { APIToken } from '@/lib/types'
 
 /** The signed-in user's API tokens: create (optionally scoped) and revoke. */
@@ -24,6 +25,7 @@ export function ApiTokensSection() {
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
   const [scope, setScope] = useState<string[]>([])
+  const [onlySome, setOnlySome] = useState(false)
   const [days, setDays] = useState('0')
   const [created, setCreated] = useState<string | null>(null)
   const [toRevoke, setToRevoke] = useState<string | null>(null)
@@ -42,6 +44,7 @@ export function ApiTokensSection() {
       setName('')
       setRole('')
       setScope([])
+      setOnlySome(false)
       void qc.invalidateQueries({ queryKey: ['tokens'] })
     },
   })
@@ -104,52 +107,48 @@ export function ApiTokensSection() {
       )}
       {adding ? (
         <form
-          className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
+          className="flex flex-col gap-5 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)] animate-expand"
           onSubmit={(e) => {
             e.preventDefault()
             create.mutate()
           }}
         >
-          <div className="grid grid-cols-[1fr_160px_140px] gap-3">
+          <h3 className="text-[14px] font-semibold">New token</h3>
+          <div className="grid grid-cols-[1fr_180px_150px] gap-3">
             <Field label="Name" htmlFor="tok-name">
               <Input id="tok-name" autoFocus required placeholder="GitHub Actions" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="Role ceiling" htmlFor="tok-role">
+            <Field label="Access" htmlFor="tok-role">
               <Select id="tok-role" value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="">Your role</option>
-                <option value="admin">Admin</option>
-                <option value="member">Member (deploy)</option>
-                <option value="viewer">Viewer (read-only)</option>
+                <option value="">Same as yours</option>
+                <option value="admin">Full</option>
+                <option value="member">Deploy</option>
+                <option value="viewer">Read only</option>
               </Select>
             </Field>
             <Field label="Expires" htmlFor="tok-exp">
               <Select id="tok-exp" value={days} onChange={(e) => setDays(e.target.value)}>
                 <option value="0">Never</option>
-                <option value="30">in 30 days</option>
-                <option value="90">in 90 days</option>
-                <option value="365">in 1 year</option>
+                <option value="30">In 30 days</option>
+                <option value="90">In 90 days</option>
+                <option value="365">In a year</option>
               </Select>
             </Field>
           </div>
-          <fieldset className="flex flex-wrap gap-x-4 gap-y-1.5">
-            <legend className="mb-1 text-xs text-fg-muted">Projects (none selected: all, including future projects)</legend>
-            {projects.data?.map((p) => (
-              <label key={p.id} className="flex items-center gap-1.5 text-[13px]">
-                <input
-                  type="checkbox"
-                  checked={scope.includes(p.id)}
-                  onChange={(ev) => setScope(ev.target.checked ? [...scope, p.id] : scope.filter((x) => x !== p.id))}
-                />
-                {p.name}
-              </label>
-            ))}
-          </fieldset>
+          <ProjectAccess projects={projects.data ?? []} value={scope} onChange={setScope} only={onlySome} onOnlyChange={setOnlySome} />
           {create.error && <ErrorState message={errorMessage(create.error)} />}
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+            <span className="mr-auto text-[12.5px] text-fg-muted">
+              {onlySome
+                ? scope.length
+                  ? `Reaches ${scope.length} ${scope.length === 1 ? 'project' : 'projects'}`
+                  : 'Choose at least one project'
+                : 'Reaches every project, including new ones'}
+            </span>
+            <Button variant="ghost" onClick={() => setAdding(false)}>
               Cancel
             </Button>
-            <Button size="sm" type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
+            <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim() || (onlySome && scope.length === 0)}>
               Create Token
             </Button>
           </div>

@@ -46,7 +46,7 @@ export function DangerSection({ project, environmentId }: { project: Project; en
           <li key={s.service.id} className="flex min-h-[60px] items-center gap-3.5 px-5">
             <ServiceIcon service={s.service} source={s.config.source} />
             <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{s.service.name}</span>
-            <Button variant="danger" size="sm" onClick={() => setRemoving(s)}>
+            <Button variant="destructive" size="sm" onClick={() => setRemoving(s)}>
               Remove
             </Button>
           </li>
@@ -55,11 +55,11 @@ export function DangerSection({ project, environmentId }: { project: Project; en
       </ul>
 
       <h2 className="mt-10 mb-3 px-1 text-[15px] font-semibold">Project</h2>
-      <div className="flex items-center gap-6 rounded-[18px] bg-danger-soft/60 p-5">
+      <div className="flex items-center gap-6 rounded-[18px] bg-danger-soft/30 p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--danger)_25%,transparent)]">
         <p className="min-w-0 flex-1 text-[14px]">
           Delete <span className="font-semibold">{project.name}</span> with every service and its data in every environment.
         </p>
-        <Button variant="danger" onClick={() => setDeleting(true)}>
+        <Button variant="destructive" onClick={() => setDeleting(true)}>
           Delete Project
         </Button>
       </div>

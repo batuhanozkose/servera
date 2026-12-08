@@ -1097,7 +1097,7 @@ function DangerSettings({ ctx, onDeleted }: { ctx: ServicePanelContext; onDelete
       }
       keywords="remove destroy"
       action={
-        <Button variant="danger" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+        <Button variant="destructive" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
           Delete Service
         </Button>
       }

@@ -51,7 +51,7 @@ function AddNodeForm({ onDone }: { onDone: () => void }) {
         create.mutate()
       }}
     >
-      <Field label="Node name" htmlFor="node-name" hint="Lowercase letters, digits and dashes work best, e.g. worker-2.">
+      <Field label="Server name" htmlFor="node-name" hint="Lowercase letters, digits and dashes work best, e.g. worker-2.">
         <Input id="node-name" required maxLength={63} spellCheck={false} placeholder="worker-2" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Requirements />
@@ -75,7 +75,7 @@ function Requirements() {
       <ul className="mt-1 list-disc pl-5 text-fg-muted">
         <li>Ubuntu 24.04 or 26.04, fresh install, root or sudo access</li>
         <li>UDP 51820 open between all nodes (WireGuard mesh)</li>
-        <li>TCP 80 and 443 open to the internet (every node can serve domains)</li>
+        <li>TCP 80 and 443 open to the internet (every server can serve domains)</li>
       </ul>
     </div>
   )
@@ -88,12 +88,12 @@ export function JoinCommand({ join }: { join: NodeJoin }) {
         <TriangleAlert className="mt-0.5 size-4 shrink-0" />
         <p>
           The token in this command is shown only once. Copy it now and run it on <span className="font-medium">{join.node.name}</span>{' '}
-          as root. It lets that server join as this node.
+          as root. It lets that machine join as this server.
         </p>
       </div>
       <CodeBlock title="Run as root on the new server" code={join.joinCommand} wrap />
       <Requirements />
-      <p className="text-xs text-fg-muted">The node shows as online on this page once the agent connects.</p>
+      <p className="text-xs text-fg-muted">The server shows as online here once its agent connects.</p>
     </div>
   )
 }

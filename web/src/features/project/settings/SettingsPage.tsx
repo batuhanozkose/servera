@@ -28,7 +28,7 @@ const NAV: Array<{ id: ProjectSection; label: string; icon: ReactNode; danger?: 
 export function SectionHeader({ title, info, action }: { title: string; info?: ReactNode; action?: ReactNode }) {
   return (
     <header className="mb-8 flex items-center gap-2">
-      <h1 className="text-[28px] leading-tight font-bold">{title}</h1>
+      <h1 className="text-[24px] leading-tight font-bold tracking-tight">{title}</h1>
       {info && <InfoTip>{info}</InfoTip>}
       {action && <div className="ml-auto">{action}</div>}
     </header>

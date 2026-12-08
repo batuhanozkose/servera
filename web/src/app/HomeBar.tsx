@@ -56,6 +56,8 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
+              aria-label="Search projects and services"
+              aria-keyshortcuts="Meta+K Control+K"
               onClick={() => setSearchOpen(true)}
               className="flex h-8 w-60 items-center gap-2 rounded-[10px] bg-surface-2/70 pr-1.5 pl-3 text-[13px] text-fg-subtle shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-surface-2 hover:text-fg-muted"
             >

@@ -212,8 +212,14 @@ whose settings they are (**Installation**: Backups, GitHub, Notifications; **You
 Tokens), and the selected pane as grouped forms. Following Apple's settings guidance (minimal text,
 a description only where the label is not enough) each pane has a title and an (i) for what it
 controls, no paragraph. Every group is the same card (18 px corners, hairline) with a short title
-("Add a channel", "Email server" with its state). API tokens made by `servera login` ("CLI on …")
-fold under their own line, so the tokens someone made on purpose stay in view.
+("Add a channel", "Email server" with its state), its submit button at the bottom right. API tokens
+made by `servera login` ("CLI on …") fold under their own line, so the tokens someone made on
+purpose stay in view. A new token asks for its reach as GitHub's fine-grained tokens do: **All
+projects** (including later ones) or **Only selected**, and only then a searchable list with the
+chosen ones as chips; it cannot be created with "only selected" and nothing chosen. Forms open
+filled with what is stored (write-only secrets stay empty, with a hint that empty keeps them);
+a hint sits under the field it explains, and only when it is true (the email channel asks for an
+email server only while none is set up).
 
 ### Servers
 
@@ -372,7 +378,8 @@ duration, Apple's motion guidance, GitLab's feedback animation):
 
 - **Primary button**: filled with the accent (black / white), one per view at most.
 - **Secondary button**: raised grey. **Plain button**: text only, for low-emphasis actions.
-- **Destructive**: red text, filled red only in the final confirmation.
+- **Destructive**: red text on a hairline (`destructive` button) in lists and danger zones, filled
+  red only in the final confirmation.
 - **Text tabs** (underlined when selected) for the inspector and the deployment sheet;
   **segmented control** for switching views of the same thing elsewhere.
 - **Sheets** for tasks (centred near the top, 32 px padding) and **alerts** for confirmations

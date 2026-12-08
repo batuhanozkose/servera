@@ -243,7 +243,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
         </div>
       )}
 
-      <Field label="Prefix" htmlFor="target-prefix" hint="Folder (SFTP) or key prefix (S3) inside the target.">
+      <Field label="Prefix" htmlFor="target-prefix" hint={type === 'sftp' ? 'Folder on the SFTP server.' : 'Key prefix inside the bucket.'}>
         <Input id="target-prefix" spellCheck={false} placeholder="servera" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
       </Field>
 
