@@ -302,6 +302,7 @@ func (s *Server) routes() http.Handler {
 			r.Patch("/monitors/{monitorID}", s.updateMonitor)
 			r.Delete("/monitors/{monitorID}", s.deleteMonitor)
 			r.Post("/services/{serviceID}/database/reset-password", s.resetDatabasePassword)
+			s.dbxRoutes(r)
 			r.Get("/services/{serviceID}/database/password-rotation", s.passwordRotationStatus)
 			r.Get("/services/{serviceID}/bucket", s.getBucket)
 			r.Post("/services/{serviceID}/bucket/credentials", s.resetBucketCredentials)

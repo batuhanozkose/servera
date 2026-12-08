@@ -387,6 +387,11 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			err = a.runtime.Restore(ctx, a.cfg.DataDir+"/backups", p)
 		}
+	case protocol.RequestExecCapture:
+		var p protocol.ExecCaptureRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ExecCapture(ctx, p)
+		}
 	case protocol.RequestImportDB:
 		var p protocol.ImportDBRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {

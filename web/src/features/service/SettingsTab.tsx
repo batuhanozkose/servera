@@ -18,6 +18,7 @@ import {
   Trash2,
   TriangleAlert,
   Truck,
+  Database as DatabaseIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -38,6 +39,7 @@ import { isTypingTarget } from '@/lib/platform'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { DomainRow } from './DomainRow'
+import { ConnectionSetting, ExtensionsSetting } from '../database/DatabaseSection'
 import { MonitorsSection } from './MonitorsSection'
 import type { ServicePanelContext } from './ServicePanel'
 import { SettingsFilter } from './settings/filter'
@@ -285,7 +287,23 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
     { id: 'deploy', title: 'Deploy', icon: <Rocket />, body: <DeploySettings draft={draft} isDatabase={isDatabase} /> },
     { id: 'scale', title: 'Scale', icon: <Gauge />, body: <ScaleSettings ctx={ctx} draft={draft} /> },
     { id: 'storage', title: 'Storage', icon: <HardDrive />, body: <VolumeSettings ctx={ctx} /> },
-    ...(isDatabase ? [{ id: 'backups', title: 'Backups', icon: <Archive />, body: <DatabaseSettings ctx={ctx} draft={draft} /> }] : []),
+    ...(isDatabase
+      ? [
+          {
+            id: 'database',
+            title: 'Database',
+            icon: <DatabaseIcon />,
+            body: (
+              <>
+                <ConnectionSetting ctx={ctx} />
+                <PasswordSetting ctx={ctx} />
+                {ctx.node.service.template === 'postgres' && <ExtensionsSetting ctx={ctx} />}
+              </>
+            ),
+          },
+          { id: 'backups', title: 'Backups', icon: <Archive />, body: <DatabaseSettings draft={draft} /> },
+        ]
+      : []),
     { id: 'alerts', title: 'Alerts', icon: <BellRing />, body: <MonitorsSection ctx={ctx} /> },
     { id: 'danger', title: 'Danger Zone', icon: <TriangleAlert />, danger: true, body: <DangerSettings ctx={ctx} onDeleted={onDeleted} /> },
   ]
@@ -1008,7 +1026,7 @@ function VolumeSettings({ ctx }: { ctx: ServicePanelContext }) {
   )
 }
 
-function DatabaseSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Draft }) {
+function DatabaseSettings({ draft }: { draft: Draft }) {
   const { c, set } = draft
   return (
     <>
@@ -1021,7 +1039,6 @@ function DatabaseSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: Dra
           </label>
         </div>
       </Setting>
-      <PasswordSetting ctx={ctx} />
     </>
   )
 }

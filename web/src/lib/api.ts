@@ -47,6 +47,16 @@ import type {
   ProjectDetail,
   ProjectListItem,
   RailwayProject,
+  DBTable,
+  DBRowsPage,
+  DBFilter,
+  DBRowChange,
+  DBResultSet,
+  PGHealth,
+  DBActionResult,
+  DBExtension,
+  RedisKeys,
+  RedisKeyDetail,
   Migration,
   MigrationCopy,
   CutoverPlan,
@@ -393,6 +403,45 @@ export const api = {
     request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '', returnTo } }),
   githubDisconnect: () => request<void>('DELETE', '/github'),
   githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
+
+  // The database browser (ADR 0026).
+  dbTables: (id: UUID, environmentId: UUID) =>
+    request<DBTable[]>('GET', `/services/${id}/database/tables`, { query: env(environmentId) }),
+  dbRows: (
+    id: UUID,
+    environmentId: UUID,
+    q: { table: string; offset?: number; limit?: number; sort?: string; desc?: boolean; filters?: DBFilter[]; full?: boolean },
+  ) =>
+    request<DBRowsPage>('GET', `/services/${id}/database/rows`, {
+      query: {
+        environment: environmentId,
+        table: q.table,
+        offset: q.offset,
+        limit: q.limit,
+        sort: q.sort,
+        desc: q.desc ? true : undefined,
+        filters: q.filters?.length ? JSON.stringify(q.filters) : undefined,
+        full: q.full ? true : undefined,
+      },
+    }),
+  dbApplyRows: (id: UUID, environmentId: UUID, table: string, changes: DBRowChange[]) =>
+    request<{ applied: number }>('POST', `/services/${id}/database/rows`, { query: env(environmentId), body: { table, changes } }),
+  dbQuery: <T = DBResultSet>(id: UUID, environmentId: UUID, query: string, write: boolean) =>
+    request<T>('POST', `/services/${id}/database/query`, { query: env(environmentId), body: { query, write } }),
+  dbHealth: <T = PGHealth>(id: UUID, environmentId: UUID) =>
+    request<T>('GET', `/services/${id}/database/health`, { query: env(environmentId) }),
+  dbAction: (id: UUID, environmentId: UUID, action: string, table?: string) =>
+    request<DBActionResult>('POST', `/services/${id}/database/actions`, { query: env(environmentId), body: { action, table } }),
+  dbExtensions: (id: UUID, environmentId: UUID) =>
+    request<DBExtension[]>('GET', `/services/${id}/database/extensions`, { query: env(environmentId) }),
+  dbSetExtension: (id: UUID, environmentId: UUID, name: string, install: boolean) =>
+    request<DBActionResult>('POST', `/services/${id}/database/extensions`, { query: env(environmentId), body: { name, install } }),
+  dbKeys: (id: UUID, environmentId: UUID, q: { pattern?: string; cursor?: string; limit?: number }) =>
+    request<RedisKeys>('GET', `/services/${id}/database/keys`, { query: { environment: environmentId, ...q } }),
+  dbKey: (id: UUID, environmentId: UUID, keyHex: string) =>
+    request<RedisKeyDetail>('GET', `/services/${id}/database/key`, { query: { environment: environmentId, key: keyHex } }),
+  dbWriteKey: (id: UUID, environmentId: UUID, w: { op: 'set' | 'create' | 'delete' | 'expire'; key: string; value?: string; ttl?: number }) =>
+    request<void>('POST', `/services/${id}/database/key`, { query: env(environmentId), body: w }),
 
   // The move from Railway kept with an imported project (ADR 0025).
   migration: (projectId: UUID) => request<Migration>('GET', `/projects/${projectId}/migration`),

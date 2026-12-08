@@ -151,7 +151,7 @@ The sections depend on what the service is, and the first one is always the answ
 | Service | Sections |
 |---|---|
 | App | **Overview** · Deployments · Logs · Variables · Settings |
-| Database | **Overview** · Backups · Logs · Variables · Settings |
+| Database | **Overview** · Database · Backups · Logs · Variables · Settings |
 | Bucket | **Overview** · Settings |
 
 **Overview** answers four questions in order, without repeating what the header and the other tabs
@@ -308,6 +308,20 @@ section. The rules live on the server (`internal/server/attention.go`) and come 
 canvas; things already handled elsewhere (a domain waiting for its first check, a
 certificate being issued) are not listed. A failure is never called "attention": a project with a
 failed service says "1 failed".
+
+### Database
+
+A database's **Database** tab is where its data is: a segmented control switches **Data**, **Query**
+and **Health**, and the sheet widens while the tab is open (the canvas stays in view on the left).
+Data is a list on the left (tables by schema, or a key pattern for Redis) and a grid on the right:
+column names with their types, values in mono, NULL as a small italic word, numbers right-aligned.
+A row or key opens in a sheet inside the tab, reading first; **Edit** turns values into fields.
+Edits follow the change colour: the grid shows staged values in blue under a blue "N changes to
+apply" bar with **Discard** and **Apply**, as the canvas does for undeployed changes. Query is
+read-only until **Allow Writes**, which outlines the editor in blue. Health leads with findings in
+words (the attention colours: amber to act, red when something failed, a green check when all is
+well), each with its button, and the numbers come after. Binary values are described, never dumped.
+([guide](../guides/databases.md))
 
 ### Moving from Railway
 

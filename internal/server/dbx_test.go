@@ -1,0 +1,135 @@
+package server
+
+import (
+	"encoding/hex"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestSplitSQL(t *testing.T) {
+	got := splitSQL(`select 1; select 'a;b' as "x;y"; -- comment; here
+select $$ body; $$ ; /* block; */ select $tag$ x;y $tag$;
+;  ; -- only a comment`)
+	want := []string{"select 1", `select 'a;b' as "x;y"`, "-- comment; here\nselect $$ body; $$", "/* block; */ select $tag$ x;y $tag$"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if got := splitSQL("select 'it''s; fine'"); len(got) != 1 {
+		t.Errorf("doubled quote: %q", got)
+	}
+	if got := splitSQL("select $1;"); !reflect.DeepEqual(got, []string{"select $1"}) {
+		t.Errorf("positional parameter is not a dollar quote: %q", got)
+	}
+}
+
+func TestParseCSV(t *testing.T) {
+	out := "id,name,note\n1,Ada,\"has, comma\"\n2," + pgNull + ",\"\"\n"
+	rs, err := parseCSV(out, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rs.Columns, []string{"id", "name", "note"}) || len(rs.Rows) != 2 {
+		t.Fatalf("got %+v", rs)
+	}
+	if rs.Rows[1][1] != nil || rs.Rows[1][2] == nil || *rs.Rows[1][2] != "" {
+		t.Errorf("NULL and empty string must differ: %v %v", rs.Rows[1][1], rs.Rows[1][2])
+	}
+	if rs, _ := parseCSV("UPDATE 3\n", 0); rs.Status != "UPDATE 3" || len(rs.Columns) != 0 {
+		t.Errorf("command tag: %+v", rs)
+	}
+	long := strings.Repeat("é", 30)
+	rs, _ = parseCSV("v\n"+long+"\n", 10)
+	if len([]rune(*rs.Rows[0][0])) != 10 || !reflect.DeepEqual(rs.Cut, [][2]int{{0, 0}}) {
+		t.Errorf("cut: %+v", rs)
+	}
+}
+
+func TestPsqlError(t *testing.T) {
+	got := psqlError("psql:<stdin>:9: ERROR:  relation \"nope\" does not exist\nLINE 1: select * from nope\n                      ^\n")
+	if !strings.HasPrefix(got, `relation "nope" does not exist`) || strings.Contains(got, "<stdin>") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSplitArgs(t *testing.T) {
+	got, err := splitArgs(`SET "user:1 name" 'it''s' a\ b "x\"y"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"SET", "user:1 name", "its", "a b", `x"y`}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if _, err := splitArgs(`GET "open`); err == nil {
+		t.Error("an unclosed quote is refused")
+	}
+}
+
+func TestRedisValue(t *testing.T) {
+	text := redisValue(hex.EncodeToString([]byte(`{"ok":true}`)), true)
+	if text.Kind != "text" || text.Text == nil || *text.Text != `{"ok":true}` {
+		t.Errorf("text: %+v", text)
+	}
+	png := redisValue(hex.EncodeToString([]byte("\x89PNG\r\n\x1a\nrest")), true)
+	if png.Kind != "image" || png.Mime != "image/png" || png.Base64 == "" || png.Text != nil {
+		t.Errorf("png: %+v", png)
+	}
+	if p := redisValue(hex.EncodeToString([]byte("\x89PNG\r\n\x1a\nrest")), false); p.Base64 != "" {
+		t.Error("a list preview carries no image bytes")
+	}
+	bin := redisValue(hex.EncodeToString([]byte{0, 1, 2, 0xff}), true)
+	if bin.Kind != "binary" || bin.Bytes != 4 {
+		t.Errorf("binary: %+v", bin)
+	}
+}
+
+func TestPGFindings(t *testing.T) {
+	h := &PGHealth{MaxConnections: 100, Preload: "pg_stat_statements", StatementsInstalled: true}
+	h.Cache.Hit, h.Cache.Read = 999_000, 1_000 // 99.9%
+	if f := pgFindings(h); len(f) != 1 || f[0].Level != "good" {
+		t.Errorf("a healthy database: %+v", f)
+	}
+	h.Cache.Hit, h.Cache.Read = 180_000, 20_000 // 90%
+	h.Connections.Total, h.Connections.IdleInTransaction = 85, 1
+	h.Tables = append(h.Tables, struct {
+		Schema      string  `json:"schema"`
+		Name        string  `json:"name"`
+		Rows        int64   `json:"rows"`
+		Dead        int64   `json:"dead"`
+		Bytes       int64   `json:"bytes"`
+		DataBytes   int64   `json:"dataBytes"`
+		IndexBytes  int64   `json:"indexBytes"`
+		SeqScans    int64   `json:"seqScans"`
+		IdxScans    int64   `json:"idxScans"`
+		LastVacuum  *string `json:"lastVacuum"`
+		LastAnalyze *string `json:"lastAnalyze"`
+	}{Name: "events", Rows: 10_000, Dead: 5_000})
+	h.StatementsInstalled = false
+	var titles []string
+	for _, f := range pgFindings(h) {
+		titles = append(titles, f.Level+": "+f.Title)
+	}
+	want := []string{
+		"warning: 1 connection is idle in a transaction",
+		"warning: 85 of 100 connections in use",
+		"warning: 1 table needs a vacuum",
+		"warning: 90.0% of reads come from memory",
+		"info: Query statistics are off",
+	}
+	if !reflect.DeepEqual(titles, want) {
+		t.Errorf("got %q", titles)
+	}
+}
+
+func TestRedisFindings(t *testing.T) {
+	h := &RedisHealth{Info: parseRedisInfo("# Memory\r\nused_memory:950\r\nmaxmemory:1000\r\nmaxmemory_policy:noeviction\r\n# Stats\r\nkeyspace_hits:6001\r\nkeyspace_misses:4000\r\nrejected_connections:0\r\n# Persistence\r\nrdb_last_bgsave_status:err\r\n")}
+	var titles []string
+	for _, f := range redisFindings(h) {
+		titles = append(titles, f.Level+": "+f.Title)
+	}
+	want := []string{"critical: The last snapshot failed", "warning: Memory is 95% full", "info: 60.0% of key reads find the key"}
+	if !reflect.DeepEqual(titles, want) {
+		t.Errorf("got %q", titles)
+	}
+}

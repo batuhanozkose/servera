@@ -44,6 +44,12 @@ How to write an entry:
   running), copy the data a last time, point the domains here through Cloudflare, wait for the
   certificates and turn the proxy back on, putting everything back if a step fails; **Move Back**
   reverses it. The import's review lists every custom domain with where it points now.
+- Database tab for Postgres and Redis: browse tables or keys (SCAN, never KEYS), filter and sort,
+  open a row or key in full (JSON indented, images shown, binary described), edit with staged
+  changes applied in one transaction; Query, read-only unless writes are allowed; Health with
+  findings in words and their fixes (vacuum, query statistics, cancel a long query), slowest queries,
+  table sizes and unused indexes. Settings → Database shows the credentials and manages Postgres
+  extensions.
 
 ### Changed
 
@@ -53,6 +59,8 @@ How to write an entry:
 - The Railway import keeps the token, sealed, until the move is finished (it was not stored), for the
   cutover's last copy and pause; finishing the move or "forget the token" drops it.
 - Copying a database from a URL answers with what it verified (counts on both sides).
+- New Postgres databases load `pg_stat_statements` at start, so Health can show the slowest queries.
+- The database password reset moved from Settings → Backups to Settings → Database.
 - When no Cloudflare token is set and a domain's DNS is on Cloudflare, the domain says so and
   offers to connect Cloudflare.
 

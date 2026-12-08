@@ -47,8 +47,9 @@ var templates = []Template{
 		// least one per minute, archive_timeout) is copied to a local archive that the agent
 		// ships off-site. The archive lives on the same volume as the data; the off-site copy
 		// is what protects against losing the disk.
+		// pg_stat_statements is loaded from the start, so Health can show the slowest queries.
 		command: `mkdir -p ` + walArchiveDir + ` && chown postgres:postgres ` + walArchiveDir + ` && exec docker-entrypoint.sh postgres` +
-			` -c wal_level=replica -c archive_mode=on -c archive_timeout=60` +
+			` ` + preloadStatements + ` -c wal_level=replica -c archive_mode=on -c archive_timeout=60` +
 			` -c 'archive_command=test ! -f ` + walArchiveDir + `/%f && cp %p ` + walArchiveDir + `/%f'`,
 		variables: func(slug string) map[string]string {
 			pw := password(32)

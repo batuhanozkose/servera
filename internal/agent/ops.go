@@ -374,6 +374,66 @@ func (r *Runtime) execIn(ctx context.Context, containerName string, cmd []string
 	return insp.ExitCode, nil
 }
 
+// ExecCapture runs a command in a running container and captures its output, for the database
+// browser. The environment and stdin carry the query, never the command line.
+func (r *Runtime) ExecCapture(ctx context.Context, req protocol.ExecCaptureRequest) (*protocol.ExecCaptureResult, error) {
+	if len(req.Cmd) == 0 {
+		return nil, errors.New("no command")
+	}
+	max := req.MaxBytes
+	if max <= 0 || max > 16<<20 {
+		max = 4 << 20
+	}
+	env := make([]string, 0, len(req.Env))
+	for k, v := range req.Env {
+		env = append(env, k+"="+v)
+	}
+	ex, err := r.docker.ExecCreate(ctx, req.Container, client.ExecCreateOptions{
+		Cmd: req.Cmd, Env: env, AttachStdout: true, AttachStderr: true, AttachStdin: req.Stdin != "",
+	})
+	if err != nil {
+		return nil, err
+	}
+	att, err := r.docker.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer att.Close()
+	if req.Stdin != "" {
+		go func() {
+			_, _ = io.WriteString(att.Conn, req.Stdin)
+			_ = att.CloseWrite()
+		}()
+	}
+	stdout, stderr := &cappedBuffer{max: max}, &cappedBuffer{max: 64 << 10}
+	if _, err := stdcopy.StdCopy(stdout, stderr, att.Reader); err != nil {
+		return nil, err
+	}
+	insp, err := r.docker.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return &protocol.ExecCaptureResult{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: insp.ExitCode, Truncated: stdout.over}, nil
+}
+
+// cappedBuffer keeps the first max bytes written to it and notes that there was more.
+type cappedBuffer struct {
+	strings.Builder
+	max  int
+	over bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if room := b.max - b.Len(); room < len(p) {
+		b.over = true
+		if room > 0 {
+			b.Builder.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return b.Builder.Write(p)
+}
+
 // DeleteBackup removes a backup file and its off-site copy. Paths are confined to the
 // backup directory.
 func (r *Runtime) DeleteBackup(ctx context.Context, backupDir string, req protocol.DeleteBackupRequest) error {

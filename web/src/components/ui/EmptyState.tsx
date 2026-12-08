@@ -35,7 +35,7 @@ export function EmptyState({
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="rounded-[10px] bg-danger-soft px-3 py-2.5 text-[13px] text-danger">
+    <div role="alert" className="rounded-[10px] bg-danger-soft px-3 py-2.5 text-[13px] whitespace-pre-line text-danger">
       {message}
       {onRetry && (
         <button type="button" onClick={onRetry} className="ml-2 font-medium underline underline-offset-2">

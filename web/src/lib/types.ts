@@ -1067,3 +1067,146 @@ export interface SetupChecklist {
   dismissed: boolean
 }
 export type SetupItemId = 'backups' | 'recovery-key' | 'notifications' | 'cloudflare' | 'github' | 'project'
+
+// ---- database browser (ADR 0026) ----------------------------------------------------------------
+
+export interface DBTable {
+  schema: string
+  name: string
+  kind: 'table' | 'partitioned' | 'view' | 'materialized' | 'foreign'
+  /** The planner's row estimate; -1 when the table was never analyzed. */
+  estimate: number
+  bytes: number
+  hasPk: boolean
+}
+
+export interface DBColumn {
+  name: string
+  type: string
+  nullable: boolean
+  default: string | null
+  pk: boolean
+  generated: boolean
+}
+
+/** A result: column names and rows of text values; null is NULL. */
+export interface DBResultSet {
+  columns: string[]
+  rows: Array<Array<string | null>>
+  /** Cells shortened for the page, as [row, column]. */
+  cut: Array<[number, number]>
+  truncated: boolean
+  /** The command tag of a statement without rows ("UPDATE 3"). */
+  status?: string
+}
+
+export interface DBRowsPage extends Omit<DBResultSet, 'columns'> {
+  columns: DBColumn[]
+  total: number
+  exact: boolean
+}
+
+export interface DBFilter {
+  c: string
+  op: 'eq' | 'neq' | 'contains' | 'gt' | 'lt' | 'null' | 'notnull'
+  v?: string
+}
+
+export interface DBRowChange {
+  op: 'update' | 'delete' | 'insert'
+  key?: Record<string, string>
+  values?: Record<string, string | null>
+}
+
+export interface DBFinding {
+  level: 'good' | 'info' | 'warning' | 'critical'
+  title: string
+  detail?: string
+  /** vacuum | enable-statements | cancel:<pid> */
+  action?: string
+}
+
+export interface PGHealth {
+  version: string
+  startedAt: string
+  database: string
+  databaseBytes: number
+  maxConnections: number
+  connections: { total: number; active: number; idle: number; idleInTransaction: number; waiting: number }
+  cache: { hit: number; read: number; commits: number; rollbacks: number; deadlocks: number; tempBytes: number }
+  xidAge: number
+  preload: string
+  statementsInstalled: boolean
+  tables: Array<{
+    schema: string
+    name: string
+    rows: number
+    dead: number
+    bytes: number
+    dataBytes: number
+    indexBytes: number
+    seqScans: number
+    idxScans: number
+    lastVacuum: string | null
+    lastAnalyze: string | null
+  }>
+  unusedIndexes: Array<{ schema: string; name: string; table: string; bytes: number }>
+  longQueries: Array<{ pid: number; seconds: number; state: string; query: string }>
+  statements: Array<{ query: string; calls: number; totalMs: number; meanMs: number; rows: number }> | null
+  findings: DBFinding[]
+}
+
+export interface RedisHealth {
+  info: Record<string, Record<string, string>>
+  slowLog: number
+  findings: DBFinding[]
+}
+
+export interface DBExtension {
+  name: string
+  version: string
+  installed: string | null
+  comment: string | null
+}
+
+/** A Redis value as the browser shows it: text, or what kind of bytes it holds. */
+export interface RedisValue {
+  text?: string
+  kind: 'text' | 'binary' | 'image'
+  mime?: string
+  base64?: string
+  bytes: number
+}
+
+export interface RedisKey {
+  key: RedisValue
+  hex: string
+  type: 'string' | 'hash' | 'list' | 'set' | 'zset' | 'stream' | string
+  /** Milliseconds; -1 never expires. */
+  ttl: number
+  size: number
+  preview: RedisValue
+}
+
+export interface RedisKeys {
+  cursor: string
+  total: number
+  keys: RedisKey[]
+}
+
+export interface RedisKeyDetail {
+  type: string
+  ttl: number
+  size: number
+  memory: number
+  value?: RedisValue
+  items?: RedisValue[]
+  fields?: Array<[RedisValue, RedisValue]>
+  entries?: Array<{ id: string; fields: Array<[RedisValue, RedisValue]> }>
+  partial: boolean
+}
+
+export interface DBActionResult {
+  pendingDeploy: boolean
+  message: string
+}

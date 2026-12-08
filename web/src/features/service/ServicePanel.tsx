@@ -12,6 +12,7 @@ import { pendingChanges } from '@/lib/pending'
 import { useDeploy } from '@/lib/queries'
 import { serviceKindLabel } from '@/lib/serviceKind'
 import type { CanvasService, Environment } from '@/lib/types'
+import { DatabaseTab } from '../database/DatabaseTab'
 import { BackupsTab } from './BackupsTab'
 import { BucketTab } from './BucketTab'
 import { ChangesBar } from './ChangesBar'
@@ -43,6 +44,7 @@ function sectionsFor(kind: string): Array<{ id: ServiceTab; label: string }> {
   if (kind === 'database') {
     return [
       { id: 'overview', label: 'Overview' },
+      { id: 'database', label: 'Database' },
       { id: 'backups', label: 'Backups' },
       { id: 'logs', label: 'Logs' },
       { id: 'variables', label: 'Variables' },
@@ -136,7 +138,11 @@ export function ServicePanel({
     <aside
       aria-label={`${service.name} inspector`}
       data-inspector
-      className="absolute top-3 right-3 bottom-3 z-40 flex w-[clamp(540px,44vw,800px)] flex-col overflow-hidden rounded-[22px] bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45),0_0_0_0.5px_var(--border-strong)] animate-slide-in"
+      className={cn(
+        'absolute top-3 right-3 bottom-3 z-40 flex flex-col overflow-hidden rounded-[22px] bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45),0_0_0_0.5px_var(--border-strong)] animate-slide-in transition-[width] duration-300 ease-out',
+        // Data needs room: the Database tab widens the sheet; the canvas stays in view on the left.
+        activeTab === 'database' ? 'w-[clamp(640px,74vw,1320px)]' : 'w-[clamp(540px,44vw,800px)]',
+      )}
     >
       <header className="flex items-center gap-3.5 px-7 pt-6 pb-4">
         <ServiceIcon service={service} source={config.source} size="lg" />
@@ -245,9 +251,14 @@ export function ServicePanel({
             <SettingsTab ctx={ctx} onDeleted={onClose} />
           </TabsContent>
           {service.kind === 'database' && (
-            <TabsContent value="backups" className="h-full overflow-y-auto focus:outline-none">
-              <BackupsTab ctx={ctx} />
-            </TabsContent>
+            <>
+              <TabsContent value="database" className="h-full focus:outline-none">
+                <DatabaseTab ctx={ctx} />
+              </TabsContent>
+              <TabsContent value="backups" className="h-full overflow-y-auto focus:outline-none">
+                <BackupsTab ctx={ctx} />
+              </TabsContent>
+            </>
           )}
         </div>
       </TabsRoot>

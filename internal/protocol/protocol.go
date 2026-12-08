@@ -292,6 +292,7 @@ const (
 	RequestRestoreDrill  = "restore_drill" // restore a backup into a throwaway container and verify it
 	RequestHTTPLogs      = "http_logs"     // recent edge access log entries of a service
 	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
+	RequestExecCapture   = "exec_capture"  // a command in a running container, its output captured (database browser)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -362,6 +363,23 @@ type ImportDBRequest struct {
 	Container string            `json:"container"`
 	Env       map[string]string `json:"env"`
 	SourceURL string            `json:"sourceUrl"`
+}
+
+// ExecCaptureRequest runs a command in a running container with the given environment and
+// stdin, and returns what it printed. Each stream keeps at most MaxBytes (default 4 MiB).
+type ExecCaptureRequest struct {
+	Container string            `json:"container"`
+	Cmd       []string          `json:"cmd"`
+	Env       map[string]string `json:"env,omitempty"`
+	Stdin     string            `json:"stdin,omitempty"`
+	MaxBytes  int               `json:"maxBytes,omitempty"`
+}
+
+type ExecCaptureResult struct {
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	ExitCode  int    `json:"exitCode"`
+	Truncated bool   `json:"truncated"` // stdout was longer than MaxBytes
 }
 
 // ImportDBResult is what an import verified: the rows of each table (documents of each
