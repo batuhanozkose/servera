@@ -151,6 +151,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
 	go s.runDomainChecks(ctx)
+	s.recoverMigrations(ctx)
 	go s.runUpdateChecks(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)

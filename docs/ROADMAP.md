@@ -59,6 +59,10 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Railway importer: plan preview and import of every environment, each with its own services and branches (services, settings, variables with
   references, domains, volumes, databases with their credentials) + database data import from a URL
   ([guide](guides/import-from-railway.md))
+- ✅ Moving from Railway: the move kept with the project, verified data copies (rows counted on both
+  sides), a guided cutover (pause Railway's apps, last copy, DNS through Cloudflare, certificates)
+  with Move Back ([ADR 0025](adr/0025-moving-from-railway.md)); ○ continuous replication until the
+  switch for large databases; ○ automated volume copy of apps
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,
   variables with reference picker, metrics, settings, domains, volumes, backups, data import),
   environments, shared variables, connection lines between services, undeployed-change states, observability dashboards per environment, a central searchable log store per environment, nodes, ⌘K palette, Railway import wizard, dark/light themes

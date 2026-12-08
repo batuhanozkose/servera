@@ -6,7 +6,8 @@
 #     leftover table.
 # After the import the target must hold the source's rows, the role must log in with its own
 # password and read through its grant, the leftover must be gone, and the public schema must be
-# PostgreSQL's default one. A broken source must leave the target untouched.
+# PostgreSQL's default one. The script's verification must count the same rows on both sides. A
+# broken source must leave the target untouched.
 #
 # Usage: scripts/pg-import-test.sh   (needs Docker)
 set -euo pipefail
@@ -34,8 +35,9 @@ src() { docker exec pgimport-src psql -U postgres -v ON_ERROR_STOP=1 -qAtc "$1";
 dst() { docker exec pgimport-dst psql -U postgres -v ON_ERROR_STOP=1 -qAtc "$1"; }
 run_import() { # source-url
   docker exec -e SOURCE_URL="$1" -e POSTGRES_USER=postgres -e POSTGRES_DB=postgres -e POSTGRES_PASSWORD=pw \
-    pgimport-dst sh -c "$SCRIPT" >/dev/null 2>&1
+    pgimport-dst sh -c "$SCRIPT" >"$OUT" 2>/dev/null
 }
+OUT=$(mktemp)
 
 src "CREATE ROLE auth_app LOGIN PASSWORD 'app-secret';
      CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO auth_app;
@@ -68,4 +70,9 @@ ok "the app's role logs in with its own password and reads through its grant"
 [ "$(dst "select pg_get_userbyid(nspowner) || ' ' || has_schema_privilege('auth_app', 'public', 'USAGE') from pg_namespace where nspname = 'public'")" = "pg_database_owner true" ] \
   || fail "the public schema is not PostgreSQL's default"
 ok "the public schema is PostgreSQL's default one"
+
+# The verification lines the agent turns into counts: tables (not partitioned parents), both sides.
+counts=$(grep '^count' "$OUT" | tr '\t' ' ' | sort | tr '\n' '|')
+[ "$counts" = "count auth.keys 1000 1000|count integration.daily_2027_03 1 1|" ] || fail "verification counts: $counts"
+ok "the copy verifies the same rows on both sides"
 echo "postgres import test passed"

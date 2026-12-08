@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""A fake Railway GraphQL API for scripts/import-test.sh.
+"""A fake Railway GraphQL API for scripts/import-test.sh and scripts/migration-test.sh.
 
-It answers the three queries the importer makes (projects, project, environment config) with a
-project shaped like a real one: two environments that share one app (on different branches) and
-otherwise have services of their own. All values are made up.
+It answers the queries the importer makes (projects, project, environment config) with a project
+shaped like a real one: two environments that share one app (on different branches) and otherwise
+have services of their own. A second project, "Shop", is for the move: one app with a custom domain
+and a Postgres whose TCP proxy leads to SHOP_PG (host:port, a real database), with the calls the
+cutover makes (TCP proxies, a service's active deployments, stopping and redeploying them).
+GET /_state says what was called. All values are made up.
 
 Usage: fake-railway.py PORT
 """
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -70,23 +74,82 @@ CONFIG = {
 }
 
 
+SHOP, SHOP_ENV = "proj-shop", "env-shop"
+SHOP_SERVICES = {"svc-shop-web": "shop", "svc-shop-pg": "Postgres"}
+SHOP_CONFIG = {
+    "sharedVariables": {},
+    "services": {
+        "svc-shop-web": {
+            "source": {"image": "traefik/whoami:v1.10"},
+            "networking": {
+                "customDomains": {"api.example.com": {"port": 80}},
+                "serviceDomains": {"shop-production.up.railway.app": {"port": 80}},
+            },
+            "variables": {"DATABASE_URL": {"value": "${{Postgres.DATABASE_URL}}"}},
+        },
+        "svc-shop-pg": pg("shop-secret"),
+    },
+}
+STATE = {"proxy": False, "patches": 0, "stopped": [], "redeployed": []}
+
+
+def shop(q, var):
+    if "tcpProxies" in q:
+        host, port = os.environ.get("SHOP_PG", "host.docker.internal:55432").split(":")
+        on = STATE["proxy"] and var.get("s") == "svc-shop-pg"
+        return {"tcpProxies": [{"applicationPort": 5432, "domain": host, "proxyPort": int(port), "deletedAt": None}] if on else []}
+    if "environmentPatchCommit" in q:
+        STATE["patches"] += 1
+        proxies = var["p"]["services"]["svc-shop-pg"]["networking"]["tcpProxies"]
+        STATE["proxy"] = proxies["5432"] is not None
+        return {"environmentPatchCommit": "commit"}
+    if "serviceInstance(" in q:
+        running = var["s"] == "svc-shop-web" and "dep-web" not in STATE["stopped"]
+        return {"serviceInstance": {"activeDeployments": [{"id": "dep-web", "status": "SUCCESS"}] if running else []}}
+    if "deploymentStop" in q:
+        STATE["stopped"].append(var["id"])
+        return {"deploymentStop": True}
+    if "deploymentRedeploy" in q:
+        STATE["stopped"] = [x for x in STATE["stopped"] if x != var["id"]]
+        STATE["redeployed"].append(var["id"])
+        return {"deploymentRedeploy": {"id": var["id"] + "-again"}}
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        out = json.dumps(STATE).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         q, var = body["query"], body.get("variables") or {}
         envs = {"edges": [{"node": {"id": DEV, "name": "development"}}, {"node": {"id": PROD, "name": "production"}}]}
         svcs = {"edges": [{"node": {"id": k, "name": v, "icon": ""}} for k, v in SERVICES.items()]}
+        shop_envs = {"edges": [{"node": {"id": SHOP_ENV, "name": "production"}}]}
+        shop_svcs = {"edges": [{"node": {"id": k, "name": v, "icon": ""}} for k, v in SHOP_SERVICES.items()]}
         if "projects" in q:
-            data = {"projects": {"edges": [{"node": {"id": PROJECT, "name": "Webapp", "description": "", "environments": envs, "services": svcs}}]}}
+            data = {"projects": {"edges": [
+                {"node": {"id": PROJECT, "name": "Webapp", "description": "", "environments": envs, "services": svcs}},
+                {"node": {"id": SHOP, "name": "Shop", "description": "", "environments": shop_envs, "services": shop_svcs}},
+            ]}}
+        elif "project(" in q and var.get("id") == SHOP:
+            data = {"project": {"id": SHOP, "name": "Shop", "description": "", "environments": shop_envs, "services": shop_svcs}}
         elif "project(" in q:
             data = {"project": {"id": PROJECT, "name": "Webapp", "description": "", "environments": envs, "services": svcs}}
+        elif "environment(" in q and var.get("id") == SHOP_ENV:
+            data = {"environment": {"config": SHOP_CONFIG}}
         elif "environment(" in q:
             data = {"environment": {"config": CONFIG[var["id"]]}}
         else:
-            data = None
+            data = shop(q, var)
         out = json.dumps({"data": data} if data else {"errors": [{"message": "unsupported query"}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

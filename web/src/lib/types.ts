@@ -754,6 +754,87 @@ export interface ImportPlan {
   /** The main environment (production, else the first) comes first. */
   environments: ImportEnvPlan[]
   checklist: string[]
+  /** Custom domains and where their DNS points now (the preview only). */
+  domains?: ImportDomain[]
+}
+
+/** A custom domain in the import preview. The import never changes DNS. */
+export interface ImportDomain {
+  hostname: string
+  service: string
+  environment: string
+  state: DomainDNSState
+  provider?: string
+  dnsHost?: string
+  /** The connected Cloudflare token can edit its zone: the cutover can switch it. */
+  cloudflare: boolean
+}
+
+/** GET /projects/{id}/migration: a move from Railway, kept until it is finished (ADR 0025). */
+export interface Migration {
+  id: UUID
+  projectId: UUID
+  source: 'railway'
+  railwayProjectId: string
+  railwayProjectName: string
+  /** The Railway token is still kept (dropped when the move is finished). */
+  hasToken: boolean
+  environments: MigrationEnv[]
+  createdAt: ISODate
+  finishedAt?: ISODate
+}
+
+export interface MigrationEnv {
+  railwayId: string
+  name: string
+  environmentId: UUID
+  services: Array<{ railwayId: string; serviceId: UUID; name: string; kind: 'app' | 'database'; engine?: 'postgres' | 'mongo' | 'redis' }>
+  copies: MigrationCopy[]
+  cutover?: Cutover
+}
+
+export interface MigrationCopy {
+  serviceId: UUID
+  state: 'running' | 'done' | 'failed'
+  startedAt: ISODate
+  finishedAt?: ISODate
+  error?: string
+  /** Rows per table (documents per collection, keys) on Railway and here; -1 = not counted. */
+  counts: Array<{ name: string; source: number; target: number }>
+}
+
+export type CutoverState = 'running' | 'switched' | 'failed' | 'moving-back' | 'moved-back'
+
+export interface Cutover {
+  state: CutoverState
+  pause: boolean
+  startedAt: ISODate
+  finishedAt?: ISODate
+  steps: Array<{ id: string; title: string; state: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; detail?: string }>
+  domains: Array<{ domainId: UUID; hostname: string; mode: 'cloudflare' | 'manual'; proxy: boolean; switched: boolean }>
+  stopped: string[]
+  error?: string
+}
+
+/** GET /projects/{id}/migration/cutover: what the cutover would do. */
+export interface CutoverPlan {
+  environment: string
+  hasToken: boolean
+  apps: string[]
+  databases: string[]
+  domains: Array<{
+    domainId: UUID
+    hostname: string
+    service: string
+    state: DomainDNSState
+    provider?: string
+    mode: 'cloudflare' | 'manual' | 'here'
+    plan?: CloudflarePlan
+    records?: DNSRecord[]
+    proxy: boolean
+    note?: string
+  }>
+  blocker?: string
 }
 
 export interface ImportRequest {

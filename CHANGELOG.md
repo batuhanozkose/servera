@@ -38,12 +38,21 @@ How to write an entry:
   variable that does not resolve or still names a Railway address, an app with no source) shows as
   an amber triangle on the service card, in the service Overview and in the top bar. Each item says
   what to do and opens the place where it is done.
+- Moving from Railway: an imported project shows the move as a panel on its canvas, step by step,
+  until you finish it. Every data copy is verified (rows, documents or keys counted on Railway and
+  here). **Switch…** does the cutover in one confirmed step: pause the Railway apps (or keep them
+  running), copy the data a last time, point the domains here through Cloudflare, wait for the
+  certificates and turn the proxy back on, putting everything back if a step fails; **Move Back**
+  reverses it. The import's review lists every custom domain with where it points now.
 
 ### Changed
 
 - A project with a failed service says "1 failed" (it said "1 needs attention"), and the Projects
   filter is "N failing"; "attention" now means only the amber items above.
 - Amber is a deeper, more yellow tone on the light appearance, so it no longer looks like red.
+- The Railway import keeps the token, sealed, until the move is finished (it was not stored), for the
+  cutover's last copy and pause; finishing the move or "forget the token" drops it.
+- Copying a database from a URL answers with what it verified (counts on both sides).
 - When no Cloudflare token is set and a domain's DNS is on Cloudflare, the domain says so and
   offers to connect Cloudflare.
 
@@ -58,6 +67,9 @@ How to write an entry:
 
 ### Fixed
 
+- Copying a MongoDB database (from Railway or a URL) failed at once: the copy ran under a shell
+  without `pipefail`. Note that a MongoDB copy brings the source's users too, so the copy answers to
+  the source's credentials (the same ones after a Railway import).
 - Importing from Railway, every project of a real account was moved and checked end to end, and
   these now come over faithfully:
   - Redis data (copied by replication, every key type with its expiry), next to Postgres and MongoDB;

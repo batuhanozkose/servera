@@ -132,7 +132,14 @@ func (s *Server) cloudflareDomain(r *http.Request) (cfDomainCtx, error) {
 	if x.d, err = s.store.GetDomain(r.Context(), id); err != nil {
 		return x, err
 	}
-	sv, err := s.store.GetService(r.Context(), x.d.ServiceID)
+	return s.cloudflareDomainFor(r.Context(), x.d)
+}
+
+// cloudflareDomainFor loads what setting a custom domain up through Cloudflare needs; the caller
+// has checked who asks.
+func (s *Server) cloudflareDomainFor(ctx context.Context, d Domain) (cfDomainCtx, error) {
+	x := cfDomainCtx{d: d}
+	sv, err := s.store.GetService(ctx, x.d.ServiceID)
 	if err != nil {
 		return x, err
 	}
@@ -140,13 +147,13 @@ func (s *Server) cloudflareDomain(r *http.Request) (cfDomainCtx, error) {
 	if x.d.Kind != "custom" {
 		return x, badRequest("only custom domains are set up in Cloudflare")
 	}
-	if x.c, err = s.cloudflare(r.Context()); err != nil {
+	if x.c, err = s.cloudflare(ctx); err != nil {
 		return x, err
 	}
 	if x.c == nil {
 		return x, badRequest(errNoCloudflare.Error())
 	}
-	zs, err := s.cloudflareZones(r.Context(), x.c)
+	zs, err := s.cloudflareZones(ctx, x.c)
 	if err != nil {
 		return x, err
 	}
@@ -154,7 +161,7 @@ func (s *Server) cloudflareDomain(r *http.Request) (cfDomainCtx, error) {
 	if x.zone, ok = zoneFor(zs, x.d.Hostname); !ok {
 		return x, badRequest(fmt.Sprintf("the Cloudflare token cannot edit a zone that holds %s", x.d.Hostname))
 	}
-	all, err := s.store.ListDomains(r.Context(), x.d.ServiceID, x.d.EnvironmentID)
+	all, err := s.store.ListDomains(ctx, x.d.ServiceID, x.d.EnvironmentID)
 	if err != nil {
 		return x, err
 	}
@@ -165,7 +172,7 @@ func (s *Server) cloudflareDomain(r *http.Request) (cfDomainCtx, error) {
 			break
 		}
 	}
-	if x.targets, err = s.cfTargets(x.d, generated, s.publicAddrs(r.Context())); err != nil {
+	if x.targets, err = s.cfTargets(x.d, generated, s.publicAddrs(ctx)); err != nil {
 		return x, badRequest(err.Error())
 	}
 	return x, nil
@@ -233,23 +240,45 @@ func (s *Server) applyDomainCloudflare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !p.Done {
-		created, previous, err := applyCloudflare(r.Context(), x.c, x.zone.ID, p)
-		if err != nil {
-			s.fail(w, fmt.Errorf("nothing was changed: %w", err))
-			return
-		}
-		st := &DomainCloudflare{Zone: x.zone.Name, ZoneID: x.zone.ID, AppliedAt: time.Now().UTC(), Created: created, Previous: previous}
-		if x.d.Cloudflare != nil && len(x.d.Cloudflare.Previous) > 0 {
-			st.Previous = x.d.Cloudflare.Previous // Move Back goes to how it was before Servera, not in between
-		}
-		if err := s.store.SaveDomainCloudflare(r.Context(), x.d.ID, st); err != nil {
+		if err := s.applyDomainPlan(r.Context(), &x, p); err != nil {
 			s.fail(w, err)
 			return
 		}
-		x.d.Cloudflare = st
 		s.audit(r, &x.project, "domain.cloudflare.apply", "domain", &x.d.ID, map[string]any{"hostname": x.d.Hostname, "changes": p.Changes})
 	}
 	s.respondDomain(w, r, x.d)
+}
+
+// applyDomainPlan carries out a reviewed plan and records the setup with the domain.
+func (s *Server) applyDomainPlan(ctx context.Context, x *cfDomainCtx, p CloudflarePlan) error {
+	created, previous, err := applyCloudflare(ctx, x.c, x.zone.ID, p)
+	if err != nil {
+		return fmt.Errorf("nothing was changed: %w", err)
+	}
+	st := &DomainCloudflare{Zone: x.zone.Name, ZoneID: x.zone.ID, AppliedAt: time.Now().UTC(), Created: created, Previous: previous}
+	if x.d.Cloudflare != nil && len(x.d.Cloudflare.Previous) > 0 {
+		st.Previous = x.d.Cloudflare.Previous // Move Back goes to how it was before Servera, not in between
+	}
+	if err := s.store.SaveDomainCloudflare(ctx, x.d.ID, st); err != nil {
+		return err
+	}
+	x.d.Cloudflare = st
+	return nil
+}
+
+// revertDomain is Move Back for one domain: the records Servera replaced come back.
+func (s *Server) revertDomain(ctx context.Context, x *cfDomainCtx) error {
+	if x.d.Cloudflare == nil {
+		return nil
+	}
+	if err := revertCloudflare(ctx, x.c, *x.d.Cloudflare); err != nil {
+		return err
+	}
+	if err := s.store.SaveDomainCloudflare(ctx, x.d.ID, nil); err != nil {
+		return err
+	}
+	x.d.Cloudflare = nil
+	return nil
 }
 
 // POST /domains/{domainID}/cloudflare/revert: Move Back.
@@ -263,16 +292,12 @@ func (s *Server) revertDomainCloudflare(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, "this domain was not set up through Cloudflare by Servera")
 		return
 	}
-	if err := revertCloudflare(r.Context(), x.c, *x.d.Cloudflare); err != nil {
+	restored := x.d.Cloudflare.Previous
+	if err := s.revertDomain(r.Context(), &x); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if err := s.store.SaveDomainCloudflare(r.Context(), x.d.ID, nil); err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.audit(r, &x.project, "domain.cloudflare.revert", "domain", &x.d.ID, map[string]any{"hostname": x.d.Hostname, "restored": x.d.Cloudflare.Previous})
-	x.d.Cloudflare = nil
+	s.audit(r, &x.project, "domain.cloudflare.revert", "domain", &x.d.ID, map[string]any{"hostname": x.d.Hostname, "restored": restored})
 	s.respondDomain(w, r, x.d)
 }
 
@@ -299,26 +324,33 @@ func (s *Server) proxyDomainCloudflare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "turn the proxy on once the domain is Live, so the certificate is in place")
 		return
 	}
-	st := *x.d.Cloudflare
-	for i, cr := range st.Created {
-		now, err := x.c.record(r.Context(), st.ZoneID, cr.ID)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		now.Proxied = in.Proxied
-		out, err := x.c.update(r.Context(), st.ZoneID, now)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		st.Created[i] = out
-	}
-	if err := s.store.SaveDomainCloudflare(r.Context(), x.d.ID, &st); err != nil {
+	if err := s.setDomainProxy(r.Context(), &x, in.Proxied); err != nil {
 		s.fail(w, err)
 		return
 	}
-	x.d.Cloudflare = &st
 	s.audit(r, &x.project, "domain.cloudflare.proxy", "domain", &x.d.ID, map[string]any{"hostname": x.d.Hostname, "proxied": in.Proxied})
 	s.respondDomain(w, r, x.d)
+}
+
+// setDomainProxy turns Cloudflare's proxy on or off for the records Servera created.
+func (s *Server) setDomainProxy(ctx context.Context, x *cfDomainCtx, on bool) error {
+	st := *x.d.Cloudflare
+	st.Created = append([]cfRecord(nil), st.Created...)
+	for i, cr := range st.Created {
+		now, err := x.c.record(ctx, st.ZoneID, cr.ID)
+		if err != nil {
+			return err
+		}
+		now.Proxied = on
+		out, err := x.c.update(ctx, st.ZoneID, now)
+		if err != nil {
+			return err
+		}
+		st.Created[i] = out
+	}
+	if err := s.store.SaveDomainCloudflare(ctx, x.d.ID, &st); err != nil {
+		return err
+	}
+	x.d.Cloudflare = &st
+	return nil
 }

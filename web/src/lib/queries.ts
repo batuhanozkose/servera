@@ -1,6 +1,6 @@
 // Query keys and TanStack Query hooks for every API resource.
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './api'
+import { api, isApiError } from './api'
 import type { Backup, Canvas, Service, ServiceConfig, UUID, VariablesPatch } from './types'
 
 export const keys = {
@@ -14,6 +14,7 @@ export const keys = {
   projects: ['projects'] as const,
   project: (id: UUID) => ['project', id] as const,
   canvas: (projectId: UUID, envId: UUID) => ['canvas', projectId, envId] as const,
+  migration: (projectId: UUID) => ['project', projectId, 'migration'] as const,
   sharedVariables: (projectId: UUID, envId: UUID) => ['shared-variables', projectId, envId] as const,
   service: (id: UUID) => ['service', id] as const,
   serviceScoped: (id: UUID, envId: UUID) => ['service', id, envId] as const,
@@ -53,6 +54,20 @@ export const useCanvas = (projectId: UUID, envId: UUID | undefined) =>
     queryFn: () => api.canvas(projectId, envId as UUID),
     enabled: !!envId,
     refetchInterval: 3000,
+  })
+
+/** The project's move from Railway, if it has one; polled while a copy or the cutover runs. */
+export const useMigration = (projectId: UUID) =>
+  useQuery({
+    queryKey: keys.migration(projectId),
+    queryFn: () => api.migration(projectId).catch((e: unknown) => (isApiError(e) && e.status === 404 ? null : Promise.reject(e))),
+    refetchInterval: (q) => {
+      const m = q.state.data
+      const busy = m?.environments.some(
+        (e) => e.copies.some((c) => c.state === 'running') || e.cutover?.state === 'running' || e.cutover?.state === 'moving-back',
+      )
+      return busy ? 2000 : 15000
+    },
   })
 
 export const useServiceConfig = (id: UUID, envId: UUID) =>

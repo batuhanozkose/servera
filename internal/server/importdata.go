@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,65 +21,92 @@ import (
 // API, streams the database into Servera over TLS, and removes the proxy again, whatever
 // happens. The token lives in memory for the duration of the copy only.
 
-// startImportDataCopy starts the copy of every imported Postgres, MongoDB and Redis service and returns
-// their names.
-func (s *Server) startImportDataCopy(token string, plan *ImportPlan, res *ImportResult) []string {
-	svcs, err := s.store.ListServices(context.Background(), res.Project.ID)
-	if err != nil {
-		return nil
-	}
-	byName := map[string]Service{}
-	for _, sv := range svcs {
-		byName[sv.Name] = sv
-	}
+// startImportDataCopy starts the copy of every Postgres, MongoDB and Redis database of the move,
+// in every environment, and returns their names.
+func (s *Server) startImportDataCopy(token string, m *Migration) []string {
 	var names []string
-	for ei, ep := range plan.Environments {
-		if ei >= len(res.Environments) {
-			break
-		}
-		env := res.Environments[ei]
-		for _, sp := range ep.Services {
-			engine := engineOf(sp.Template)
-			sv, ok := byName[sp.Name]
-			if !ok || sp.Kind != "database" || (engine != "postgres" && engine != "mongo" && engine != "redis") {
+	for _, env := range m.Environments {
+		for _, ms := range env.Services {
+			if ms.Engine == "" {
 				continue
 			}
-			if len(plan.Environments) > 1 {
-				names = append(names, sv.Name+" ("+env.Name+")")
+			if len(m.Environments) > 1 {
+				names = append(names, ms.Name+" ("+env.Name+")")
 			} else {
-				names = append(names, sv.Name)
+				names = append(names, ms.Name)
 			}
-			go func(rwEnvID string, sp ImportServicePlan, sv Service, envID uuid.UUID, engine string) {
+			go func(env MigrationEnv, ms MigrationService) {
 				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
 				defer cancel()
-				c := &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
-				if err := s.copyFromRailway(ctx, c, rwEnvID, sp.RailwayID, sv, envID, engine); err != nil {
-					s.importLog(ctx, sv, envID, "✖ Copying data from Railway failed: %v", err)
-					s.log.Warn("import: data copy failed", "service", sv.Name, "err", err)
-				}
-			}(ep.RailwayID, sp, sv, env.ID, engine)
+				_ = s.copyService(ctx, newRailwayClient(token), m.ProjectID, env, ms)
+			}(env, ms)
 		}
 	}
 	return names
 }
 
-func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID, rwServiceID string, sv Service, envID uuid.UUID, engine string) error {
+func newRailwayClient(token string) *railwayClient {
+	return &railwayClient{token: token, http: &http.Client{Timeout: 60 * time.Second}}
+}
+
+// copyService copies one database from Railway and records the copy, and what it verified, with
+// the move.
+func (s *Server) copyService(ctx context.Context, c *railwayClient, projectID uuid.UUID, env MigrationEnv, ms MigrationService) error {
+	record := func(fn func(cp *MigrationCopy)) {
+		_, err := s.store.UpdateMigration(context.WithoutCancel(ctx), projectID, func(m *Migration) error {
+			if e := m.env(env.EnvironmentID); e != nil {
+				fn(e.copy(ms.ServiceID))
+			}
+			return nil
+		})
+		if err != nil {
+			s.log.Warn("migration: record copy", "service", ms.Name, "err", err)
+		}
+	}
+	record(func(cp *MigrationCopy) {
+		*cp = MigrationCopy{ServiceID: ms.ServiceID, State: "running", StartedAt: time.Now().UTC(), Counts: []protocol.ImportCount{}}
+	})
+	sv, err := s.store.GetService(ctx, ms.ServiceID)
+	var counts []protocol.ImportCount
+	if err == nil {
+		counts, err = s.copyFromRailway(ctx, c, env.RailwayID, ms.RailwayID, sv, env.EnvironmentID, ms.Engine)
+		if err != nil {
+			s.importLog(ctx, sv, env.EnvironmentID, "✖ Copying data from Railway failed: %v", err)
+		}
+	}
+	if err != nil {
+		s.log.Warn("import: data copy failed", "service", ms.Name, "err", err)
+	}
+	record(func(cp *MigrationCopy) {
+		now := time.Now().UTC()
+		cp.FinishedAt, cp.State, cp.Counts = &now, "done", counts
+		if cp.Counts == nil {
+			cp.Counts = []protocol.ImportCount{}
+		}
+		if err != nil {
+			cp.State, cp.Error = "failed", err.Error()
+		}
+	})
+	return err
+}
+
+func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID, rwServiceID string, sv Service, envID uuid.UUID, engine string) ([]protocol.ImportCount, error) {
 	port := map[string]int{"postgres": 5432, "mongo": 27017, "redis": 6379}[engine]
 	s.importLog(ctx, sv, envID, "Waiting for %s to run before copying its data from Railway", sv.Name)
 	dep, err := s.waitActive(ctx, sv.ID, envID, 15*time.Minute)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// A proxy that already exists stays; one Servera opens is closed again.
 	host, proxyPort, existed, err := c.tcpProxy(ctx, rwEnvID, rwServiceID, port)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !existed {
 		s.importLog(ctx, sv, envID, "Opening a temporary TCP proxy on Railway")
 		if err := c.setTCPProxy(ctx, rwEnvID, rwServiceID, port, true); err != nil {
-			return fmt.Errorf("open a TCP proxy on Railway: %w", err)
+			return nil, fmt.Errorf("open a TCP proxy on Railway: %w", err)
 		}
 		defer func() {
 			// Removed even when the copy failed or the context ended.
@@ -91,17 +119,17 @@ func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID,
 			s.importLog(cctx, sv, envID, "Removed the temporary TCP proxy on Railway")
 		}()
 		if host, proxyPort, err = c.waitTCPProxy(ctx, rwEnvID, rwServiceID, port); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	denv, err := s.store.DeploymentEnv(ctx, dep.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	source := sourceURL(engine, denv, host, proxyPort)
 	if source == "" {
-		return errors.New("the database's user and password variables are missing")
+		return nil, errors.New("the database's user and password variables are missing")
 	}
 	if engine == "redis" {
 		// Railway's Redis proxy speaks plain TCP, as its own REDIS_PUBLIC_URL does.
@@ -110,14 +138,56 @@ func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID,
 		s.importLog(ctx, sv, envID, "Copying data from Railway (encrypted connection)")
 	}
 	start := time.Now()
-	if err := s.copyDatabase(ctx, sv, envID, source); err != nil {
-		return err
+	res, err := s.copyDatabase(ctx, sv, envID, source)
+	if err != nil {
+		return nil, err
 	}
 	s.importLog(ctx, sv, envID, "✔ Data copied from Railway in %s", time.Since(start).Round(time.Second))
+	if line := countsSummary(engine, res.Counts); line != "" {
+		s.importLog(ctx, sv, envID, "%s", line)
+	}
 	if names := s.redeployReferencing(ctx, sv, envID, "data-import"); len(names) > 0 {
 		s.importLog(ctx, sv, envID, "Restarting the services that use it: %v", names)
 	}
-	return nil
+	return res.Counts, nil
+}
+
+// countsSummary says what a copy verified, in one line for the log.
+func countsSummary(engine string, counts []protocol.ImportCount) string {
+	if len(counts) == 0 {
+		return ""
+	}
+	unit := map[string]string{"postgres": "table", "mongo": "collection", "redis": "database"}[engine]
+	items := map[string]string{"postgres": "row", "mongo": "document", "redis": "key"}[engine]
+	var total int64
+	var differ []string
+	unknown := 0
+	for _, c := range counts {
+		if c.Target >= 0 {
+			total += c.Target
+		}
+		switch {
+		case c.Source < 0 || c.Target < 0:
+			unknown++
+		case c.Source != c.Target:
+			differ = append(differ, fmt.Sprintf("%s (%d on Railway, %d here)", c.Name, c.Source, c.Target))
+		}
+	}
+	head := fmt.Sprintf("%s, %s", plural(len(counts), unit), plural(int(total), items))
+	switch {
+	case len(differ) > 0:
+		return fmt.Sprintf("✖ Verified %s: %d differ from Railway: %s. Copy again once nothing writes to Railway.", head, len(differ), strings.Join(differ, "; "))
+	case unknown > 0:
+		return fmt.Sprintf("Verified %s: %d could not be counted on both sides.", head, unknown)
+	}
+	return fmt.Sprintf("✔ Verified %s: the same as on Railway", head)
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
 }
 
 // sourceURL is the connection URL of the Railway database through its proxy. The importer
@@ -173,23 +243,31 @@ func (s *Server) waitActive(ctx context.Context, serviceID, envID uuid.UUID, lim
 	}
 }
 
-// copyDatabase replaces a database's contents with a dump of sourceURL, after a safety backup.
-func (s *Server) copyDatabase(ctx context.Context, sv Service, envID uuid.UUID, sourceURL string) error {
+// copyDatabase replaces a database's contents with a dump of sourceURL, after a safety backup,
+// and returns what the agent verified (nothing from an older agent).
+func (s *Server) copyDatabase(ctx context.Context, sv Service, envID uuid.UUID, sourceURL string) (*protocol.ImportDBResult, error) {
 	engine := engineOf(sv.Template)
 	dep, err := s.store.ActiveDeployment(ctx, sv.ID, envID)
 	if err != nil || dep.NodeID == nil {
-		return errors.New("the database is not running")
+		return nil, errors.New("the database is not running")
 	}
 	if _, err := s.runBackup(ctx, sv.ID, envID, "pre-restore"); err != nil {
-		return fmt.Errorf("safety backup failed, nothing was copied: %w", err)
+		return nil, fmt.Errorf("safety backup failed, nothing was copied: %w", err)
 	}
 	denv, err := s.store.DeploymentEnv(ctx, dep.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestImportDB, protocol.ImportDBRequest{
+	res := &protocol.ImportDBResult{}
+	if err := s.hub.RequestOK(ctx, *dep.NodeID, protocol.RequestImportDB, protocol.ImportDBRequest{
 		Engine: engine, Container: workloadName(sv.Slug, dep.ID, 0), Env: denv, SourceURL: sourceURL,
-	}, nil, nil)
+	}, nil, res); err != nil {
+		return nil, err
+	}
+	if res.Counts == nil {
+		res.Counts = []protocol.ImportCount{}
+	}
+	return res, nil
 }
 
 // importLog writes a progress line into the service's latest deployment log.

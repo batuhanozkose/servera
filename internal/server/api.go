@@ -34,6 +34,8 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errNoMigration):
+		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, ErrConflict):
@@ -48,6 +50,11 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 			writeError(w, http.StatusUnprocessableEntity, ve.Error())
 			return
 		}
+		var conflict conflictError
+		if errors.As(err, &conflict) {
+			writeError(w, http.StatusConflict, conflict.Error())
+			return
+		}
 		var ce cfAPIError
 		if errors.As(err, &ce) {
 			writeError(w, http.StatusBadGateway, err.Error())
@@ -59,6 +66,9 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 }
 
 type validationError struct{ error }
+
+// conflictError is a request the current state does not allow; its message says why (409).
+type conflictError struct{ error }
 
 var errForbidden = errors.New("forbidden")
 
@@ -217,6 +227,13 @@ func (s *Server) routes() http.Handler {
 			r.Delete("/projects/{projectID}/favorite", s.setFavorite(false))
 			r.Post("/projects/{projectID}/environments", s.createEnvironment)
 			r.Get("/projects/{projectID}/canvas", s.canvas)
+			r.Get("/projects/{projectID}/migration", s.getMigration)
+			r.Get("/projects/{projectID}/migration/cutover", s.getCutoverPlan)
+			r.Post("/projects/{projectID}/migration/cutover", s.postCutover)
+			r.Post("/projects/{projectID}/migration/move-back", s.postMoveBack)
+			r.Post("/projects/{projectID}/migration/copy", s.postMigrationCopy)
+			r.Post("/projects/{projectID}/migration/finish", s.finishMigration)
+			r.Delete("/projects/{projectID}/migration/token", s.forgetMigrationToken)
 			r.Get("/projects/{projectID}/observability", s.observabilitySeries)
 			r.Get("/projects/{projectID}/observability/usage", s.observabilityUsage)
 			r.Get("/projects/{projectID}/observability/http-logs", s.observabilityHTTPLogs)
@@ -1775,9 +1792,10 @@ func (s *Server) importData(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, &sv.ProjectID, "database.import", "service", &sv.ID, nil) // the URL holds credentials: not logged
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Hour)
 	defer cancel()
-	if err := s.copyDatabase(ctx, sv, env.ID, in.SourceURL); err != nil {
+	res, err := s.copyDatabase(ctx, sv, env.ID, in.SourceURL)
+	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, res)
 }

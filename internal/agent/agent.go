@@ -390,7 +390,7 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 	case protocol.RequestImportDB:
 		var p protocol.ImportDBRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
-			err = a.runtime.ImportDB(ctx, p)
+			data, err = a.runtime.ImportDB(ctx, p)
 		}
 	case protocol.RequestInspectImage:
 		var p protocol.InspectImageRequest

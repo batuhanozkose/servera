@@ -11,6 +11,7 @@ import { isTypingTarget, modKey } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
 import { ServicePanel } from '../service/ServicePanel'
 import { CommandPalette } from './CommandPalette'
+import { MigrationPanel } from './MigrationPanel'
 import { PendingChangesBar } from './PendingChangesBar'
 import { ProjectCanvas } from './ProjectCanvas'
 
@@ -91,12 +92,21 @@ export function ProjectPage() {
           </Button>
         </div>
         {env && (
-          <PendingChangesBar
-            projectId={projectId}
-            environmentId={env.id}
-            services={services}
-            onSelect={(id) => selectService(id, 'overview')}
-          />
+          // The left column: changes waiting for a deploy, then the move from Railway.
+          <div className="pointer-events-none absolute top-4 left-4 z-30 flex flex-col items-start gap-2">
+            <PendingChangesBar
+              projectId={projectId}
+              environmentId={env.id}
+              services={services}
+              onSelect={(id) => selectService(id, 'overview')}
+            />
+            <MigrationPanel
+              projectId={projectId}
+              environment={env}
+              services={services}
+              onSelect={(id) => selectService(id, 'overview')}
+            />
+          </div>
         )}
         {canvas.isError ? (
           <div className="p-8">

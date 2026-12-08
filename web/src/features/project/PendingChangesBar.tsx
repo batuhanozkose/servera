@@ -75,7 +75,7 @@ export function PendingChangesBar({
   return (
     <div
       role="status"
-      className="absolute top-4 left-4 z-30 flex items-center gap-2 rounded-[14px] bg-[color-mix(in_srgb,var(--change)_8%,var(--material))] py-1.5 pr-1.5 pl-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--change)_45%,transparent),0_14px_40px_-12px_color-mix(in_srgb,var(--change)_50%,transparent)] backdrop-blur-xl backdrop-saturate-150 animate-rise"
+      className="pointer-events-auto flex items-center gap-2 rounded-[14px] bg-[color-mix(in_srgb,var(--change)_8%,var(--material))] py-1.5 pr-1.5 pl-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--change)_45%,transparent),0_14px_40px_-12px_color-mix(in_srgb,var(--change)_50%,transparent)] backdrop-blur-xl backdrop-saturate-150 animate-rise"
     >
       <p className="mr-3 text-[14px] font-semibold whitespace-nowrap text-change">
         Apply {pluralize(total, 'change')}

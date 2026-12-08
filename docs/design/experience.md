@@ -309,6 +309,25 @@ canvas; things already handled elsewhere (a domain waiting for its first check, 
 certificate being issued) are not listed. A failure is never called "attention": a project with a
 failed service says "1 failed".
 
+### Moving from Railway
+
+An imported project carries its move until the person finishes it: **Moving from Railway**, a
+floating sheet at the canvas's top left (under the changes bar), for the environment in view. It folds
+into a pill ("Moving from Railway · 3 of 5"), remembered per project. Its steps are a vertical line of
+marks (done green with a check, the current one ringed, work in progress amber and pulsing, a failure
+red) and each is read from the real state, never ticked by hand: Services and settings, Copy the data
+(each database with what its copy verified, "12 tables, 3,401 rows, the same as on Railway"), Check
+the services, Switch traffic (each domain with its state), Remove the project on Railway (a link to
+Railway and **Finish**).
+
+**Switch…** opens one confirmation that shows everything before anything happens: the choice for
+Railway's apps (*Pause them*, recommended, or *Keep them running*, each saying what it costs), the
+steps in order, and every domain with its exact DNS change, or the record to create by hand. While it
+runs, the panel lists its steps live; a failure says what happened and that everything was put back.
+After the switch, **Move Back** sits next to the result. The import's review step shows the same
+domain table before anything is created: where each domain points now, and how it will be switched.
+([guide](../guides/import-from-railway.md#moving-from-railway-the-panel))
+
 ### Destroy
 
 Deleting asks for the name only for things with data (projects, environments, databases, buckets),

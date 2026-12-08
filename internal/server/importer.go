@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -169,6 +170,21 @@ type ImportPlan struct {
 	ProjectName  string           `json:"projectName"`
 	Environments []*ImportEnvPlan `json:"environments"`
 	Checklist    []string         `json:"checklist"`
+	// Domains are the custom domains, with where their DNS points now (only in the preview).
+	Domains []ImportDomain `json:"domains"`
+}
+
+// ImportDomain is a custom domain in the preview: where it points now, and whether Servera can
+// switch it later through Cloudflare. The import itself never changes DNS.
+type ImportDomain struct {
+	Hostname    string `json:"hostname"`
+	Service     string `json:"service"`
+	Environment string `json:"environment"`
+	State       string `json:"state"`
+	Provider    string `json:"provider,omitempty"`
+	DNSHost     string `json:"dnsHost,omitempty"`
+	// Cloudflare: the connected Cloudflare token can edit its zone.
+	Cloudflare bool `json:"cloudflare"`
 }
 
 // ImportEnvPlan is one Railway environment. Railway lets a service live in some environments
@@ -304,13 +320,11 @@ func planEnvironment(ctx context.Context, c *railwayClient, names map[string]str
 		sp.RailwayID = id
 		ep.Services = append(ep.Services, sp)
 		if sp.Kind == "database" {
-			ep.Checklist = append(ep.Checklist, fmt.Sprintf("Copy the data of %q (or let the importer do it) before switching traffic.", sp.Name))
+			ep.Checklist = append(ep.Checklist, fmt.Sprintf("Copy the data of %q (or let the importer do it); the cutover copies it once more.", sp.Name))
 		} else if sp.VolumeMount != "" {
 			ep.Checklist = append(ep.Checklist, fmt.Sprintf("Copy the volume contents of %q (%s).", sp.Name, sp.VolumeMount))
 		}
-		for _, d := range sp.CustomDomains {
-			ep.Checklist = append(ep.Checklist, fmt.Sprintf("Point DNS for %s to the Servera server when you are ready to switch.", d))
-		}
+
 	}
 	return ep, nil
 }
@@ -492,6 +506,8 @@ type ImportResult struct {
 	// CopyingData names the databases whose data is being copied from Railway in the
 	// background; progress is in each one's deployment log.
 	CopyingData []string `json:"copyingData"`
+
+	services map[string]Service // by Railway service ID
 }
 
 // deployImported queues a deployment of every service present in an environment: databases
@@ -606,7 +622,11 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 			}
 		}
 	}
-	return &ImportResult{Project: p, Environment: main, Environments: envs, Plan: plan}, nil
+	res := &ImportResult{Project: p, Environment: main, Environments: envs, Plan: plan, services: map[string]Service{}}
+	for id, e := range services {
+		res.services[id] = e.sv
+	}
+	return res, nil
 }
 
 // importLayout places the imported cards so their connections read top to bottom. Railway's API
@@ -794,7 +814,42 @@ func (s *Server) importRailwayPlan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	plan.Domains = s.importDomains(r.Context(), plan)
 	writeJSON(w, http.StatusOK, plan)
+}
+
+// importDomains checks where each custom domain of the plan points now, side by side.
+func (s *Server) importDomains(ctx context.Context, plan *ImportPlan) []ImportDomain {
+	out := []ImportDomain{}
+	for _, ep := range plan.Environments {
+		for _, sp := range ep.Services {
+			for _, host := range sp.CustomDomains {
+				out = append(out, ImportDomain{Hostname: host, Service: sp.Name, Environment: ep.Name})
+			}
+		}
+	}
+	if len(out) == 0 {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var zones []cfZone
+	if c, err := s.cloudflare(ctx); err == nil && c != nil {
+		zones, _ = s.cloudflareZones(ctx, c)
+	}
+	checker := s.newDomainChecker(ctx)
+	var wg sync.WaitGroup
+	for i := range out {
+		wg.Add(1)
+		go func(d *ImportDomain) {
+			defer wg.Done()
+			res := checker.check(ctx, d.Hostname)
+			d.State, d.Provider, d.DNSHost = res.State, res.Provider, res.DNSHost
+			_, d.Cloudflare = zoneFor(zones, d.Hostname)
+		}(&out[i])
+	}
+	wg.Wait()
+	return out
 }
 
 func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
@@ -829,8 +884,40 @@ func (s *Server) importRailway(w http.ResponseWriter, r *http.Request) {
 			res.Deployed = append(res.Deployed, s.deployImported(r.Context(), res.Project.ID, env, uid, len(res.Environments) > 1)...)
 		}
 	}
+	// The move is kept with the project, with the token sealed, for copying again and the cutover
+	// (ADR 0025); finishing the move drops the token.
+	m := newMigration(in.ProjectID, plan, res, uid)
+	if err := s.store.CreateMigration(r.Context(), m, in.Token); err != nil {
+		s.log.Warn("import: record the move", "project", res.Project.ID, "err", err)
+	}
 	if in.CopyData {
-		res.CopyingData = s.startImportDataCopy(in.Token, plan, res)
+		res.CopyingData = s.startImportDataCopy(in.Token, m)
 	}
 	writeJSON(w, http.StatusCreated, res)
+}
+
+// newMigration records which Railway environment and service each imported one came from.
+func newMigration(railwayProjectID string, plan *ImportPlan, res *ImportResult, uid uuid.UUID) *Migration {
+	m := &Migration{ProjectID: res.Project.ID, RailwayProjectID: railwayProjectID, RailwayProjectName: plan.ProjectName,
+		Environments: []MigrationEnv{}, createdBy: &uid}
+	for ei, ep := range plan.Environments {
+		if ei >= len(res.Environments) {
+			break
+		}
+		me := MigrationEnv{RailwayID: ep.RailwayID, Name: ep.Name, EnvironmentID: res.Environments[ei].ID,
+			Services: []MigrationService{}, Copies: []MigrationCopy{}}
+		for _, sp := range ep.Services {
+			sv, ok := res.services[sp.RailwayID]
+			if !ok {
+				continue
+			}
+			ms := MigrationService{RailwayID: sp.RailwayID, ServiceID: sv.ID, Name: sv.Name, Kind: sp.Kind}
+			if e := engineOf(sp.Template); sp.Kind == "database" && (e == "postgres" || e == "mongo" || e == "redis") {
+				ms.Engine = e
+			}
+			me.Services = append(me.Services, ms)
+		}
+		m.Environments = append(m.Environments, me)
+	}
+	return m
 }

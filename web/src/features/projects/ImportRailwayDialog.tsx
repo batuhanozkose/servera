@@ -13,7 +13,9 @@ import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { pluralize } from '@/lib/format'
 import { keys } from '@/lib/queries'
-import type { ImportPlan, ImportServicePlan, RailwayProject } from '@/lib/types'
+import { dnsState } from '@/lib/domainState'
+import { toneText } from '@/lib/status'
+import type { ImportDomain, ImportPlan, ImportServicePlan, RailwayProject } from '@/lib/types'
 
 type Step = 'token' | 'project' | 'review'
 
@@ -167,7 +169,8 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
                     railway.com/account/tokens
                     <ExternalLink className="size-3" />
                   </a>
-                  . It is used only for this import and is never stored.
+                  . Servera keeps it, encrypted, for the cutover (pausing the apps and copying the data a last
+                  time) and drops it when you finish the move.
                 </>
               }
             >
@@ -377,6 +380,8 @@ export function ImportPlanView({ plan }: { plan: ImportPlan }) {
         </section>
       ))}
 
+      {plan.domains && plan.domains.length > 0 && <ImportDomains domains={plan.domains} multi={plan.environments.length > 1} />}
+
       {checklist.length > 0 && (
         <section className="rounded-[16px] bg-surface-2/60 p-4">
           <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-fg-muted">
@@ -455,5 +460,44 @@ function ImportServiceRow({ svc }: { svc: ImportServicePlan }) {
         </div>
       </div>
     </li>
+  )
+}
+
+/**
+ * The custom domains, where they point now and what happens to them. The import never changes DNS:
+ * Railway keeps serving them until the cutover, from the project's "Moving from Railway" panel.
+ */
+function ImportDomains({ domains, multi }: { domains: ImportDomain[]; multi: boolean }) {
+  return (
+    <section>
+      <h3 className="mb-1 px-1 text-[15px] font-semibold">Domains</h3>
+      <p className="mb-2.5 px-1 text-[12.5px] leading-relaxed text-fg-muted">
+        Each is added to Servera, and DNS stays as it is: Railway keeps serving them until you switch, from the
+        project&apos;s Moving from Railway panel.
+      </p>
+      <ul className="divide-y divide-border overflow-hidden rounded-[16px] bg-surface-2/60">
+        {domains.map((d) => {
+          const now = dnsState(d.state, d.provider)
+          return (
+            <li key={d.environment + d.hostname} className="flex items-center gap-3 px-4 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-mono text-[13px]">{d.hostname}</span>
+                <span className="text-[12px] text-fg-muted">
+                  {d.service}
+                  {multi ? ` · ${d.environment}` : ''} · <span className={toneText[now.tone]}>{now.label}</span>
+                </span>
+              </span>
+              <span className="shrink-0 text-right text-[12px] text-fg-muted">
+                {d.cloudflare
+                  ? 'Switched through Cloudflare'
+                  : d.dnsHost === 'Cloudflare'
+                    ? 'On Cloudflare: connect it to switch for you'
+                    : 'You change its record'}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

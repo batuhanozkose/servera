@@ -364,6 +364,19 @@ type ImportDBRequest struct {
 	SourceURL string            `json:"sourceUrl"`
 }
 
+// ImportDBResult is what an import verified: the rows of each table (documents of each
+// collection, keys of a Redis database) on the source and on the copy, -1 where a side could not
+// be counted. Older agents answer without it.
+type ImportDBResult struct {
+	Counts []ImportCount `json:"counts"`
+}
+
+type ImportCount struct {
+	Name   string `json:"name"`
+	Source int64  `json:"source"`
+	Target int64  `json:"target"`
+}
+
 type Request struct {
 	Kind    string          `json:"kind"`
 	Payload json.RawMessage `json:"payload"`

@@ -405,7 +405,8 @@ func importCommand(engine string) ([]string, error) {
 	case "postgres":
 		return []string{"sh", "-c", postgresImportScript}, nil
 	case "mongo":
-		return []string{"sh", "-c", `set -o pipefail; mongodump --quiet --archive --uri "$SOURCE_URL" | mongorestore --quiet --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+		// bash: the image's sh (dash) has no pipefail, and a failed dump must not look like a copy.
+		return []string{"bash", "-c", mongoImportScript}, nil
 	case "redis":
 		// Replication, not a dump: the target becomes a replica of the source, takes a full copy
 		// (every type, with its TTL), and is detached again. A newer Redis writes a newer RDB
@@ -425,7 +426,7 @@ func importCommand(engine string) ([]string, error) {
 // already has the schema, for example partitioned tables an app's migrations created.)
 const postgresImportScript = `set -e -o pipefail
 export PGPASSWORD="$POSTGRES_PASSWORD"
-t() { psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q "$@"; }
+t() { PGOPTIONS='-c client_min_messages=warning' psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q "$@"; }
 roles=$(pg_dumpall -d "$SOURCE_URL" --roles-only 2>/dev/null || pg_dumpall -d "$SOURCE_URL" --roles-only --no-role-passwords 2>/dev/null || true)
 own=""
 if [ -z "$roles" ]; then own="--no-owner --no-privileges"; fi
@@ -438,6 +439,32 @@ public="CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCH
 # One transaction, committed only when pg_dump finished: if the source fails half-way, psql reaches
 # the end of its input with the transaction open and PostgreSQL rolls it back, drops included.
 { echo "BEGIN;"; printf '%s\n' "$roles"; echo "$drops $public"; pg_dump "$SOURCE_URL" --format=plain $own && echo "COMMIT;"; } | t >/dev/null
+# Verification: exact row counts of every table on both sides (a slow source only skips it).
+counts() { awk -F'\t' 'FILENAME == ARGV[1] { s[$1] = $2; next } { seen[$1] = 1; print "count\t" $1 "\t" (($1 in s) ? s[$1] : -1) "\t" $2 } END { for (k in s) if (!(k in seen)) print "count\t" k "\t" s[k] "\t-1" }' "$1" "$2"; }
+q="select format('%I.%I', n.nspname, c.relname), (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from only %I.%I', n.nspname, c.relname), false, true, '')))[1]::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1"
+tab=$(printf '\t'); src=$(mktemp); tgt=$(mktemp)
+PGOPTIONS='-c statement_timeout=300000' psql "$SOURCE_URL" -X -At -F "$tab" -c "$q" >"$src" 2>/dev/null || : >"$src"
+t -X -At -F "$tab" -c "$q" >"$tgt" 2>/dev/null || : >"$tgt"
+counts "$src" "$tgt"; rm -f "$src" "$tgt"
+`
+
+// mongoImportScript copies every database of the source (mongorestore --drop replaces each
+// collection it brings, the admin database's users too), then counts the documents of every
+// collection on both sides.
+const mongoImportScript = `set -e -o pipefail
+mongodump --quiet --archive --uri "$SOURCE_URL" | mongorestore --quiet --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+counts() { awk -F'\t' 'FILENAME == ARGV[1] { s[$1] = $2; next } { seen[$1] = 1; print "count\t" $1 "\t" (($1 in s) ? s[$1] : -1) "\t" $2 } END { for (k in s) if (!(k in seen)) print "count\t" k "\t" s[k] "\t-1" }' "$1" "$2"; }
+js='db.getMongo().getDBNames().filter(function (d) { return ["admin", "local", "config"].indexOf(d) < 0 }).forEach(function (d) { var x = db.getSiblingDB(d); x.getCollectionNames().filter(function (c) { return c.indexOf("system.") !== 0 }).forEach(function (c) { print(d + "." + c + "\t" + x.getCollection(c).countDocuments({})) }) })'
+src=$(mktemp); tgt=$(mktemp)
+mongosh --quiet "$SOURCE_URL" --eval "$js" >"$src" 2>/dev/null || : >"$src"
+mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "$js" >"$tgt" 2>/dev/null || : >"$tgt"
+# The dump carries the source's admin database, users included: when they differ, the copy now
+# answers to the source's credentials.
+if [ ! -s "$tgt" ]; then
+  here=$(printf '%s' "$SOURCE_URL" | sed -E 's#^mongodb(\+srv)?://([^@/]*@)?[^/?]*#mongodb://\2127.0.0.1:27017#')
+  mongosh --quiet "$here" --eval "$js" >"$tgt" 2>/dev/null || : >"$tgt"
+fi
+counts "$src" "$tgt"; rm -f "$src" "$tgt"
 `
 
 const redisImportScript = `set -e
@@ -458,21 +485,23 @@ while :; do
 done
 c replicaof no one >/dev/null
 c bgrewriteaof >/dev/null 2>&1 || true
-echo "keys: $(c dbsize)"
+# Verification: the number of keys on both sides (a source still in use keeps changing).
+src=$(valkey-cli --no-auth-warning -h "$SOURCE_HOST" -p "$SOURCE_PORT" --user "${SOURCE_USER:-default}" --pass "$SOURCE_PASSWORD" dbsize 2>/dev/null || echo -1)
+printf 'count\tkeys\t%s\t%s\n' "$src" "$(c dbsize)"
 `
 
 // ImportDB copies a database from req.SourceURL into the container. The source URL is
 // passed as an environment variable of the exec, never on a command line.
-func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) error {
+func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) (*protocol.ImportDBResult, error) {
 	cmd, err := importCommand(req.Engine)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	env := []string{"SOURCE_URL=" + req.SourceURL}
 	if req.Engine == "redis" {
 		u, err := url.Parse(req.SourceURL)
 		if err != nil || u.Hostname() == "" || u.Port() == "" {
-			return errors.New("the Redis source address is not valid")
+			return nil, errors.New("the Redis source address is not valid")
 		}
 		pass, _ := u.User.Password()
 		env = []string{"SOURCE_HOST=" + u.Hostname(), "SOURCE_PORT=" + u.Port(), "SOURCE_USER=" + u.User.Username(), "SOURCE_PASSWORD=" + pass}
@@ -481,29 +510,69 @@ func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) er
 		Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: env,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	att, err := r.docker.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer att.Close()
-	var stderr strings.Builder
-	if _, err := stdcopy.StdCopy(io.Discard, &stderr, att.Reader); err != nil {
-		return err
+	var stdout, stderr strings.Builder
+	if _, err := stdcopy.StdCopy(&stdout, &stderr, att.Reader); err != nil {
+		return nil, err
 	}
 	insp, err := r.docker.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if insp.ExitCode != 0 {
-		msg := strings.TrimSpace(stderr.String())
+		msg := importError(stderr.String())
 		if len(msg) > 2000 {
 			msg = msg[len(msg)-2000:]
 		}
-		return fmt.Errorf("import failed (exit %d): %s", insp.ExitCode, redactURL(msg))
+		if msg == "" {
+			return nil, fmt.Errorf("the import failed (exit %d)", insp.ExitCode)
+		}
+		return nil, errors.New(redactURL(msg))
 	}
-	return nil
+	return &protocol.ImportDBResult{Counts: parseImportCounts(stdout.String())}, nil
+}
+
+// importError keeps what explains a failed import: PostgreSQL's notices and their details
+// (the schemas a copy drops) are not the error.
+func importError(stderr string) string {
+	var keep []string
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "NOTICE:") || strings.HasPrefix(line, "DETAIL:") || strings.HasPrefix(line, "HINT:") ||
+			strings.HasPrefix(line, "drop cascades to ") {
+			continue
+		}
+		keep = append(keep, line)
+	}
+	return strings.Join(keep, " ")
+}
+
+// parseImportCounts reads the "count<TAB>name<TAB>source<TAB>target" lines the import scripts
+// print after copying; -1 is a side that was not counted.
+func parseImportCounts(out string) []protocol.ImportCount {
+	counts := []protocol.ImportCount{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
+		if len(f) != 4 || f[0] != "count" {
+			continue
+		}
+		src, err1 := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
+		tgt, err2 := strconv.ParseInt(strings.TrimSpace(f[3]), 10, 64)
+		if err1 != nil {
+			src = -1
+		}
+		if err2 != nil {
+			tgt = -1
+		}
+		counts = append(counts, protocol.ImportCount{Name: f[1], Source: src, Target: tgt})
+	}
+	return counts
 }
 
 // InspectImage pulls the image if needed and returns its exposed TCP ports, lowest first.

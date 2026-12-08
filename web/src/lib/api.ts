@@ -47,6 +47,9 @@ import type {
   ProjectDetail,
   ProjectListItem,
   RailwayProject,
+  Migration,
+  MigrationCopy,
+  CutoverPlan,
   RecoveryInfo,
   RecoveryKey,
   Service,
@@ -373,7 +376,7 @@ export const api = {
   restoreBackup: (backupId: UUID) => request<void>('POST', `/backups/${backupId}/restore`),
   /** Copies a whole Postgres/MongoDB database from a connection URL (a safety backup is taken first). */
   importData: (id: UUID, environmentId: UUID, sourceUrl: string) =>
-    request<void>('POST', `/services/${id}/import-data`, { query: env(environmentId), body: { sourceUrl } }),
+    request<{ counts: MigrationCopy['counts'] }>('POST', `/services/${id}/import-data`, { query: env(environmentId), body: { sourceUrl } }),
 
   // instance settings (owners only)
   backupTarget: () => request<BackupTargetState>('GET', '/settings/backup-target'),
@@ -391,7 +394,20 @@ export const api = {
   githubDisconnect: () => request<void>('DELETE', '/github'),
   githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
 
-  // Railway import. The token is sent with each call and never stored by the server.
+  // The move from Railway kept with an imported project (ADR 0025).
+  migration: (projectId: UUID) => request<Migration>('GET', `/projects/${projectId}/migration`),
+  cutoverPlan: (projectId: UUID, environmentId: UUID) =>
+    request<CutoverPlan>('GET', `/projects/${projectId}/migration/cutover`, { query: env(environmentId) }),
+  startCutover: (projectId: UUID, environmentId: UUID, input: { pause: boolean; hashes: Record<string, string>; token?: string }) =>
+    request<Migration>('POST', `/projects/${projectId}/migration/cutover`, { query: env(environmentId), body: input }),
+  moveBack: (projectId: UUID, environmentId: UUID, token?: string) =>
+    request<Migration>('POST', `/projects/${projectId}/migration/move-back`, { query: env(environmentId), body: token ? { token } : {} }),
+  copyFromRailway: (projectId: UUID, environmentId: UUID, input: { serviceId?: UUID; token?: string } = {}) =>
+    request<Migration>('POST', `/projects/${projectId}/migration/copy`, { query: env(environmentId), body: input }),
+  finishMigration: (projectId: UUID) => request<Migration>('POST', `/projects/${projectId}/migration/finish`),
+  forgetRailwayToken: (projectId: UUID) => request<void>('DELETE', `/projects/${projectId}/migration/token`),
+
+  // Railway import. The token is sent with each call; the import keeps it, sealed, with the move.
   railwayProjects: (token: string) => request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } }),
   railwayPlan: (input: ImportRequest) => request<ImportPlan>('POST', '/import/railway/plan', { body: input }),
   railwayImport: (input: ImportRequest) => request<ImportResult>('POST', '/import/railway', { body: input }),
