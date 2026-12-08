@@ -176,6 +176,8 @@ func (s *Server) routes() http.Handler {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
 			r.Get("/system/version", s.getVersion)
+			r.Get("/setup/checklist", s.getChecklist)
+			r.Put("/setup/checklist", s.putChecklist)
 			r.Post("/system/version/check", s.postVersionCheck)
 			r.Get("/cli/login-info", s.cliLoginInfo)
 			r.Post("/cli/login/approve", s.cliLoginApprove)

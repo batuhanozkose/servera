@@ -32,7 +32,7 @@ export function SetupPage() {
       qc.clear()
       qc.setQueryData(keys.setup, { needsSetup: false })
       await qc.fetchQuery({ queryKey: keys.me, queryFn: api.me })
-      await navigate({ to: '/' })
+      await navigate({ to: '/welcome' })
     },
   })
   const tooShort = password.length > 0 && password.length < MIN_PASSWORD

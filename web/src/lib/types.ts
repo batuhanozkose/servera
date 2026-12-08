@@ -963,3 +963,10 @@ export interface CloudflareStatus {
   zones: string[]
   error?: string
 }
+
+/** GET /setup/checklist: what an owner should set up, each read from the real state. */
+export interface SetupChecklist {
+  items: Array<{ id: SetupItemId; done: boolean }>
+  dismissed: boolean
+}
+export type SetupItemId = 'backups' | 'recovery-key' | 'notifications' | 'cloudflare' | 'github' | 'project'

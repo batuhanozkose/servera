@@ -61,7 +61,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo, VersionInfo, CloudflareStatus, CloudflarePlan } from './types'
+  BucketInfo, VersionInfo, CloudflareStatus, CloudflarePlan, SetupChecklist } from './types'
 
 export const API_BASE = '/api/v1'
 
@@ -276,6 +276,8 @@ export const api = {
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
   version: () => request<VersionInfo>('GET', '/system/version'),
   checkVersion: () => request<VersionInfo>('POST', '/system/version/check'),
+  checklist: () => request<SetupChecklist>('GET', '/setup/checklist'),
+  setChecklistDismissed: (dismissed: boolean) => request<SetupChecklist>('PUT', '/setup/checklist', { body: { dismissed } }),
   cloudflare: () => request<CloudflareStatus>('GET', '/settings/cloudflare'),
   saveCloudflare: (token: string) => request<CloudflareStatus>('PUT', '/settings/cloudflare', { body: { token } }),
   disconnectCloudflare: () => request<void>('DELETE', '/settings/cloudflare'),

@@ -237,7 +237,16 @@ the last 24 hours of CPU, memory and disk as one chart, since they share a unit.
 
 1. **Set up** (once): "Create your account". The setup token field explains itself ("printed by the
    installer"). One button: **Create Account**.
-2. **Empty Overview**: one sentence, three choices, each a complete path:
+2. **Welcome steps** (`/welcome`): one page each, every one optional and saved on its own:
+   Backups (off-site target and recovery key), Notifications, Cloudflare, GitHub, First project.
+   The pages are the same sections Settings shows, so nothing is learned twice. **Skip for Now**
+   moves on; **Continue** appears once a step is really done. **Finish Later** leaves at any time.
+   Leaving half-way loses nothing, because what is done is read from the real state (a target
+   exists, a channel exists), not from clicks (NN/g: wizards suit setup, but are not gracefully
+   interruptible; this one does not need to be).
+3. **Finish setting up** on Projects, for owners: the same items with ticks, until all are done or
+   the card is dismissed.
+4. **Empty Overview**: one sentence, three choices, each a complete path:
    - **Deploy from GitHub**: pick a repository; Servera creates the project and deploys.
    - **Deploy an Image**: any container image.
    - **Import from Railway**: everything, with data.

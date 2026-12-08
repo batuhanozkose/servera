@@ -12,6 +12,8 @@ import { meQuery, setupQuery } from '@/lib/queries'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { SetupPage } from '@/features/auth/SetupPage'
 import { CliLoginPage } from '@/features/auth/CliLoginPage'
+import { WelcomePage } from '@/features/welcome/WelcomePage'
+import { WELCOME_STEPS, type WelcomeStep } from '@/features/welcome/steps'
 import { NodesPage } from '@/features/nodes/NodesPage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -70,6 +72,26 @@ const cliLoginRoute = createRoute({
     }
   },
   component: CliLoginPage,
+})
+
+// The steps after creating the owner (features/welcome). Signed in, outside the app shell.
+const welcomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/welcome',
+  validateSearch: (s: Record<string, unknown>): { step?: WelcomeStep } => ({
+    step: WELCOME_STEPS.includes(s.step as WelcomeStep) ? (s.step as WelcomeStep) : undefined,
+  }),
+  beforeLoad: async ({ context, location }) => {
+    const s = await context.queryClient.ensureQueryData(setupQuery)
+    if (s.needsSetup) throw redirect({ to: '/setup' })
+    try {
+      await context.queryClient.ensureQueryData(meQuery)
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) throw redirect({ to: '/login', search: { redirect: location.href } })
+      throw err
+    }
+  },
+  component: WelcomePage,
 })
 
 const appRoute = createRoute({
@@ -183,6 +205,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
   cliLoginRoute,
+  welcomeRoute,
   appRoute.addChildren([
     projectsRoute,
     nodesRoute,

@@ -62,7 +62,8 @@ hourly disk health check ([Disks](disks.md)), and prints the **setup token**.
 
 ## 5. The first ten minutes
 
-1. Open `https://servera.example.com`, create the owner with the setup token.
+1. Open `https://servera.example.com`, create the owner with the setup token. The welcome steps
+   that follow cover the items below; anything skipped stays on Projects as a checklist.
 2. **Settings → Backups:** off-site target = the Storage Box over SFTP, port 23 (enable SSH support
    on the Storage Box in Robot first; a sub-account limited to one folder is best). Pin the host key
    as the [backups guide](backups.md#off-site-storage) shows.

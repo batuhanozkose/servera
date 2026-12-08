@@ -63,6 +63,11 @@ further use. (A server without `SERVERA_SETUP_TOKEN`, such as one installed by a
 generates a token at start and keeps it in `/var/lib/servera-server/setup-token` inside the
 `servera-server` container until the owner is created.)
 
+Right after the owner is created, the **welcome steps** offer what to set up next: off-site backups
+and the recovery key, a notification channel, Cloudflare, GitHub, and a first project (for example
+an import from Railway). Every step is optional and can be done later in Settings; until they are
+done, Projects shows them as a short checklist.
+
 ## After installing: four things to do
 
 1. **Back up `/opt/servera/.env` outside the server.** `SERVERA_SECRET_KEY` decrypts every variable.

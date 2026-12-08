@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowUpDown, Check, ChevronDown, Download, LayoutGrid, List, Plus, Search, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
+import { SetupChecklist } from '@/features/welcome/SetupChecklist'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Kbd } from '@/components/ui/Kbd'
@@ -48,6 +49,15 @@ export function ProjectsPage() {
   const [view, setView] = usePref<View>('servera.projects.view', 'grid')
   const search = useRef<HTMLInputElement>(null)
 
+  // The last welcome step links here with #import or #new to open that dialog.
+  useEffect(() => {
+    const open = { '#import': setImportOpen, '#new': setNewOpen }[window.location.hash]
+    if (open) {
+      open(true)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || isTypingTarget(e.target)) return
@@ -81,6 +91,7 @@ export function ProjectsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1240px] px-10 pt-8 pb-24">
         <h1 className="sr-only">Projects</h1>
+        <SetupChecklist />
         {all.length > 0 && (
           <div className="mb-8 flex items-center gap-2 text-[13px]">
             <div className="relative w-72">

@@ -15,6 +15,8 @@ How to write an entry:
 
 ### Added
 
+- Welcome steps after creating the owner: backups and the recovery key, notifications, Cloudflare,
+  GitHub and a first project, each optional; what is left stays on Projects as a checklist.
 - Settings → Updates: the installed version, the newest release with its notes, and the command
   that installs it. The Settings tab shows a dot when a newer release exists. Turn the check off
   with `SERVERA_UPDATE_CHECK=off`.

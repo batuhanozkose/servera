@@ -215,7 +215,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 - Design system based on the reference designs (to be provided)
 - Project canvas, service panels, deployments, variables, domains, metrics, logs, settings
 - Real-time updates, keyboard navigation, accessibility (WCAG 2.2 AA)
-- Onboarding: first project from a GitHub repo in under two minutes
+- Onboarding: first project from a GitHub repo in under two minutes; ✅ welcome steps after setup and a
+  setup checklist on Projects, read from the real state
 
 **Exit:** every M2-M7 capability is usable from the dashboard; usability-tested with real projects.
 
