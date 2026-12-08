@@ -193,6 +193,12 @@ Meaningful colour, used only for state: green (#34c759 / #30d158) healthy, amber
 progress or attention, blue (#007aff / #0a84ff) changed but not deployed, red (#ff3b30 / #ff453a)
 broken or destructive. Never as decoration.
 
+The one exception is technology marks: PostgreSQL, Redis, MySQL, MariaDB, MongoDB and Docker
+services show their logo (Simple Icons, CC0) as one flat shape in the brand's colour, so a service
+is recognised at a glance. Each brand has a tone per appearance: its own colour on light, the
+same hue lighter on dark, where the original blues and greens would sink. Apps from GitHub keep
+the monochrome GitHub mark.
+
 ### Change
 
 A change to a service's variables (its own or the environment's shared ones) or its settings is

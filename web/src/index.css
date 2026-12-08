@@ -246,6 +246,14 @@
   to { stroke-dashoffset: -10; }
 }
 
+/* Technology logos (ServiceIcon): the brand's colour, tuned per appearance. */
+.brand-mark {
+  fill: var(--brand-dark);
+}
+[data-theme='light'] .brand-mark {
+  fill: var(--brand-light);
+}
+
 /* React Flow theming through its own variables. */
 .react-flow {
   --xy-background-color: var(--bg);
