@@ -246,12 +246,12 @@
   to { stroke-dashoffset: -10; }
 }
 
-/* Technology logos (ServiceIcon): the brand's colour, tuned per appearance. */
-.brand-mark {
-  fill: var(--brand-dark);
+/* Technology logos (ServiceIcon) drawn in dark ink: lifted on the dark appearance. */
+.logo-lift {
+  filter: brightness(2.4) saturate(1.1);
 }
-[data-theme='light'] .brand-mark {
-  fill: var(--brand-light);
+[data-theme='light'] .logo-lift {
+  filter: none;
 }
 
 /* React Flow theming through its own variables. */

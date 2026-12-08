@@ -1,6 +1,10 @@
 import { Archive, Box, Database } from 'lucide-react'
-import { siDocker, siMariadb, siMongodb, siMysql, siPostgresql, siRedis, type SimpleIcon } from 'simple-icons'
-import type { CSSProperties } from 'react'
+import docker from '@/assets/logos/docker.svg'
+import mariadb from '@/assets/logos/mariadb.svg'
+import mongodb from '@/assets/logos/mongodb.svg'
+import mysql from '@/assets/logos/mysql.svg'
+import postgresql from '@/assets/logos/postgresql.svg'
+import redis from '@/assets/logos/redis.svg'
 import { cn } from '@/lib/cn'
 import { engineInfo } from '@/lib/serviceKind'
 import type { Service, SourceConfig } from '@/lib/types'
@@ -14,52 +18,32 @@ function GitHubMark({ className }: { className?: string }) {
 }
 
 /**
- * Technology marks, from Simple Icons (CC0): one flat shape in the brand's colour, so a service
- * is recognised at a glance (experience.md, "Visual language": the one place colour is not state).
+ * Technology logos in their own colours (Devicon, MIT; assets/logos), so a service is recognised
+ * at a glance (experience.md, "Visual language": the one place colour is not state). Logos drawn
+ * in dark ink are lifted on the dark appearance, where they would otherwise disappear.
  */
-const brands: Record<string, SimpleIcon> = {
-  postgres: siPostgresql,
-  redis: siRedis,
-  valkey: siRedis,
-  mysql: siMysql,
-  mariadb: siMariadb,
-  mongo: siMongodb,
+type Logo = { src: string; dark?: 'lift' }
+const logos: Record<string, Logo> = {
+  postgres: { src: postgresql },
+  redis: { src: redis },
+  valkey: { src: redis },
+  mysql: { src: mysql, dark: 'lift' },
+  mariadb: { src: mariadb, dark: 'lift' },
+  mongo: { src: mongodb },
 }
 
-/**
- * Each brand's colour for the light and the dark appearance. The brands' own colours are made
- * for white pages; on the dark canvas the blues and greens sink, so the dark tone is the same
- * hue, lighter, at the contrast the interface's own text has.
- */
-const tones: Record<string, { light: string; dark: string }> = {
-  [siPostgresql.slug]: { light: '#336791', dark: '#7aa2f7' },
-  [siRedis.slug]: { light: '#dc382d', dark: '#ff6b5e' },
-  [siMysql.slug]: { light: '#00758f', dark: '#5fb4d1' },
-  [siMariadb.slug]: { light: '#003545', dark: '#c0a080' },
-  [siMongodb.slug]: { light: '#13aa52', dark: '#4fd77f' },
-  [siDocker.slug]: { light: '#1d63ed', dark: '#58a6ff' },
-}
-
-/** A brand for an image name: postgres:18, bitnami/redis, … (an app running a known image). */
-function brandOfImage(image: string | undefined): SimpleIcon | undefined {
+/** A logo for an image name: postgres:18, bitnami/redis, … (an app running a known image). */
+function logoOfImage(image: string | undefined): Logo | undefined {
   const name = (image ?? '').toLowerCase().split('@')[0].split(':')[0]
-  for (const [key, icon] of Object.entries(brands)) {
-    if (name.split('/').some((part) => part.includes(key))) return icon
+  for (const [key, logo] of Object.entries(logos)) {
+    if (name.split('/').some((part) => part.includes(key))) return logo
   }
   return undefined
 }
 
-function BrandMark({ icon, className }: { icon: SimpleIcon; className?: string }) {
-  const tone = tones[icon.slug] ?? { light: `#${icon.hex}`, dark: `#${icon.hex}` }
+function LogoMark({ logo, className }: { logo: Logo; className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className={cn('brand-mark', className)}
-      style={{ '--brand-light': tone.light, '--brand-dark': tone.dark } as CSSProperties}
-      aria-hidden
-    >
-      <path d={icon.path} />
-    </svg>
+    <img src={logo.src} alt="" draggable={false} className={cn('object-contain', logo.dark === 'lift' && 'logo-lift', className)} />
   )
 }
 
@@ -77,18 +61,20 @@ export function ServiceIcon({
   const engine = engineInfo(service)
   const box = size === 'sm' ? 'size-6 rounded-md' : size === 'lg' ? 'size-10 rounded-xl' : 'size-8 rounded-lg'
   const glyph = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4'
+  // Logos carry their own colour and detail: they get more of the tile than a line glyph.
+  const logoSize = size === 'sm' ? 'size-[18px]' : size === 'lg' ? 'size-7' : 'size-[22px]'
   let content
-  const brand = brands[service.template] ?? brands[service.icon] ?? (source?.type === 'image' ? brandOfImage(source.image) : undefined)
+  const logo = logos[service.template] ?? logos[service.icon] ?? (source?.type === 'image' ? logoOfImage(source.image) : undefined)
   if (service.kind === 'bucket') {
     content = <Archive className={glyph} />
-  } else if (brand) {
-    content = <BrandMark icon={brand} className={glyph} />
+  } else if (logo) {
+    content = <LogoMark logo={logo} className={logoSize} />
   } else if (engine) {
     content = <Database className={glyph} />
   } else if (source?.type === 'repo') {
     content = <GitHubMark className={glyph} />
   } else if (source?.type === 'image') {
-    content = <BrandMark icon={siDocker} className={glyph} />
+    content = <LogoMark logo={{ src: docker }} className={logoSize} />
   } else {
     content = <Box className={glyph} />
   }

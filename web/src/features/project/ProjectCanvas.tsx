@@ -292,7 +292,7 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
           <ServiceIcon
             service={service}
             source={config.source}
-            className="mt-0.5 size-7 bg-transparent [&_svg]:size-[22px]"
+            className="mt-0.5 size-7 bg-transparent [&_img]:size-[28px] [&_svg]:size-[22px]"
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[16px] leading-tight font-semibold">{service.name}</p>
