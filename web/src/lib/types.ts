@@ -812,3 +812,33 @@ export interface DashboardBlock {
   errorsOnly?: boolean
   status?: string
 }
+
+// ---- logs (ADR 0020) -------------------------------------------------------------------------
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+/** One stored line of a service's output. */
+export interface LogRecord {
+  id: number
+  ts: ISODate
+  serviceId: UUID
+  service: string
+  deploymentId: UUID | null
+  replica: string
+  stream: string
+  level: LogLevel
+  message: string
+  attributes?: Record<string, unknown>
+}
+
+export interface LogPage {
+  entries: LogRecord[]
+  hasMore: boolean
+  oldest?: string
+  newest?: string
+}
+
+export interface LogHistogram {
+  step: string
+  buckets: Array<{ ts: ISODate; error: number; warn: number; info: number; debug: number }>
+}

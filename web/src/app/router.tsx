@@ -155,11 +155,28 @@ export const projectObservabilityRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/observability/ObservabilityPage'), 'ObservabilityPage'),
 })
 
+export interface LogsSearch {
+  env?: string
+  /** The search, in the log query language (docs/guides/logs.md). */
+  q?: string
+  /** A relative range (15m, 1h…) or, with until, a start as RFC 3339. */
+  from?: string
+  until?: string
+  /** A line to open with the lines around it (permalinks). */
+  log?: number
+}
+
 export const projectLogsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/projects/$projectId/logs',
-  validateSearch: envSearch,
-  component: lazyRouteComponent(() => import('@/features/project/ProjectPlaces'), 'LogsPage'),
+  validateSearch: (s: Record<string, unknown>): LogsSearch => ({
+    env: typeof s.env === 'string' ? s.env : undefined,
+    q: typeof s.q === 'string' && s.q ? s.q : undefined,
+    from: typeof s.from === 'string' ? s.from : undefined,
+    until: typeof s.until === 'string' ? s.until : undefined,
+    log: typeof s.log === 'number' ? s.log : typeof s.log === 'string' && /^\d+$/.test(s.log) ? Number(s.log) : undefined,
+  }),
+  component: lazyRouteComponent(() => import('@/features/logs/LogsPage'), 'LogsPage'),
 })
 
 const routeTree = rootRoute.addChildren([

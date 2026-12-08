@@ -89,7 +89,10 @@ Project window
   range, refreshing while Live is on (guide: `docs/guides/observability.md`). Charts draw one
   line per service in a fixed colour slot (the series palette in `index.css`, validated for
   colour-blind separation), one y axis, a legend, and a crosshair listing every value.
-  **Logs** (one stream for the environment) is being designed next. **Settings** has its own table
+  **Logs** is one stream for the environment over any range the store keeps: a search field with a
+  small query language and suggestions, a histogram of volume by level, rows tinted by level, a
+  line's detail beside the list (fields, metadata, raw JSON, the lines around it, permalink), live
+  tail and export (guide: `docs/guides/logs.md`). **Settings** has its own table
   of contents: General (with the danger zone), Shared Variables, Environments, Webhooks.
 - **Activity** lists each service's latest deployment, newest first. **Notifications** go out
   through the project's webhooks until an inbox exists.

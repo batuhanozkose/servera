@@ -25,6 +25,7 @@ record supersedes an earlier one.
 | [0017](0017-object-storage.md) | Object storage: S3-compatible buckets on Garage | Accepted |
 | [0018](0018-deployment-variable-snapshots.md) | Deployments keep an encrypted copy of their variables | Accepted |
 | [0019](0019-services-per-environment.md) | A service may exist in some environments only | Accepted |
+| [0020](0020-central-log-store.md) | A central store for runtime logs | Accepted |
 
 ## Template
 

@@ -6,7 +6,9 @@ Servera runs on one Ubuntu server to start with; more nodes can be added later.
 
 - Ubuntu Server **24.04 LTS or 26.04 LTS**, amd64 or arm64, a fresh install is best
 - 2 GB RAM minimum (production: as much as your apps need, plus ~1 GB for Servera)
-- 20 GB free disk minimum
+- 20 GB free disk minimum. Runtime logs are kept in the control plane's database for 7 days
+  (`SERVERA_LOG_RETENTION`, ADR 0020): budget roughly the apps' daily log volume times seven,
+  more for chatty services
 - Ports 80 and 443 reachable from the internet, root access over SSH
 - DNS (at your DNS provider):
   - `A`/`AAAA` record for the dashboard, e.g. `servera.example.com` → server IP

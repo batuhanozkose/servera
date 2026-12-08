@@ -2,6 +2,9 @@
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
 import type {
   DashboardBlock,
+  LogHistogram,
+  LogPage,
+  LogRecord,
   EnvironmentUsage,
   ObsHTTPLogEntry,
   ObsLogEntry,
@@ -236,6 +239,22 @@ export const api = {
         limit: opts.limit,
       },
     }),
+  logs: (
+    projectId: UUID,
+    environmentId: UUID,
+    opts: { q?: string; from: string; until?: string; limit?: number; before?: string; after?: string },
+  ) =>
+    request<LogPage>('GET', `/projects/${projectId}/logs`, {
+      query: { ...env(environmentId), q: opts.q || undefined, from: opts.from, until: opts.until, limit: opts.limit, before: opts.before, after: opts.after },
+    }),
+  logHistogram: (projectId: UUID, environmentId: UUID, opts: { q?: string; from: string; until?: string }) =>
+    request<LogHistogram>('GET', `/projects/${projectId}/logs/histogram`, {
+      query: { ...env(environmentId), q: opts.q || undefined, from: opts.from, until: opts.until },
+    }),
+  logAttributes: (projectId: UUID, environmentId: UUID) =>
+    request<{ attributes: string[] }>('GET', `/projects/${projectId}/logs/attributes`, { query: env(environmentId) }),
+  logContext: (projectId: UUID, environmentId: UUID, id: number) =>
+    request<{ entries: LogRecord[]; focus: number }>('GET', `/projects/${projectId}/logs/${id}/context`, { query: env(environmentId) }),
   dashboard: (projectId: UUID, environmentId: UUID) =>
     request<{ blocks: DashboardBlock[] }>('GET', `/projects/${projectId}/dashboard`, { query: env(environmentId) }),
   saveDashboard: (projectId: UUID, environmentId: UUID, blocks: DashboardBlock[]) =>

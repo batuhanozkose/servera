@@ -165,6 +165,11 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 			if p := ac.take(env.ID); p != nil {
 				p.done <- res
 			}
+		case protocol.TypeLogs:
+			var lines []protocol.ShippedLog
+			if json.Unmarshal(env.Data, &lines) == nil {
+				h.srv.ingestLogs(lines)
+			}
 		case protocol.TypeEvent:
 			var ev protocol.Event
 			if json.Unmarshal(env.Data, &ev) == nil {

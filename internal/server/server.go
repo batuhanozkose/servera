@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tayfunerbilen/servera/internal/netguard"
+	"github.com/tayfunerbilen/servera/internal/protocol"
 	"github.com/tayfunerbilen/servera/internal/secretbox"
 )
 
@@ -70,6 +71,7 @@ type Config struct {
 
 type Server struct {
 	cfg          Config
+	logQueue     chan []protocol.ShippedLog // shipped runtime logs on their way to the store
 	log          *slog.Logger
 	store        *Store
 	hub          *Hub
@@ -92,7 +94,8 @@ type Server struct {
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
-	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute)}
+	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute),
+		logQueue: make(chan []protocol.ShippedLog, 1000)}
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
 	s.github = newGHClient(s)
@@ -135,6 +138,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runAutoDeploy(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
+	go s.runLogWriter(ctx)
 	go s.runPlatformMonitor(ctx)
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)

@@ -37,6 +37,7 @@ const (
 	TypeCancel       = "cancel"        // server → agent
 	TypeInput        = "input"         // server → agent: stdin/resize for an interactive request
 	TypePing         = "ping"
+	TypeLogs         = "logs" // agent → server: a batch of workload output (ADR 0020)
 )
 
 // Envelope wraps every frame.
@@ -364,6 +365,17 @@ type LogLine struct {
 	Stream string    `json:"stream"` // build, stdout, stderr, system
 	Line   string    `json:"line"`
 	Source string    `json:"source,omitempty"` // container name
+}
+
+// ShippedLog is one line of a workload's output, shipped to the control plane as it is written.
+type ShippedLog struct {
+	TS            time.Time `json:"ts"`
+	ServiceID     string    `json:"serviceId"`
+	EnvironmentID string    `json:"environmentId"`
+	DeploymentID  string    `json:"deploymentId"`
+	Replica       string    `json:"replica"` // container name
+	Stream        string    `json:"stream"`  // stdout, stderr
+	Line          string    `json:"line"`
 }
 
 // ExecRequest runs a one-off container (pre-deploy command, cron run).

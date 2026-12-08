@@ -61,7 +61,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   ([guide](guides/import-from-railway.md))
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,
   variables with reference picker, metrics, settings, domains, volumes, backups, data import),
-  environments, shared variables, connection lines between services, undeployed-change states, observability dashboards per environment, nodes, ⌘K palette, Railway import wizard, dark/light themes
+  environments, shared variables, connection lines between services, undeployed-change states, observability dashboards per environment, a central searchable log store per environment, nodes, ⌘K palette, Railway import wizard, dark/light themes
 - ✅ Off-site backups (SFTP / S3, age-encrypted) with recovery key, continuous WAL archiving and
   point-in-time recovery for Postgres into a new service ([backups guide](guides/backups.md))
 - ✅ Daily control-plane database backups and a tested disaster-recovery runbook

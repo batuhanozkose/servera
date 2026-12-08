@@ -51,6 +51,7 @@ type Agent struct {
 	log     *slog.Logger
 	docker  *client.Client
 	runtime *Runtime
+	shipper *logShipper
 	edge    *Edge
 	builder *Builder
 	access  *AccessLog
@@ -90,6 +91,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 		log:         log,
 		docker:      docker,
 		runtime:     NewRuntime(docker, log, cfg.SystemContainers),
+		shipper:     newLogShipper(docker, cfg.DataDir, log),
 		edge:        NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
 		access:      NewAccessLog("", log),
 		builder: &Builder{BuildKitAddr: cfg.BuildKitAddr, WorkDir: cfg.DataDir + "/builds", Docker: docker,
@@ -112,6 +114,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	go a.reconcileLoop(ctx)
 	go a.runtime.RunVolumeMeter(ctx)
+	go a.shipper.Run(ctx)
 	backoff := time.Second
 	for {
 		started := time.Now()
@@ -164,6 +167,9 @@ func (a *Agent) session(ctx context.Context) error {
 	a.log.Info("connected to control plane")
 
 	go a.statusLoop(ctx, conn)
+	go a.shipper.Send(ctx, func(lines []protocol.ShippedLog) error {
+		return conn.Send(ctx, protocol.TypeLogs, "", lines)
+	})
 	go func() {
 		t := time.NewTicker(20 * time.Second)
 		defer t.Stop()
