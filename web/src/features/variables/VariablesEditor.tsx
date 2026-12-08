@@ -135,6 +135,20 @@ export function VariablesEditor({
               onDelete={() => onPatch({ remove: [v.key] })}
             />
           ))}
+          {Object.entries(changed ?? {})
+            .filter(([k, c]) => c === 'removed' && (!filter || k.toLowerCase().includes(filter.toLowerCase())))
+            .map(([k]) => (
+              <li
+                key={`removed:${k}`}
+                className="flex min-h-[52px] items-center gap-4 bg-change-soft px-5 py-3.5"
+                title="Removed, not deployed yet: the running deployment still has it"
+              >
+                <span className="w-[38%] shrink-0 truncate font-mono text-[13px] font-medium text-change line-through">
+                  {k}
+                </span>
+                <span className="text-[12px] font-medium text-change">Removed</span>
+              </li>
+            ))}
           {visible.length === 0 && variables.length > 0 && (
             <li className="px-5 py-8 text-center text-[13px] text-fg-muted">No variables match “{filter}”.</li>
           )}
@@ -191,21 +205,24 @@ function VariableRow({
   return (
     <li
       className={cn(
-        'group relative flex min-h-[52px] items-start gap-4 px-5 py-3.5 transition-colors hover:bg-surface-3/40',
-        change && 'bg-change-soft/60',
+        'group relative flex min-h-[52px] items-start gap-4 px-5 py-3.5 transition-colors',
+        change ? 'bg-change-soft hover:bg-change-soft' : 'hover:bg-surface-3/40',
       )}
+      title={change ? `${change === 'added' ? 'Added' : 'Edited'}, not deployed yet` : undefined}
     >
-      {change && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-change" />}
-      <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[13px] font-medium" title={variable.key}>
+      <span
+        className={cn('w-[38%] shrink-0 truncate pt-0.5 font-mono text-[13px] font-medium', change && 'text-change')}
+        title={variable.key}
+      >
         {variable.key}
-        {change && (
-          <span className="mt-1 block font-sans text-[11px] font-semibold text-change">
-            {change === 'added' ? 'Added' : 'Edited'} · not deployed
-          </span>
-        )}
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
-        <p className={cn('font-mono text-[13px] break-all', show ? 'text-fg' : 'text-fg-subtle')}>
+        <p
+          className={cn(
+            'font-mono text-[13px] break-all',
+            change ? 'text-change' : show ? 'text-fg' : 'text-fg-subtle',
+          )}
+        >
           {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '••••••••••••'}
         </p>
         {show && isRef && resolved !== undefined && resolved !== variable.value && (

@@ -6,7 +6,8 @@
 #   2. one import creates both environments; each holds only its own services
 #   3. the shared app keeps each environment's branch, variables and references
 #   4. shared variables and generated domains are per environment
-#   5. the older single-environment request still works
+#   5. cards are laid out so a service sits below the services that use it
+#   6. the older single-environment request still works
 #
 # Nothing is deployed (the fake repositories do not exist). Usage: scripts/import-test.sh
 set -euo pipefail
@@ -85,6 +86,10 @@ expect "production only variable" "$(api GET "/services/$APP/variables?environme
 expect "development connection" "$(canvas "$DEV" | json "len([c for c in d['connections'] if c['keys']==['DATABASE_URL']])")" "2"
 PGDEV=$(sid "$DEV" Postgres-dev)
 expect "each database keeps its password" "$(var "$PGDEV" "$DEV" POSTGRES_PASSWORD)" "dev-secret"
+
+step "Cards are laid out by their connections"
+y() { canvas "$PROD" | json "[s['service']['canvasY'] for s in d['services'] if s['service']['name']=='$1'][0]"; }
+[ "$(python3 -c "print($(y webapp) < $(y Postgres))")" = True ] && ok "webapp sits above the Postgres it uses" || fail "layout: webapp $(y webapp), Postgres $(y Postgres)"
 
 step "Shared variables and domains per environment"
 expect "production shared variable" "$(api GET "/projects/$P/shared-variables?environment=$PROD" | json '",".join(v["key"] for v in d["variables"])')" "APP_NAME"

@@ -734,6 +734,9 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		Replicas   []protocol.WorkloadStatus `json:"replicas"`
 		// VariablesChanged: the variables differ from those the deployment was built with.
 		VariablesChanged bool `json:"variablesChanged"`
+		// Changes counts what waits for the next deploy: changed variables (own and shared)
+		// and settings sections.
+		Changes int `json:"changes"`
 	}
 	out := make([]node, 0, len(svcs))
 	present := make([]Service, 0, len(svcs))
@@ -754,6 +757,17 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 				n.Deployment = &d
 				if d.Status != "removed" && sv.Kind != "bucket" {
 					n.VariablesChanged = variablesChangedSince(vars, sv.ID, hashes[d.ID], d.CreatedAt)
+					now, then := configSections(inst.Config), configSections(d.Config)
+					settingsChanged := false
+					for _, k := range settingsSections {
+						settingsChanged = settingsChanged || now[k] != then[k]
+					}
+					// Only services with something waiting pay for the detailed count.
+					if n.VariablesChanged || settingsChanged {
+						if c, _, err := s.serviceChanges(r.Context(), sv, envID); err == nil {
+							n.Changes = len(c.Variables) + len(c.Shared) + len(c.Settings)
+						}
+					}
 				}
 				for _, ws := range s.hub.WorkloadStatuses(d.ID) {
 					n.CPU += ws.CPUPercent

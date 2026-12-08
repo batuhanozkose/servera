@@ -93,6 +93,11 @@ is the project's main one. As on Railway, each environment keeps its own:
   environment's services (`${{Postgres-dev.DATABASE_URL}}`);
 - **data**: each database is copied from its own Railway environment when you choose to copy data.
 
+The canvas is laid out from the connections: a service sits below the services that use it, so apps
+come first and the databases they share at the bottom. Railway's API does not expose its own card
+positions, but its connection lines come from the same variable references, so the picture matches;
+drag the cards wherever you like afterwards.
+
 A generated domain outside the main environment gets the environment's name:
 `<service>-<project>-<environment>.<base domain>`.
 

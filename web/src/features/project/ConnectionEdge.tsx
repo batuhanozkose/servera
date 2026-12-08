@@ -1,7 +1,7 @@
 import {
   BaseEdge,
   EdgeLabelRenderer,
-  getBezierPath,
+  getSmoothStepPath,
   Position,
   useInternalNode,
   type Edge,
@@ -19,8 +19,11 @@ export type ConnectionState = 'idle' | 'active' | 'faded'
 export type ConnectionEdgeData = { keys: string[]; state: ConnectionState }
 export type ConnectionEdgeType = Edge<ConnectionEdgeData, 'connection'>
 
-/** Space between a card and the end of a line. */
-const GAP = 6
+/** Space between a card and the start of a line; the arrow's tip touches the card it points at. */
+const GAP = 4
+/** Length and half-width of the arrowhead. */
+const ARROW = 7
+const ARROW_HALF = 4.5
 
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -45,7 +48,7 @@ function anchors(s: Box, t: Box) {
       sx: right ? s.x + s.w + GAP : s.x - GAP,
       sy: sc.y,
       sp: right ? Position.Right : Position.Left,
-      tx: right ? t.x - GAP : t.x + t.w + GAP,
+      tx: right ? t.x : t.x + t.w,
       ty: tc.y,
       tp: right ? Position.Left : Position.Right,
     }
@@ -56,29 +59,44 @@ function anchors(s: Box, t: Box) {
     sy: down ? s.y + s.h + GAP : s.y - GAP,
     sp: down ? Position.Bottom : Position.Top,
     tx: tc.x,
-    ty: down ? t.y - GAP : t.y + t.h + GAP,
+    ty: down ? t.y : t.y + t.h,
     tp: down ? Position.Top : Position.Bottom,
   }
 }
 
-/** A service using another: a curve from the user to the used, with a dot at each end. */
+/** A filled triangle whose tip sits on (x, y), pointing into the side `side` of a card. */
+function arrowhead(x: number, y: number, side: Position) {
+  const [dx, dy] = { [Position.Top]: [0, 1], [Position.Bottom]: [0, -1], [Position.Left]: [1, 0], [Position.Right]: [-1, 0] }[side]
+  const bx = x - dx * ARROW
+  const by = y - dy * ARROW
+  return `M ${x} ${y} L ${bx - dy * ARROW_HALF} ${by + dx * ARROW_HALF} L ${bx + dy * ARROW_HALF} ${by - dx * ARROW_HALF} Z`
+}
+
+/**
+ * A service using another: a dashed, right-angled line from the user to the used, ending in an
+ * arrowhead on the used service. It re-routes as cards move.
+ */
 export const ConnectionEdge = memo(function ConnectionEdge({ id, source, target, data }: EdgeProps<ConnectionEdgeType>) {
   const s = useInternalNode(source)
   const t = useInternalNode(target)
   if (!s || !t || !data) return null
   const a = anchors(box(s), box(t))
-  const [path, labelX, labelY] = getBezierPath({
+  // The line stops at the arrow's base; the arrow covers the rest up to the card.
+  const [ex, ey] = { [Position.Top]: [0, -ARROW], [Position.Bottom]: [0, ARROW], [Position.Left]: [-ARROW, 0], [Position.Right]: [ARROW, 0] }[a.tp]
+  const [path, labelX, labelY] = getSmoothStepPath({
     sourceX: a.sx,
     sourceY: a.sy,
     sourcePosition: a.sp,
-    targetX: a.tx,
-    targetY: a.ty,
+    targetX: a.tx + ex,
+    targetY: a.ty + ey,
     targetPosition: a.tp,
-    curvature: 0.35,
+    borderRadius: 5,
+    offset: 20,
   })
   const active = data.state === 'active'
   const faded = data.state === 'faded'
   const label = data.keys.length > 1 ? `${data.keys[0]} +${data.keys.length - 1}` : data.keys[0]
+  const color = active ? 'var(--fg)' : 'var(--edge)'
 
   return (
     <g className={cn('connection transition-opacity duration-300', faded && 'opacity-[0.12]')}>
@@ -86,15 +104,10 @@ export const ConnectionEdge = memo(function ConnectionEdge({ id, source, target,
         id={id}
         path={path}
         interactionWidth={24}
-        style={{
-          stroke: active ? 'color-mix(in srgb, var(--fg) 38%, transparent)' : 'var(--edge)',
-          strokeWidth: active ? 1.75 : 1.5,
-          transition: 'stroke 200ms ease-out, stroke-width 200ms ease-out',
-        }}
+        className={cn('connection-line', active && 'is-active')}
+        style={{ stroke: color, strokeWidth: active ? 1.5 : 1.25, transition: 'stroke 200ms ease-out' }}
       />
-      {active && <path d={path} className="connection-flow" fill="none" />}
-      <circle cx={a.sx} cy={a.sy} r={3.5} className="connection-end" data-active={active || undefined} />
-      <circle cx={a.tx} cy={a.ty} r={3.5} className="connection-end is-target" data-active={active || undefined} />
+      <path d={arrowhead(a.tx, a.ty, a.tp)} style={{ fill: color, transition: 'fill 200ms ease-out' }} />
       {active && label && (
         <EdgeLabelRenderer>
           <div

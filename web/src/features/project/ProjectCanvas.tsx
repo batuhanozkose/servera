@@ -13,14 +13,12 @@ import {
   type NodeProps,
   type NodeTypes,
 } from '@xyflow/react'
-import { Globe, HardDrive, Plus, Server } from 'lucide-react'
+import { CircleAlert, HardDrive, Plus } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
-import { serviceKindLabel } from '@/lib/serviceKind'
-import { StatusDot } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
-import { bytes, megabytes, percent } from '@/lib/format'
+import { bytes, pluralize } from '@/lib/format'
 import { useNodes, useUpdateService } from '@/lib/queries'
 import { pendingChanges } from '@/lib/pending'
 import { serviceStatusInfo } from '@/lib/status'
@@ -226,35 +224,33 @@ function useElapsed(since: string | null | undefined, on: boolean): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+/**
+ * A service on the canvas (experience.md, "Canvas"): what it is called, where it answers, and
+ * whether it is well. Everything else lives in the inspector. A database's volume hangs under
+ * its card; unsaved-to-production changes turn the card blue.
+ */
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
-  const { item, nodeName, dimmed, linked } = data
+  const { item, dimmed, linked } = data
   const { service, config, deployment, domains, volumes } = item
   const status = serviceStatusInfo(deployment)
   const domain = domains[0]
   const volume = volumes[0]
-  const running = deployment?.status === 'active' && (item.replicas?.length ?? 0) > 0
   const failed = status.tone === 'danger'
   const busy = status.busy
   const pending = pendingChanges(item)
-  const changed = pending.any
+  const changed = pending.any && !busy
   const elapsed = useElapsed(deployment?.buildStartedAt ?? deployment?.createdAt, busy)
+  const subtitle = domain?.hostname ?? (service.kind === 'app' && !config.source.type ? 'No source yet' : '')
+  const tone = changed ? 'text-change' : failed ? 'text-danger' : busy ? 'text-warning' : status.tone === 'success' ? 'text-success' : 'text-fg-muted'
   return (
     <div
       role="button"
-      aria-label={`${service.name}, ${status.label}${changed ? `, ${pending.label.toLowerCase()}` : ''}`}
+      aria-label={`${service.name}, ${status.label}${changed ? `, ${pluralize(pending.count, 'change')} to deploy` : ''}`}
       aria-pressed={selected}
       className={cn(
-        'node-card relative flex flex-col rounded-[18px] bg-surface p-[18px] transition-[opacity,transform,box-shadow,filter] duration-300 ease-out',
-        busy && 'node-busy',
-        selected
-          ? 'z-10 scale-[1.04] shadow-[0_0_0_2px_var(--accent),0_24px_60px_-18px_rgb(0_0_0/0.45)]'
-          : failed
-            ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--danger)_70%,transparent),0_10px_30px_-14px_color-mix(in_srgb,var(--danger)_45%,transparent)]'
-            : changed && !busy
-              ? 'shadow-[0_0_0_1.5px_var(--change),0_12px_32px_-14px_color-mix(in_srgb,var(--change)_60%,transparent)]'
-              : 'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-12px_rgb(0_0_0/0.18),0_0_0_0.5px_var(--border-strong)] hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgb(0_0_0/0.06),0_16px_36px_-14px_rgb(0_0_0/0.28),0_0_0_0.5px_var(--border-strong)]',
+        'group/node relative transition-[opacity,transform,filter] duration-300 ease-out',
+        selected ? 'z-10 scale-[1.03]' : 'hover:-translate-y-0.5',
         dimmed && 'scale-[0.97] opacity-40 saturate-0',
-        linked && 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_35%,transparent),0_8px_24px_-12px_rgb(0_0_0/0.25)]',
       )}
       style={{ width: NODE_WIDTH }}
     >
@@ -262,70 +258,82 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
           a handle of each kind to accept them. */}
       <Handle type="target" position={Position.Top} isConnectable={false} className="!pointer-events-none !opacity-0" />
       <Handle type="source" position={Position.Bottom} isConnectable={false} className="!pointer-events-none !opacity-0" />
-      <div className="flex items-start gap-3">
-        <ServiceIcon service={service} source={config.source} size="lg" />
-        <div className="min-w-0 flex-1 pt-0.5">
-          <p className="truncate text-[15px] leading-tight font-semibold">{service.name}</p>
-          <p className="mt-1 truncate text-[12px] text-fg-subtle">{serviceKindLabel(service, config.source)}</p>
+
+      <div
+        className={cn(
+          'node-card relative z-[1] rounded-[16px] border px-5 pt-5 pb-[18px] transition-[background-color,border-color,box-shadow] duration-300',
+          busy && 'node-busy',
+          changed
+            ? 'border-[color-mix(in_srgb,var(--change)_55%,transparent)] bg-[color-mix(in_srgb,var(--change)_9%,var(--surface))]'
+            : failed
+              ? 'border-[color-mix(in_srgb,var(--danger)_55%,transparent)] bg-surface'
+              : 'border-border-strong bg-surface',
+          selected
+            ? 'shadow-[0_0_0_1.5px_var(--accent),0_24px_60px_-18px_rgb(0_0_0/0.5)]'
+            : linked
+              ? 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_30%,transparent),0_12px_30px_-14px_rgb(0_0_0/0.35)]'
+              : 'shadow-[0_10px_30px_-16px_rgb(0_0_0/0.35)] group-hover/node:shadow-[0_18px_40px_-16px_rgb(0_0_0/0.45)]',
+        )}
+      >
+        {changed && (
+          <span className="absolute top-3.5 right-3.5 rounded-[7px] bg-change px-2 py-[3px] text-[11px] font-semibold text-white">
+            Edited
+          </span>
+        )}
+        <div className="flex items-start gap-3.5 pr-12">
+          <ServiceIcon
+            service={service}
+            source={config.source}
+            className="mt-0.5 size-7 bg-transparent [&_svg]:size-[22px]"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[16px] leading-tight font-semibold">{service.name}</p>
+            {subtitle && <p className="mt-1 truncate text-[13px] text-fg-muted">{subtitle}</p>}
+          </div>
         </div>
-        {volume && (
-          <span
-            className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 px-2 text-[11px] text-fg-muted"
-            title={`Volume at ${volume.mountPath}`}
-          >
-            <HardDrive className="size-3" />
-            {volume.usedBytes > 0 ? bytes(volume.usedBytes, 0) : 'Volume'}
-          </span>
-        )}
-      </div>
 
-      {domain && (
-        <p className="mt-4 flex min-w-0 items-center gap-1.5 text-[12.5px] text-fg-muted">
-          <Globe className="size-3.5 shrink-0" />
-          <span className="truncate">{domain.hostname}</span>
-        </p>
-      )}
-
-      {changed && !busy && (
-        <p
-          className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-change-soft px-2.5 py-1 text-[11.5px] font-semibold text-change"
-          title="Saved, not deployed yet: the running deployment still uses the previous values."
-        >
-          <span className="relative inline-flex size-1.5" aria-hidden>
-            <span className="absolute inset-0 rounded-full bg-change animate-pulse-dot" />
-            <span className="relative size-1.5 rounded-full bg-change" />
-          </span>
-          {pending.label}
-        </p>
-      )}
-
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3 text-[12.5px]">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className={cn('inline-flex shrink-0 items-center gap-1.5 font-medium', failed ? 'text-danger' : busy ? 'text-warning' : 'text-fg')}>
-            <StatusDot info={status} className="size-2 [&>span]:size-2" />
-            {status.label}
-            {busy && elapsed && <span className="font-mono text-[11.5px] tabular-nums opacity-80">{elapsed}</span>}
-          </span>
-          {nodeName && !busy && (
-            <span className="inline-flex min-w-0 items-center gap-1 text-fg-subtle" title={`Runs on ${nodeName}`}>
-              <Server className="size-3 shrink-0" />
-              <span className="truncate">{nodeName}</span>
-            </span>
+        <p className={cn('mt-7 flex items-center gap-2.5 text-[13.5px] font-medium', tone)}>
+          {changed ? (
+            <>
+              <CircleAlert className="size-[18px]" />
+              {pluralize(pending.count, 'Change')}
+            </>
+          ) : (
+            <>
+              <span className="relative inline-flex size-[18px] items-center justify-center" aria-hidden>
+                <span className={cn('absolute size-[14px] rounded-full opacity-25', toneBg(status.tone))} />
+                <span className={cn('relative size-2 rounded-full', toneBg(status.tone), busy && 'animate-pulse-dot')} />
+              </span>
+              {status.label}
+              {busy && elapsed && <span className="font-mono text-[12px] tabular-nums opacity-80">{elapsed}</span>}
+            </>
           )}
-        </span>
-        {running && (
-          <span className="flex items-center gap-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
-            <span title="CPU">{percent(item.cpuPercent)}</span>
-            <span title="Memory">{megabytes(item.memoryMB)}</span>
-          </span>
+        </p>
+        {failed && deployment?.statusDetail && (
+          <p className="mt-2 line-clamp-2 text-[12px] leading-snug text-danger/90">{deployment.statusDetail}</p>
         )}
       </div>
-      {failed && deployment?.statusDetail && (
-        <p className="mt-2 line-clamp-2 text-[12px] leading-snug text-danger/90">{deployment.statusDetail}</p>
+
+      {volume && (
+        <div
+          className={cn(
+            '-mt-4 flex items-center gap-2.5 rounded-b-[16px] border border-t-0 px-5 pt-[26px] pb-3 text-[13px] text-fg-muted',
+            changed ? 'border-[color-mix(in_srgb,var(--change)_35%,transparent)]' : 'border-border-strong',
+            'bg-[color-mix(in_srgb,var(--fg)_3%,var(--bg))]',
+          )}
+          title={`Volume mounted at ${volume.mountPath}`}
+        >
+          <HardDrive className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{volume.name}</span>
+          {volume.usedBytes > 0 && <span className="font-mono text-[11.5px] tabular-nums">{bytes(volume.usedBytes, 0)}</span>}
+        </div>
       )}
     </div>
   )
 })
+
+const toneBg = (tone: string) =>
+  ({ success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger' })[tone] ?? 'bg-fg-subtle'
 
 const nodeTypes: NodeTypes = { service: ServiceNode as NodeTypes[string] }
 const edgeTypes: EdgeTypes = { connection: ConnectionEdge as EdgeTypes[string] }

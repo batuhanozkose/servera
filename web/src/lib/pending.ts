@@ -8,11 +8,13 @@ export interface PendingChanges {
   variables: boolean
   settings: boolean
   any: boolean
+  /** How many changes wait: variables and settings sections, at least one when any. */
+  count: number
   /** "Variables changed", "Settings changed" or "Changes to deploy". */
   label: string
 }
 
-const none: PendingChanges = { variables: false, settings: false, any: false, label: '' }
+const none: PendingChanges = { variables: false, settings: false, any: false, count: 0, label: '' }
 
 export function pendingChanges(item: CanvasService): PendingChanges {
   const d = item.deployment
@@ -26,6 +28,7 @@ export function pendingChanges(item: CanvasService): PendingChanges {
     variables,
     settings,
     any: true,
+    count: Math.max(item.changes ?? 0, Number(settings) + Number(variables)),
     label: variables && settings ? 'Changes to deploy' : variables ? 'Variables changed' : 'Settings changed',
   }
 }

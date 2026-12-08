@@ -550,10 +550,11 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 			}
 		}
 	}
-	for i, id := range order {
+	layout := importLayout(plan)
+	for _, id := range order {
 		sp := services[id].plan
 		ns := NewService{ProjectID: p.ID, Name: sp.Name, Kind: sp.Kind, Template: sp.Template, Config: sp.Config,
-			CanvasX: float64((i % 4) * 320), CanvasY: float64((i / 4) * 220)}
+			CanvasX: layout[id][0], CanvasY: layout[id][1]}
 		if sp.Kind == "database" {
 			t, _ := templateByKey(sp.Template)
 			ns.Icon, ns.VolumeMount = t.Icon, t.MountPath
@@ -592,6 +593,39 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 		}
 	}
 	return &ImportResult{Project: p, Environment: main, Environments: envs, Plan: plan}, nil
+}
+
+// importLayout places the imported cards so their connections read top to bottom. Railway's API
+// does not expose its own card positions; the connections it draws come from the same variable
+// references, so the picture matches. Every environment's references count.
+func importLayout(plan *ImportPlan) map[string][2]float64 {
+	ids := map[string]uuid.UUID{}
+	var nodes []layoutNode
+	var svcs []Service
+	var vars []Variable
+	for _, ep := range plan.Environments {
+		for _, sp := range ep.Services {
+			id, ok := ids[sp.RailwayID]
+			if !ok {
+				id = uuid.New()
+				ids[sp.RailwayID] = id
+				nodes = append(nodes, layoutNode{ID: sp.RailwayID, Name: sp.Name, Database: sp.Kind == "database"})
+				svcs = append(svcs, Service{ID: id, Name: sp.Name, Slug: model.Slugify(sp.Name)})
+			}
+			for k, v := range sp.vars {
+				vars = append(vars, Variable{ServiceID: &id, Key: ep.Name + "/" + k, Value: v})
+			}
+		}
+	}
+	byID := map[uuid.UUID]string{}
+	for rid, id := range ids {
+		byID[id] = rid
+	}
+	var edges [][2]string
+	for _, c := range serviceConnections(svcs, vars) {
+		edges = append(edges, [2]string{byID[c.From], byID[c.To]})
+	}
+	return layeredLayout(nodes, edges)
 }
 
 // importInstance configures one service in one environment: its settings (each Railway

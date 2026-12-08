@@ -500,6 +500,8 @@ export interface CanvasService {
   replicas: WorkloadStatus[] | null
   /** The variables differ from those the deployment was built with. */
   variablesChanged: boolean
+  /** How many changes wait for the next deploy (variables, shared variables, settings sections). */
+  changes: number
 }
 
 /** A service using another through its variables (internal/server/connections.go). */

@@ -79,15 +79,16 @@ one look. An empty installation shows the first step instead (see *First run*).
 
 - **Toolbar**: project name, the environment pop-up (production · staging · …), then the actions:
   **Add** (⌘K), and **…** for project settings.
-- **Canvas**: services as tiles, arranged freely. A tile shows the name, the kind, the state and
-  the address. Selecting a tile opens the inspector.
-- **Connections**: a hairline curve joins a service to every service it uses, derived from its
-  variables: a reference (`${{Postgres.DATABASE_URL}}`, directly or through a shared variable) or a
-  private hostname (`postgres.servera.internal`). The line leaves and enters at the middle of the
-  sides that face each other and re-routes as tiles are dragged; the hollow end is the user, the
-  filled end the service used. Hovering or selecting a service lights its connections with a
-  travelling dash and names the variables on the line; a selected service's neighbours stay
-  readable while everything else dims.
+- **Canvas**: services as cards, arranged freely. A card shows only the icon, the name, the address
+  and the state; everything else lives in the inspector. A database's volume hangs under its card as
+  a strip with the volume's name. Selecting a card opens the inspector.
+- **Connections**: a dashed, right-angled line joins a service to every service it uses, derived
+  from its variables: a reference (`${{Postgres.DATABASE_URL}}`, directly or through a shared
+  variable) or a private hostname (`postgres.servera.internal`). It leaves and enters at the middle
+  of the sides that face each other, ends in an arrowhead on the service used, and re-routes as
+  cards are dragged. Hovering or selecting a service lights its connections, sets their dashes
+  flowing and names the variables on the line; a selected service's neighbours stay readable while
+  everything else dims.
 - **Inspector**: the selected service. It slides in from the right edge and keeps the canvas visible,
   so the context is never lost.
 
@@ -194,14 +195,15 @@ broken or destructive. Never as decoration.
 
 A change to a service's variables (its own or the environment's shared ones) or its settings is
 saved at once but only reaches the running containers on the next deploy. Until then the service
-is blue everywhere it appears: a blue outline and a "Variables changed" / "Settings changed" tag
-on its card, a "Changed" tag in the sidebar, a dot on the changed section in the inspector, and a
-bar at the top of the inspector with **Deploy Now**. A bar over the canvas names every service
-waiting for a deploy and deploys them all with one **Deploy**. The server tells variables apart by
+is blue everywhere it appears: its card turns blue with an "Edited" tag and "N Changes" in place of
+its state, the sidebar shows "Changed", the changed section in the inspector carries a dot, and a
+bar at the top of the inspector offers **Deploy Now**. Over the canvas, a blue bar reads "Apply N
+changes" with **Details** (which services, how many changes each), **Deploy** (⇧↵) and a menu to
+discard everything. The server tells variables apart by
 a fingerprint taken when each deployment is built, so a value edited and put back is no change.
 
-The inspector's bar names each change (`DATABASE_URL edited`, `Deploy settings`), and changed rows
-in Variables carry a blue edge and "Edited · not deployed". **Discard** sits beside Deploy: after a
+The inspector's bar names each change (`DATABASE_URL edited`, `Deploy settings`); in Variables,
+added and edited rows turn blue and removed ones stay listed, struck through, until the deploy. **Discard** sits beside Deploy: after a
 centred alert that lists what will be restored, the service's own variables and its settings go
 back to those of its running deployment, and nothing is redeployed. Shared variables are not
 discarded from one service, since every service uses them (ADR 0018).
