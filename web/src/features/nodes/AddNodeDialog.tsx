@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CodeBlock } from '@/components/ui/CopyField'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input } from '@/components/ui/Input'
@@ -91,12 +91,7 @@ export function JoinCommand({ join }: { join: NodeJoin }) {
           as root. It lets that server join as this node.
         </p>
       </div>
-      <div className="flex items-start gap-2 rounded-[12px] bg-log-bg p-3">
-        <code className="min-w-0 flex-1 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap select-all">
-          {join.joinCommand}
-        </code>
-        <CopyButton value={join.joinCommand} label="Copy join command" />
-      </div>
+      <CodeBlock title="Run as root on the new server" code={join.joinCommand} wrap />
       <Requirements />
       <p className="text-xs text-fg-muted">The node shows as online on this page once the agent connects.</p>
     </div>

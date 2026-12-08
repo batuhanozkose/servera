@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Download, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { api, errorMessage } from '@/lib/api'
 
@@ -55,10 +55,7 @@ export function RecoveryKeyCard() {
       {revealed && key.error && <ErrorState message={errorMessage(key.error)} />}
       {revealed && key.data && (
         <div className="mt-4 flex flex-col gap-3">
-          <div className="flex items-start gap-2 rounded-[12px] bg-surface-2/60 p-3">
-            <code className="min-w-0 flex-1 font-mono text-[12px] break-all select-all">{key.data.identity}</code>
-            <CopyButton value={key.data.identity} label="Copy recovery key" />
-          </div>
+          <CopyField value={key.data.identity} label="Copy recovery key" />
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 truncate text-xs text-fg-muted" title={key.data.recipient}>
               Public key: <span className="font-mono">{key.data.recipient}</span>

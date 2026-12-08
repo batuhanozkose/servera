@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { StatusDot } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyInline } from '@/components/ui/CopyField'
 import { relativeTime, shortSha } from '@/lib/format'
 import { useRedeploy } from '@/lib/queries'
 import { serviceStatusInfo } from '@/lib/status'
@@ -137,7 +137,7 @@ export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onS
           )}
           <Row label="Private address">
             <span className="truncate font-mono text-[12px]">{service.slug}.servera.internal</span>
-            <CopyButton value={`${service.slug}.servera.internal`} />
+            <CopyInline value={`${service.slug}.servera.internal`} label="Copy private address" />
           </Row>
         </dl>
       </section>

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CodeBlock, CodeTabs, CopyInline } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { SkeletonRows } from '@/components/ui/Skeleton'
@@ -75,6 +75,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
     `REGION=${b.region}`,
     ...(b.accessKeyId ? [`ACCESS_KEY_ID=${b.accessKeyId}`, `SECRET_ACCESS_KEY=${b.secretAccessKey}`] : []),
   ].join('\n')
+  const refsBlock = ['BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'ENDPOINT', 'REGION'].map((v) => `S3_${v}=${ref(v)}`).join('\n')
 
   return (
     <div className="flex flex-col gap-8 px-7 pt-6 pb-24">
@@ -92,15 +93,15 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
           <Row label="URL style" value="path (endpoint/bucket/key)" />
           {b.accessKeyId && <Row label="Access key ID" value={b.accessKeyId} copy />}
           {b.secretAccessKey && (
-            <div className="flex items-center gap-3 px-3 py-2">
-              <dt className="w-32 shrink-0 text-fg-muted">Secret access key</dt>
+            <div className="flex min-h-11 items-center gap-1 py-1 pr-1.5 pl-3">
+              <dt className="mr-2 w-32 shrink-0 text-fg-muted">Secret access key</dt>
               <dd className="min-w-0 flex-1 truncate font-mono text-xs">
                 {reveal ? b.secretAccessKey : '•'.repeat(24)}
               </dd>
-              <IconButton size="sm" label={reveal ? 'Hide' : 'Show'} onClick={() => setReveal(!reveal)}>
+              <IconButton size="sm" label={reveal ? 'Hide' : 'Show'} onClick={() => setReveal(!reveal)} className="size-7 rounded-[7px]">
                 {reveal ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </IconButton>
-              <CopyButton value={b.secretAccessKey} label="Copy secret" />
+              <CopyInline value={b.secretAccessKey} label="Copy secret access key" />
             </div>
           )}
         </dl>
@@ -114,17 +115,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
         <p className="text-[13px] text-fg-muted">
           Reference the bucket in another service's variables. Each environment resolves them to its own bucket and key.
         </p>
-        <pre className="overflow-x-auto rounded-[12px] bg-surface-2/60 p-3 font-mono text-xs leading-relaxed">
-          {['BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'ENDPOINT', 'REGION']
-            .map((v) => `S3_${v}=${ref(v)}`)
-            .join('\n')}
-        </pre>
-        {b.accessKeyId && (
-          <div className="flex items-center gap-2 text-xs text-fg-muted">
-            <CopyButton value={envBlock} label="Copy as .env" />
-            Copy the values as a .env block, for tools outside Servera.
-          </div>
-        )}
+        <BucketSnippet refs={refsBlock} envBlock={b.accessKeyId ? envBlock : undefined} secret={b.secretAccessKey} />
       </section>
 
       {b.backup && (
@@ -212,10 +203,25 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function Row({ label, value, copy }: { label: string; value: string; copy?: boolean }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-2">
+    <div className="flex min-h-11 items-center gap-3 py-1 pr-1.5 pl-3">
       <dt className="w-32 shrink-0 text-fg-muted">{label}</dt>
       <dd className="min-w-0 flex-1 truncate font-mono text-xs">{value}</dd>
-      {copy && <CopyButton value={value} />}
+      {copy && <CopyInline value={value} label={`Copy ${label.toLowerCase()}`} />}
     </div>
+  )
+}
+
+/** How to use the bucket: references for Servera services, or a .env block for outside tools. */
+function BucketSnippet({ refs, envBlock, secret }: { refs: string; envBlock?: string; secret?: string }) {
+  const [tab, setTab] = useState<'refs' | 'env'>('refs')
+  const masked = envBlock && secret ? envBlock.replace(secret, '•'.repeat(24)) : envBlock
+  const tabs: Array<['refs' | 'env', string]> = envBlock ? [['refs', 'References'], ['env', '.env values']] : [['refs', 'References']]
+  return (
+    <CodeBlock
+      title={tab === 'refs' ? 'references' : '.env values'}
+      code={tab === 'env' && masked ? masked : refs}
+      copyValue={tab === 'env' ? envBlock : refs}
+      tabs={<CodeTabs tabs={tabs} value={tab} onChange={setTab} />}
+    />
   )
 }

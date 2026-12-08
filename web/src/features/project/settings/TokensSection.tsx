@@ -5,11 +5,10 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Confetti } from '@/components/ui/Confetti'
-import { CodeBlock, CopyField } from '@/components/ui/CopyField'
+import { CodeBlock, CodeTabs, CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select } from '@/components/ui/Input'
-import { cn } from '@/lib/cn'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
@@ -184,28 +183,14 @@ function TokenCreated({ created, onClose }: { created: Created; onClose: () => v
           title={tab === 'shell' ? 'Shell' : 'MCP config'}
           code={snippets[tab]}
           tabs={
-            <div className="flex gap-1" role="tablist">
-              {(
-                [
-                  ['shell', 'Use with the CLI'],
-                  ['mcp', 'Use with an AI agent'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === id}
-                  onClick={() => setTab(id)}
-                  className={cn(
-                    'h-7 rounded-[7px] px-2.5 text-[12.5px] font-medium transition-colors',
-                    tab === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <CodeTabs
+              tabs={[
+                ['shell', 'Use with the CLI'],
+                ['mcp', 'Use with an AI agent'],
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
           }
         />
       </div>

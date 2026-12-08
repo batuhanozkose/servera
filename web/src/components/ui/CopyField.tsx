@@ -13,7 +13,7 @@ function useCopy(value: string) {
 }
 
 /** The copy control that sits inside a field or block, as part of it rather than beside it. */
-function CopyControl({ value, label }: { value: string; label: string }) {
+export function CopyInline({ value, label = 'Copy' }: { value: string; label?: string }) {
   const { copied, copy } = useCopy(value)
   return (
     <button
@@ -72,21 +72,67 @@ export function CopyField({
         </button>
       )}
       <span aria-hidden className="h-4 w-px bg-border" />
-      <CopyControl value={value} label={label} />
+      <CopyInline value={value} label={label} />
     </div>
   )
 }
 
 /** A snippet with a title bar naming what it is, and a copy button for its whole text. */
-export function CodeBlock({ title, code, tabs }: { title?: string; code: string; tabs?: ReactNode }) {
+export function CodeBlock({
+  title,
+  code,
+  tabs,
+  copyValue,
+  wrap,
+}: {
+  title?: string
+  code: string
+  tabs?: ReactNode
+  /** What Copy puts on the clipboard when it differs from what is shown (e.g. masked secrets). */
+  copyValue?: string
+  wrap?: boolean
+}) {
   return (
     <div className="overflow-hidden rounded-[12px] bg-log-bg shadow-[inset_0_0_0_1px_var(--border)]">
       <div className="flex h-10 items-center gap-2 border-b border-border pr-1.5 pl-3.5">
         {tabs ?? <span className="text-[12px] font-medium text-fg-muted">{title}</span>}
         <span className="flex-1" />
-        <CopyControl value={code} label={`Copy ${title ?? 'snippet'}`} />
+        <CopyInline value={copyValue ?? code} label={`Copy ${title ?? 'snippet'}`} />
       </div>
-      <pre className="overflow-x-auto px-4 py-3 font-mono text-[12.5px] leading-relaxed text-fg">{code}</pre>
+      <pre className={cn('px-4 py-3 font-mono text-[12.5px] leading-relaxed text-fg', wrap ? 'break-all whitespace-pre-wrap' : 'overflow-x-auto')}>
+        {code}
+      </pre>
+    </div>
+  )
+}
+
+/** Tabs for a CodeBlock's title bar, when one snippet comes in several forms. */
+export function CodeTabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: ReadonlyArray<readonly [T, string]>
+  value: T
+  onChange: (v: T) => void
+}) {
+  return (
+    <div className="flex gap-1" role="tablist">
+      {tabs.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            'h-7 rounded-[7px] px-2.5 text-[12.5px] font-medium transition-colors',
+            value === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+          )}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   )
 }

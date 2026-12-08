@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select, Switch } from '@/components/ui/Input'
@@ -156,12 +156,9 @@ export function NotificationsSection() {
       )}
 
       {secret && (
-        <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
-          <p className="font-medium">Signing secret (shown once)</p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="truncate">{secret}</code>
-            <CopyButton value={secret} label="Copy secret" />
-          </div>
+        <div className="flex flex-col gap-2.5 rounded-[14px] bg-surface-2/60 p-4 shadow-[inset_0_0_0_1px_var(--border)]" role="status">
+          <p className="text-[13.5px] font-semibold">Signing secret, shown only now</p>
+          <CopyField value={secret} label="Copy secret" />
         </div>
       )}
 

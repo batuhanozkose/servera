@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { CopyButton } from '@/components/ui/CopyButton'
+import { CopyField } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Field, Input, Select } from '@/components/ui/Input'
@@ -86,12 +86,9 @@ export function ApiTokensSection() {
         )
       )}
       {created && (
-        <div className="rounded-lg bg-warning-soft p-3 text-[13px]">
-          <p className="font-medium">New token (shown once)</p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="truncate">{created}</code>
-            <CopyButton value={created} label="Copy token" />
-          </div>
+        <div className="flex flex-col gap-2.5 rounded-[14px] bg-surface-2/60 p-4 shadow-[inset_0_0_0_1px_var(--border)]" role="status">
+          <p className="text-[13.5px] font-semibold">Token created, shown only now</p>
+          <CopyField value={created} label="Copy token" />
         </div>
       )}
       {adding ? (
