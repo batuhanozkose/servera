@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,6 +185,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	dep.NodeID = &nodeID
 	_ = d.srv.store.SetDeploymentNode(ctx, dep.ID, nodeID)
 	d.srv.reportStatus(dep, "pending", "Building")
+	d.srv.emitDeployment(dep, EventDeploymentStarted, "")
 
 	env, warnings, err := d.srv.ResolvedEnv(ctx, sv.ProjectID, dep.EnvironmentID, dep.ServiceID, &dep.ID)
 	if err != nil {
@@ -512,6 +514,9 @@ func (s *Server) onNodeStatus(nodeID uuid.UUID, st protocol.NodeStatus) {
 		for _, d := range changed {
 			if crashed {
 				s.emitDeployment(d, EventDeploymentCrashed, crashDetail(ws))
+				if slices.ContainsFunc(ws, func(w protocol.WorkloadStatus) bool { return w.OOMKilled }) {
+					s.emitDeployment(d, EventDeploymentOOMKilled, crashDetail(ws))
+				}
 			} else {
 				s.emitDeployment(d, EventDeploymentRecovered, "")
 			}

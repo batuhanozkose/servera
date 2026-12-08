@@ -131,7 +131,7 @@ export const projectRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),
 })
 
-export const PROJECT_SECTIONS = ['general', 'variables', 'environments', 'webhooks', 'danger'] as const
+export const PROJECT_SECTIONS = ['general', 'variables', 'environments', 'tokens', 'webhooks', 'danger'] as const
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number]
 
 // A project's settings are pages of their own, beside its canvas (experience.md, "Project").
@@ -142,7 +142,7 @@ export const projectSettingsRoute = createRoute({
     env: typeof s.env === 'string' ? s.env : undefined,
     section: PROJECT_SECTIONS.includes(s.section as ProjectSection) ? (s.section as ProjectSection) : undefined,
   }),
-  component: lazyRouteComponent(() => import('@/features/project/ProjectSettingsPage'), 'ProjectSettingsPage'),
+  component: lazyRouteComponent(() => import('@/features/project/settings/SettingsPage'), 'SettingsPage'),
 })
 
 const envSearch = (s: Record<string, unknown>): { env?: string } => ({ env: typeof s.env === 'string' ? s.env : undefined })

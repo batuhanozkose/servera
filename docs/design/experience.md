@@ -93,7 +93,11 @@ Project window
   small query language and suggestions, a histogram of volume by level, rows tinted by level, a
   line's detail beside the list (fields, metadata, raw JSON, the lines around it, permalink), live
   tail and export (guide: `docs/guides/logs.md`). **Settings** has its own table
-  of contents: General (with the danger zone), Shared Variables, Environments, Webhooks.
+  of contents: General, Shared Variables (with its own environment switch, starting on the
+  environment in view), Environments (add, rename, delete), Tokens (tokens for this project only,
+  for CI and AI agents), Webhooks, and Danger Zone last (remove a service, delete the project).
+  Pages carry as little text as possible; an explanation that is really needed sits behind an
+  (i) tooltip next to the title.
 - **Activity** lists each service's latest deployment, newest first. **Notifications** go out
   through the project's webhooks until an inbox exists.
 - The chrome (top bar and rail) sits on the subtle background; the panel is the page background

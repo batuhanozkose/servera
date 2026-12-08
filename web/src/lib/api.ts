@@ -30,6 +30,8 @@ import type {
   APIToken,
   Webhook,
   WebhookDelivery,
+  WebhookEventInfo,
+  WebhookInput,
   Monitor,
   PasswordRotation,
   HTTPMetrics,
@@ -278,11 +280,16 @@ export const api = {
     request<{ entries: HTTPLogEntry[]; warnings: string[] | null }>('GET', `/services/${id}/http-logs`, {
       query: { ...env(environmentId), limit: String(limit) },
     }),
-  webhooks: (projectId: UUID) => request<{ webhooks: Webhook[]; events: string[] }>('GET', `/projects/${projectId}/webhooks`),
-  createWebhook: (projectId: UUID, input: { url: string; events: string[] }) =>
+  webhooks: (projectId: UUID) =>
+    request<{ webhooks: Webhook[]; events: string[]; catalog: WebhookEventInfo[] }>('GET', `/projects/${projectId}/webhooks`),
+  createWebhook: (projectId: UUID, input: WebhookInput & { url: string }) =>
     request<{ webhook: Webhook; secret: string }>('POST', `/projects/${projectId}/webhooks`, { body: input }),
-  updateWebhook: (id: UUID, input: { url?: string; events?: string[]; enabled?: boolean }) =>
-    request<Webhook>('PATCH', `/webhooks/${id}`, { body: input }),
+  updateWebhook: (id: UUID, input: WebhookInput) => request<Webhook>('PATCH', `/webhooks/${id}`, { body: input }),
+  webhookDeliveries: (id: UUID) => request<WebhookDelivery[]>('GET', `/webhooks/${id}/deliveries`),
+  renameEnvironment: (projectId: UUID, envId: UUID, name: string) =>
+    request<Environment>('PATCH', `/projects/${projectId}/environments/${envId}`, { body: { name } }),
+  deleteEnvironment: (projectId: UUID, envId: UUID, confirmName: string) =>
+    request<void>('DELETE', `/projects/${projectId}/environments/${envId}`, { body: { confirmName } }),
   deleteWebhook: (id: UUID) => request<void>('DELETE', `/webhooks/${id}`),
   testWebhook: (id: UUID) => request<WebhookDelivery>('POST', `/webhooks/${id}/test`),
   monitors: (id: UUID, environmentId: UUID) =>

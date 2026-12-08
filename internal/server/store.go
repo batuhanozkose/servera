@@ -587,18 +587,22 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 	return env, mapErr(err)
 }
 
-// RenameEnvironment gives an environment a new name and slug (e.g. an imported project whose
-// main environment is not called production).
-func (s *Store) RenameEnvironment(ctx context.Context, id uuid.UUID, name string) (Environment, error) {
+// RenameEnvironment gives an environment a new name. The slug is an identifier (generated
+// domains, CLI --env, links), so it changes only with reslug, which the importer uses on a fresh
+// project whose main environment is not called production and that nothing refers to yet.
+func (s *Store) RenameEnvironment(ctx context.Context, id uuid.UUID, name string, reslug bool) (Environment, error) {
 	var env Environment
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var projectID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT project_id FROM environments WHERE id=$1`, id).Scan(&projectID); err != nil {
+		var slug string
+		if err := tx.QueryRow(ctx, `SELECT project_id, slug FROM environments WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&projectID, &slug); err != nil {
 			return err
 		}
-		slug, err := uniqueSlug(ctx, tx, `SELECT 1 FROM environments WHERE project_id=$1 AND slug=$2 AND deleted_at IS NULL`, projectID, model.Slugify(name))
-		if err != nil {
-			return err
+		if want := model.Slugify(name); reslug && want != slug {
+			var err error
+			if slug, err = uniqueSlug(ctx, tx, `SELECT 1 FROM environments WHERE project_id=$1 AND slug=$2 AND deleted_at IS NULL`, projectID, want); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRow(ctx, `UPDATE environments SET name=$2, slug=$3 WHERE id=$1 RETURNING id,project_id,name,slug,created_at`,
 			id, name, slug).Scan(&env.ID, &env.ProjectID, &env.Name, &env.Slug, &env.CreatedAt)

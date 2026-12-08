@@ -81,8 +81,10 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   [ADR 0012](adr/0012-cli-and-mcp.md))
 - ✅ TCP proxies with Railway's variables and `*_PUBLIC_URL` connection strings ([guide](guides/tcp-proxy.md))
 - ✅ HTTP logs with request IDs, request/error-rate/latency metrics ([guide](guides/http-logs.md))
-- ✅ Webhooks (Slack, Discord, signed JSON) for deploy, crash, backup and monitor events, and metric
-  monitors ([alerts guide](guides/alerts.md))
+- ✅ Webhooks (Slack, Discord, signed JSON) for deploy, crash, OOM, backup and monitor events, with
+  names, custom headers and per-environment scope, and metric monitors ([alerts guide](guides/alerts.md))
+- ✅ Project settings pages: environments (add, rename, delete), project-only tokens for CI and AI
+  agents, a Danger Zone for services and the project ([experience design](design/experience.md))
 - ✅ Database password rotation with dependent redeploys ([guide](guides/database-passwords.md))
 - ✅ File browse/download for services and volumes from the CLI
 - ✅ Config as code: typed `servera.ts` (or `servera.json`) and `railway.json` ([guide](guides/config-as-code.md))

@@ -247,6 +247,7 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/cron/run", s.runCronNow)
 			r.Post("/deployments/{deploymentID}/restart", s.restartDeployment)
 			r.Delete("/projects/{projectID}/environments/{environmentID}", s.deleteEnvironment)
+			r.Patch("/projects/{projectID}/environments/{environmentID}", s.renameEnvironment)
 			r.Get("/services/{serviceID}/recovery", s.recoveryInfo)
 
 			r.Get("/deployments/{deploymentID}", s.getDeployment)
@@ -635,6 +636,43 @@ func (s *Server) finalBackups(ctx context.Context, projectID uuid.UUID) error {
 		}
 	}
 	return nil
+}
+
+// PATCH /projects/{id}/environments/{envID} {name} — renames an environment; its slug follows.
+func (s *Server) renameEnvironment(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "admin")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	envID, err := uuidParam(r, "environmentID")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if env, err := s.store.GetEnvironment(r.Context(), envID); err != nil || env.ProjectID != p.ID {
+		s.fail(w, ErrNotFound)
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 60 || model.Slugify(in.Name) == "" {
+		writeError(w, http.StatusUnprocessableEntity, "name must be 1-60 characters with at least one letter or digit")
+		return
+	}
+	env, err := s.store.RenameEnvironment(r.Context(), envID, in.Name, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "environment.rename", "environment", &env.ID, map[string]string{"name": env.Name})
+	writeJSON(w, http.StatusOK, env)
 }
 
 func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -1333,6 +1371,7 @@ func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {
 		// Stop the running deployment (the service goes offline).
 		_ = s.store.SetDeploymentStatus(r.Context(), d.ID, "removed", "stopped by user")
 		s.hub.PushAll(r.Context())
+		s.emitDeployment(d, EventDeploymentRemoved, "stopped by user")
 	default:
 		writeError(w, http.StatusConflict, "deployment is not running")
 		return

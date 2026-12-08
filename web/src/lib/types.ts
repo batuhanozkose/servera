@@ -292,7 +292,12 @@ export interface HTTPLogEntry {
 export interface Webhook {
   id: UUID
   projectId: UUID
+  name: string
   url: string
+  /** Custom headers sent with each delivery; values are write-only. */
+  headerNames: string[]
+  /** Environments it reports on; empty: all. */
+  environmentIds: UUID[]
   format: 'servera' | 'slack' | 'discord' | string
   events: string[]
   enabled: boolean
@@ -300,6 +305,25 @@ export interface Webhook {
   lastError: string
   lastDeliveryAt: ISODate | null
   createdAt: ISODate
+}
+
+/** An event a webhook can send (internal/server/alerts.go, eventCatalog). */
+export interface WebhookEventInfo {
+  type: string
+  group: string
+  label: string
+  severity: 'critical' | 'warning' | 'info'
+  description: string
+}
+
+export interface WebhookInput {
+  name?: string
+  url?: string
+  events?: string[]
+  enabled?: boolean
+  /** A value adds or replaces a header, null removes it, a name left out stays. */
+  headers?: Record<string, string | null>
+  environmentIds?: UUID[]
 }
 
 export interface WebhookDelivery {

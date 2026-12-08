@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestWebhookFormatAndHint(t *testing.T) {
@@ -91,5 +93,40 @@ func TestMonitorRules(t *testing.T) {
 	}
 	if err := (monitorInput{Metric: "cpu_percent", DurationMinutes: 5000}).apply(&Monitor{}); err == nil {
 		t.Error("duration out of range accepted")
+	}
+}
+
+func TestApplyWebhookInput(t *testing.T) {
+	s := &Server{}
+	str := func(v string) *string { return &v }
+	w := Webhook{headers: map[string]string{"X-Old": "1"}}
+	in := webhookInput{Name: str(" Ops channel "), Headers: map[string]*string{"authorization": str("Bearer x"), "X-Old": nil}}
+	if err := s.applyWebhookInput(nil, &w, in, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if w.Name != "Ops channel" || w.headers["Authorization"] != "Bearer x" || len(w.headers) != 1 {
+		t.Fatalf("got %q %v", w.Name, w.headers)
+	}
+	for name, bad := range map[string]webhookInput{
+		"reserved":   {Headers: map[string]*string{"X-Servera-Signature": str("forged")}},
+		"bad name":   {Headers: map[string]*string{"bad header": str("x")}},
+		"line break": {Headers: map[string]*string{"X-A": str("a\r\nX-B: b")}},
+	} {
+		if err := s.applyWebhookInput(nil, &Webhook{}, bad, uuid.Nil); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}
+
+func TestEventCatalogCoversEvents(t *testing.T) {
+	seen := map[string]bool{}
+	for _, e := range eventCatalog {
+		if seen[e.Type] || e.Label == "" || e.Group == "" || (e.Severity != "critical" && e.Severity != "warning" && e.Severity != "info") {
+			t.Fatalf("bad catalog entry %+v", e)
+		}
+		seen[e.Type] = true
+	}
+	if len(allEvents) != len(eventCatalog) {
+		t.Fatal("allEvents and the catalog differ")
 	}
 }

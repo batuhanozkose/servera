@@ -1,0 +1,95 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { ServiceIcon } from '@/components/ServiceIcon'
+import { Button } from '@/components/ui/Button'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { api } from '@/lib/api'
+import { keys, useCanvas } from '@/lib/queries'
+import type { CanvasService, Project } from '@/lib/types'
+import { SectionHeader } from './SettingsPage'
+
+/** What cannot be undone: removing services one by one, or the whole project. */
+export function DangerSection({ project, environmentId }: { project: Project; environmentId: string }) {
+  const canvas = useCanvas(project.id, environmentId)
+  const [removing, setRemoving] = useState<CanvasService | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const removeService = useMutation({
+    mutationFn: (s: CanvasService) => api.deleteService(s.service.id, s.service.name),
+    onSuccess: (_d, s) => {
+      setRemoving(null)
+      void qc.invalidateQueries({ queryKey: ['canvas', project.id] })
+      void qc.invalidateQueries({ queryKey: keys.projects })
+      toast.success(`${s.service.name} removed`)
+    },
+  })
+  const deleteProject = useMutation({
+    mutationFn: () => api.deleteProject(project.id, project.name),
+    onSuccess: () => {
+      setDeleting(false)
+      void qc.invalidateQueries({ queryKey: keys.projects })
+      toast.success(`${project.name} deleted`)
+      void navigate({ to: '/' })
+    },
+  })
+  const services = canvas.data?.services ?? []
+
+  return (
+    <>
+      <SectionHeader title="Danger Zone" />
+      <h2 className="mb-3 flex items-center gap-2 px-1 text-[15px] font-semibold">Services</h2>
+      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
+        {services.map((s) => (
+          <li key={s.service.id} className="flex min-h-[60px] items-center gap-3.5 px-5">
+            <ServiceIcon service={s.service} source={s.config.source} />
+            <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{s.service.name}</span>
+            <Button variant="danger" size="sm" onClick={() => setRemoving(s)}>
+              Remove
+            </Button>
+          </li>
+        ))}
+        {services.length === 0 && <li className="px-5 py-6 text-center text-[13px] text-fg-muted">No services</li>}
+      </ul>
+
+      <h2 className="mt-10 mb-3 px-1 text-[15px] font-semibold">Project</h2>
+      <div className="flex items-center gap-6 rounded-[18px] bg-danger-soft/60 p-5">
+        <p className="min-w-0 flex-1 text-[14px]">
+          Delete <span className="font-semibold">{project.name}</span> with every service and its data in every environment.
+        </p>
+        <Button variant="danger" onClick={() => setDeleting(true)}>
+          Delete Project
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={`Remove ${removing?.service.name}?`}
+        description={
+          removing?.service.kind === 'database'
+            ? 'It stops in every environment and is removed; a final backup is taken first.'
+            : 'It stops in every environment and is removed with its deployments and variables.'
+        }
+        confirmLabel="Remove Service"
+        confirmText={removing?.service.name}
+        danger
+        loading={removeService.isPending}
+        onConfirm={() => removing && removeService.mutate(removing)}
+      />
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete ${project.name}?`}
+        description="Running databases are backed up first. This cannot be undone from the dashboard."
+        confirmLabel="Delete Project"
+        confirmText={project.name}
+        danger
+        loading={deleteProject.isPending}
+        onConfirm={() => deleteProject.mutate()}
+      />
+    </>
+  )
+}

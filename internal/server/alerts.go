@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,10 +34,13 @@ import (
 // with retries; a slow or broken receiver never blocks a deployment.
 
 const (
+	EventDeploymentStarted   = "deployment.started"
 	EventDeploymentSucceeded = "deployment.succeeded"
 	EventDeploymentFailed    = "deployment.failed"
 	EventDeploymentCrashed   = "deployment.crashed"
+	EventDeploymentOOMKilled = "deployment.oom_killed"
 	EventDeploymentRecovered = "deployment.recovered"
+	EventDeploymentRemoved   = "deployment.removed"
 	EventBackupFailed        = "backup.failed"
 	EventDrillFailed         = "backup.drill_failed"
 	EventMonitorTriggered    = "monitor.triggered"
@@ -44,8 +48,37 @@ const (
 	EventTest                = "test"
 )
 
-var allEvents = []string{EventDeploymentSucceeded, EventDeploymentFailed, EventDeploymentCrashed, EventDeploymentRecovered,
-	EventBackupFailed, EventDrillFailed, EventMonitorTriggered, EventMonitorResolved}
+// EventInfo describes an event for the people choosing what a webhook sends.
+type EventInfo struct {
+	Type        string `json:"type"`
+	Group       string `json:"group"`
+	Label       string `json:"label"`
+	Severity    string `json:"severity"` // critical, warning, info
+	Description string `json:"description"`
+}
+
+// eventCatalog lists every event a webhook can send, in the order the dashboard shows them.
+var eventCatalog = []EventInfo{
+	{EventDeploymentCrashed, "Deployments", "Crashed", "critical", "A running service stopped unexpectedly"},
+	{EventDeploymentOOMKilled, "Deployments", "Out of memory", "critical", "A replica was killed for using more memory than its limit (also sent as Crashed)"},
+	{EventDeploymentFailed, "Deployments", "Failed", "warning", "A build or deploy did not finish; the previous deployment keeps running"},
+	{EventDeploymentRecovered, "Deployments", "Recovered", "info", "A crashed service is healthy again"},
+	{EventDeploymentSucceeded, "Deployments", "Deployed", "info", "A new deployment is live"},
+	{EventDeploymentStarted, "Deployments", "Started", "info", "A deployment began building"},
+	{EventDeploymentRemoved, "Deployments", "Stopped", "info", "Someone stopped a running deployment"},
+	{EventBackupFailed, "Backups", "Backup failed", "critical", "A scheduled or manual database backup failed"},
+	{EventDrillFailed, "Backups", "Restore drill failed", "warning", "A backup could not be restored in the weekly drill"},
+	{EventMonitorTriggered, "Monitors", "Triggered", "critical", "A monitor crossed its threshold"},
+	{EventMonitorResolved, "Monitors", "Resolved", "info", "A monitor is back within its threshold"},
+}
+
+var allEvents = func() []string {
+	out := make([]string, len(eventCatalog))
+	for i, e := range eventCatalog {
+		out[i] = e.Type
+	}
+	return out
+}()
 
 // Event is the JSON body of a webhook delivery.
 type Event struct {
@@ -100,9 +133,10 @@ func (s *Server) emitDeployment(dep Deployment, typ, detail string) {
 		}
 		ev.Deployment = map[string]any{"id": dep.ID, "detail": detail, "commit": dep.Source.Commit, "trigger": dep.Trigger}
 		verb := map[string]string{EventDeploymentSucceeded: "deployed", EventDeploymentFailed: "failed to deploy",
-			EventDeploymentCrashed: "crashed", EventDeploymentRecovered: "recovered"}[typ]
+			EventDeploymentCrashed: "crashed", EventDeploymentRecovered: "recovered", EventDeploymentStarted: "started building",
+			EventDeploymentOOMKilled: "ran out of memory", EventDeploymentRemoved: "was stopped"}[typ]
 		ev.Message = fmt.Sprintf("%s (%s/%s) %s", ev.Service.Name, ev.Project.Name, ev.Environment.Name, verb)
-		if detail != "" && typ != EventDeploymentSucceeded {
+		if detail != "" && typ != EventDeploymentSucceeded && typ != EventDeploymentStarted {
 			ev.Message += ": " + truncate(detail, 200)
 		}
 		s.dispatch(ctx, ev)
@@ -126,27 +160,52 @@ func (s *Server) emitBackupFailed(b Backup, detail string) {
 // ---- webhooks: store ----------------------------------------------------------------------
 
 type Webhook struct {
-	ID             uuid.UUID  `json:"id"`
-	ProjectID      uuid.UUID  `json:"projectId"`
-	URLHint        string     `json:"url"`
-	Events         []string   `json:"events"`
-	Enabled        bool       `json:"enabled"`
-	LastStatus     string     `json:"lastStatus"`
-	LastError      string     `json:"lastError"`
-	LastDeliveryAt *time.Time `json:"lastDeliveryAt"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	Format         string     `json:"format"` // servera | slack | discord
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"projectId"`
+	Name      string    `json:"name"`
+	URLHint   string    `json:"url"`
+	// HeaderNames are the custom headers sent with every delivery; values are write-only.
+	HeaderNames []string `json:"headerNames"`
+	// EnvironmentIDs limits deliveries to some environments; empty: all of them.
+	EnvironmentIDs []uuid.UUID `json:"environmentIds"`
+	Events         []string    `json:"events"`
+	Enabled        bool        `json:"enabled"`
+	LastStatus     string      `json:"lastStatus"`
+	LastError      string      `json:"lastError"`
+	LastDeliveryAt *time.Time  `json:"lastDeliveryAt"`
+	CreatedAt      time.Time   `json:"createdAt"`
+	Format         string      `json:"format"` // servera | slack | discord
 
 	url, secret string
+	headers     map[string]string
 }
 
-const webhookCols = `id,project_id,url_enc,url_hint,secret_enc,events,enabled,last_status,last_error,last_delivery_at,created_at`
+const webhookCols = `id,project_id,url_enc,url_hint,secret_enc,events,enabled,last_status,last_error,last_delivery_at,created_at,name,headers_enc,environment_ids`
+
+func headersAAD(id uuid.UUID) []byte { return append(id[:], 'h') }
 
 func (s *Store) scanWebhook(r pgx.Row) (Webhook, error) {
 	var w Webhook
-	var urlEnc, secEnc []byte
-	if err := r.Scan(&w.ID, &w.ProjectID, &urlEnc, &w.URLHint, &secEnc, &w.Events, &w.Enabled, &w.LastStatus, &w.LastError, &w.LastDeliveryAt, &w.CreatedAt); err != nil {
+	var urlEnc, secEnc, hdrEnc []byte
+	if err := r.Scan(&w.ID, &w.ProjectID, &urlEnc, &w.URLHint, &secEnc, &w.Events, &w.Enabled, &w.LastStatus, &w.LastError, &w.LastDeliveryAt, &w.CreatedAt,
+		&w.Name, &hdrEnc, &w.EnvironmentIDs); err != nil {
 		return w, mapErr(err)
+	}
+	w.headers = map[string]string{}
+	w.HeaderNames = []string{}
+	if hdrEnc != nil {
+		raw, err := s.box.Open(hdrEnc, headersAAD(w.ID))
+		if err != nil {
+			return w, err
+		}
+		_ = json.Unmarshal(raw, &w.headers)
+		for k := range w.headers {
+			w.HeaderNames = append(w.HeaderNames, k)
+		}
+		slices.Sort(w.HeaderNames)
+	}
+	if w.EnvironmentIDs == nil {
+		w.EnvironmentIDs = []uuid.UUID{}
 	}
 	u, err := s.box.Open(urlEnc, w.ID[:])
 	if err != nil {
@@ -172,10 +231,27 @@ func (s *Store) GetWebhook(ctx context.Context, id uuid.UUID) (Webhook, error) {
 	return s.scanWebhook(s.db.QueryRow(ctx, `SELECT `+webhookCols+` FROM webhooks WHERE id=$1`, id))
 }
 
-func (s *Store) CreateWebhook(ctx context.Context, projectID uuid.UUID, rawURL, secret string, events []string) (Webhook, error) {
+func (s *Store) sealHeaders(id uuid.UUID, h map[string]string) []byte {
+	if len(h) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(h)
+	return s.box.Seal(raw, headersAAD(id))
+}
+
+func envIDsOrNil(ids []uuid.UUID) []uuid.UUID {
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
+}
+
+func (s *Store) CreateWebhook(ctx context.Context, projectID uuid.UUID, w Webhook, rawURL, secret string) (Webhook, error) {
 	id := ids.New()
-	return s.scanWebhook(s.db.QueryRow(ctx, `INSERT INTO webhooks (id,project_id,url_enc,url_hint,secret_enc,events) VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+webhookCols,
-		id, projectID, s.box.Seal([]byte(rawURL), id[:]), urlHint(rawURL), s.box.Seal([]byte(secret), append(id[:], 's')), events))
+	return s.scanWebhook(s.db.QueryRow(ctx, `INSERT INTO webhooks (id,project_id,url_enc,url_hint,secret_enc,events,name,headers_enc,environment_ids)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+webhookCols,
+		id, projectID, s.box.Seal([]byte(rawURL), id[:]), urlHint(rawURL), s.box.Seal([]byte(secret), append(id[:], 's')), w.Events,
+		w.Name, s.sealHeaders(id, w.headers), envIDsOrNil(w.EnvironmentIDs)))
 }
 
 func (s *Store) UpdateWebhook(ctx context.Context, w Webhook, rawURL string) error {
@@ -185,7 +261,8 @@ func (s *Store) UpdateWebhook(ctx context.Context, w Webhook, rawURL string) err
 			return err
 		}
 	}
-	_, err := s.db.Exec(ctx, `UPDATE webhooks SET events=$2, enabled=$3, updated_at=now() WHERE id=$1`, w.ID, w.Events, w.Enabled)
+	_, err := s.db.Exec(ctx, `UPDATE webhooks SET events=$2, enabled=$3, name=$4, headers_enc=$5, environment_ids=$6, updated_at=now() WHERE id=$1`,
+		w.ID, w.Events, w.Enabled, w.Name, s.sealHeaders(w.ID, w.headers), envIDsOrNil(w.EnvironmentIDs))
 	return err
 }
 
@@ -302,6 +379,9 @@ func (s *Server) dispatch(ctx context.Context, ev *Event) {
 		if !w.Enabled || (ev.Type != EventTest && !slices.Contains(w.Events, ev.Type)) {
 			continue
 		}
+		if len(w.EnvironmentIDs) > 0 && ev.Environment != nil && !slices.Contains(w.EnvironmentIDs, ev.Environment.ID) {
+			continue
+		}
 		go s.deliver(w, ev)
 	}
 }
@@ -356,6 +436,10 @@ func (s *Server) postWebhook(w Webhook, ev *Event, body []byte) (int, string) {
 		return 0, err.Error()
 	}
 	ts := time.Now().Unix()
+	// Custom headers first, so Servera's own (and the signature) cannot be overridden.
+	for k, v := range w.headers {
+		req.Header.Set(k, v)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Servera-Webhooks/1")
 	req.Header.Set("X-Servera-Event", ev.Type)
@@ -377,9 +461,63 @@ func (s *Server) postWebhook(w Webhook, ev *Event, body []byte) (int, string) {
 // ---- webhooks: API --------------------------------------------------------------------------
 
 type webhookInput struct {
+	Name    *string  `json:"name"`
 	URL     string   `json:"url"`
 	Events  []string `json:"events"`
 	Enabled *bool    `json:"enabled"`
+	// Headers sets custom headers: a name with a value adds or replaces it, a name with null
+	// removes it, names left out stay as they are.
+	Headers        map[string]*string `json:"headers"`
+	EnvironmentIDs *[]uuid.UUID       `json:"environmentIds"`
+}
+
+var headerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
+
+// reservedHeaders are set by Servera on every delivery and cannot be replaced.
+var reservedHeaders = map[string]bool{"host": true, "content-type": true, "content-length": true, "user-agent": true,
+	"x-servera-event": true, "x-servera-delivery": true, "x-servera-timestamp": true, "x-servera-signature": true}
+
+// applyWebhookInput merges what the request changes into a webhook.
+func (s *Server) applyWebhookInput(ctx context.Context, w *Webhook, in webhookInput, projectID uuid.UUID) error {
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if len(name) > 80 {
+			return errors.New("name must be at most 80 characters")
+		}
+		w.Name = name
+	}
+	if w.headers == nil {
+		w.headers = map[string]string{}
+	}
+	for k, v := range in.Headers {
+		if !headerNameRe.MatchString(k) || reservedHeaders[strings.ToLower(k)] {
+			return fmt.Errorf("header %q cannot be set", k)
+		}
+		if v == nil {
+			delete(w.headers, http.CanonicalHeaderKey(k))
+			continue
+		}
+		if len(*v) > 4096 || strings.ContainsAny(*v, "\r\n") {
+			return fmt.Errorf("header %q: value too long or contains a line break", k)
+		}
+		w.headers[http.CanonicalHeaderKey(k)] = *v
+	}
+	if len(w.headers) > 20 {
+		return errors.New("at most 20 custom headers")
+	}
+	if in.EnvironmentIDs != nil {
+		envs, err := s.store.ListEnvironments(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		for _, id := range *in.EnvironmentIDs {
+			if !slices.ContainsFunc(envs, func(e Environment) bool { return e.ID == id }) {
+				return fmt.Errorf("unknown environment %s", id)
+			}
+		}
+		w.EnvironmentIDs = *in.EnvironmentIDs
+	}
+	return nil
 }
 
 func normalizeEvents(in []string) ([]string, error) {
@@ -412,7 +550,7 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"webhooks": hooks, "events": allEvents})
+	writeJSON(w, http.StatusOK, map[string]any{"webhooks": hooks, "events": allEvents, "catalog": eventCatalog})
 }
 
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
@@ -435,8 +573,13 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	draft := Webhook{Events: events}
+	if err := s.applyWebhookInput(r.Context(), &draft, in, p.ID); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	secret := randomSecret()
-	hook, err := s.store.CreateWebhook(r.Context(), p.ID, in.URL, secret, events)
+	hook, err := s.store.CreateWebhook(r.Context(), p.ID, draft, in.URL, secret)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -483,6 +626,10 @@ func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Enabled != nil {
 		hook.Enabled = *in.Enabled
+	}
+	if err := s.applyWebhookInput(r.Context(), &hook, in, hook.ProjectID); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	if err := s.store.UpdateWebhook(r.Context(), hook, in.URL); err != nil {
 		s.fail(w, err)

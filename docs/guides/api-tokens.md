@@ -1,7 +1,9 @@
 # API tokens
 
 API tokens let CI jobs, scripts, the CLI and AI agents (`servera mcp`) use the API as you. Create
-them in the dashboard (Settings → API tokens) or with the CLI:
+them in the dashboard (Settings → API tokens), from a project (project → Settings → **Tokens**,
+which makes a token for that project only with Read only = `viewer`, Deploy = `member` or
+Full = `admin` access), or with the CLI:
 
 ```bash
 servera token create "GitHub Actions" --project shop --role member --expires-in 90

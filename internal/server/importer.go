@@ -521,7 +521,7 @@ func (s *Server) applyImport(ctx context.Context, workspaceID uuid.UUID, plan *I
 		return nil, err
 	}
 	if plan.Environments[0].Name != main.Name {
-		if main, err = s.store.RenameEnvironment(ctx, main.ID, plan.Environments[0].Name); err != nil {
+		if main, err = s.store.RenameEnvironment(ctx, main.ID, plan.Environments[0].Name, true); err != nil {
 			return nil, err
 		}
 	}

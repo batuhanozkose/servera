@@ -41,7 +41,20 @@ email, Telegram, Slack and webhook delivery, the disk alert and a node going off
 
 ## Webhooks
 
-Dashboard: project → Settings → **Webhooks**. CLI and MCP:
+Dashboard: project → Settings → **Webhooks**. Each webhook has:
+
+- a **name** (shown in the list instead of the URL) and the **URL**;
+- the **events** it receives, grouped by Deployments, Backups and Monitors, each marked by
+  severity (critical, warning, info). *Problems* picks every critical and warning event,
+  *Everything* all of them; any other choice is custom. New webhooks start on *Problems*;
+- the **environments** it covers: all (the default, which includes environments added later) or a
+  chosen set;
+- custom **headers** sent with every request, e.g. `Authorization` for a receiver behind auth. At
+  most 20; values are stored encrypted and never shown again (leave a value empty when editing to
+  keep it). Headers Servera sets itself (`Content-Type`, `User-Agent`, `X-Servera-*`, `Host`, …)
+  cannot be overridden.
+
+The editor also sends a test event and lists the latest deliveries. CLI and MCP:
 
 ```bash
 servera webhook add https://hooks.slack.com/services/…            # all events
@@ -57,10 +70,13 @@ MCP tools: `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`
 
 | Event | When |
 |---|---|
+| `deployment.started` | a deployment began building |
 | `deployment.succeeded` | a deployment went live |
 | `deployment.failed` | a build or deployment failed (detail in the payload) |
 | `deployment.crashed` | a running deployment's containers stopped |
+| `deployment.oom_killed` | a replica was killed for using more memory than its limit (also sent as `deployment.crashed`) |
 | `deployment.recovered` | a crashed deployment is healthy again |
+| `deployment.removed` | someone stopped a running deployment |
 | `backup.failed` | a database backup failed, or its off-site copy failed |
 | `backup.drill_failed` | a [restore drill](backups.md#restore-drills) could not restore the latest backup |
 | `monitor.triggered` / `monitor.resolved` | a monitor changed state |
