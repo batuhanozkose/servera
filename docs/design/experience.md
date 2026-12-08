@@ -141,10 +141,22 @@ The sections depend on what the service is, and the first one is always the answ
 | Database | **Overview** · Backups · Logs · Variables · Settings |
 | Bucket | **Overview** · Settings |
 
-**Overview** is new: the state sentence ("Running since 2 hours ago"), the address, the source
-("main · a1b2c3d · Fix login redirect"), live CPU and memory, and the primary action (Deploy,
-Redeploy, Open). When something is wrong, Overview leads with it: the failure, the last log lines
-and the action that fixes it.
+**Overview** answers four questions in order, without repeating what the header and the other tabs
+show:
+
+1. **Is it OK?** One status word (Online, Failed, Building, Stopped…) and one line of facts: how
+   long it has been live, its replicas and server, restarts, disk used. Redeploy and Open sit
+   beside it. A failure turns this into a red card: what happened in words (out of memory, the
+   build error) and what to do (Redeploy, View Logs).
+2. **How do I reach it?** Addresses (Connect for databases): public domains, TCP proxies and the
+   private hostname with its port, each with Copy.
+3. **How is it doing?** Activity: CPU and memory, plus requests and response time for apps with a
+   domain, as tiles with the current value and a chart that shows values on hover. One time range
+   (1H, 6H, 24H, 7D) drives every tile; request metrics are kept 24 hours, so 7D says so. With no
+   data at all, one line says there is no activity.
+4. **What changed?** The last three deploys; each opens its deployment sheet.
+
+Replicas appear only when there is something to say: several of them, or one that is not healthy.
 
 **Deployments** leads with the live deployment in its own card (a green-tinted edge, a LIVE label,
 the commit, how long it has been live and how long it took to build), work in flight above it, and

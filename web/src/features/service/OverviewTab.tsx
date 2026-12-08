@@ -1,162 +1,432 @@
-import { ExternalLink, FileText, RotateCcw } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowUpRight, ChevronRight, Globe, Lock, Network, RotateCcw, ScrollText } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { StatusDot } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { CopyInline } from '@/components/ui/CopyField'
-import { relativeTime, shortSha } from '@/lib/format'
-import { useRedeploy } from '@/lib/queries'
-import { serviceStatusInfo } from '@/lib/status'
-import { MetricsTab } from './MetricsTab'
-import { triggerName } from '@/lib/triggers'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { bytes, megabytes, percent, relativeTime, shortSha } from '@/lib/format'
+import { useDeploy, useDeployments, useNodes, useRedeploy, useTCPProxies } from '@/lib/queries'
+import { isInProgress, serviceStatusInfo } from '@/lib/status'
+import { TimeChart } from '../observability/TimeChart'
+import { StatusPill } from './DeploymentsTab'
 import type { ServicePanelContext } from './ServicePanel'
 
+const RANGES = [
+  { id: '1h', label: '1H', metrics: '1h', http: '1h' },
+  { id: '6h', label: '6H', metrics: '6h', http: '6h' },
+  { id: '24h', label: '24H', metrics: '24h', http: '24h' },
+  // Request metrics are kept for 24 hours on the edge; a week shows resources only for its span.
+  { id: '7d', label: '7D', metrics: '168h', http: '24h' },
+] as const
+type Range = (typeof RANGES)[number]
+
+const dotTone: Record<string, string> = {
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  neutral: 'bg-fg-subtle',
+  info: 'bg-fg-subtle',
+}
+
+/** A Go duration such as "5m0s" in words: "5 min". */
+function stepName(step: string | undefined): string {
+  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(step ?? '')
+  if (!m) return 'minute'
+  const [h, min, sec] = [Number(m[1] ?? 0), Number(m[2] ?? 0), Number(m[3] ?? 0)]
+  if (h) return `${h} h`
+  if (min) return min === 1 ? 'minute' : `${min} min`
+  return `${sec} s`
+}
+
+function ms(v: number) {
+  return v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`
+}
+
 /**
- * The first thing a service shows: is it OK? (experience.md, "Inspector"). When it is not, the
- * failure and the action that fixes it come first; otherwise the facts and live activity.
+ * The first thing a service shows: is it OK, how to reach it, how it is doing, and what changed
+ * lately (experience.md, "Inspector"). A failure leads with what happened and what to do.
  */
-export function OverviewTab({ ctx, onShowLogs }: { ctx: ServicePanelContext; onShowLogs: () => void }) {
-  const { service, deployment, domains, config, replicas } = ctx.node
-  const status = serviceStatusInfo(deployment)
-  const redeploy = useRedeploy(ctx.projectId, ctx.environment.id)
-  const failed = deployment && (deployment.status === 'failed' || deployment.status === 'crashed')
-  const domain = domains[0]
-  const source = deployment?.source
-  const restarts = replicas?.reduce((n, r) => n + r.restarts, 0) ?? 0
-
-  const since =
-    deployment?.status === 'active'
-      ? `since ${relativeTime(deployment.liveAt ?? deployment.startedAt ?? deployment.createdAt)}`
-      : deployment
-        ? relativeTime(deployment.updatedAt)
-        : ''
-
+export function OverviewTab({
+  ctx,
+  onShowLogs,
+  onOpenDeployment,
+}: {
+  ctx: ServicePanelContext
+  onShowLogs: () => void
+  onOpenDeployment: (id: string) => void
+}) {
+  const [range, setRange] = useState<Range>(RANGES[2])
+  const running = ctx.node.deployment?.status === 'active'
   return (
-    <div className="flex flex-col gap-7 px-7 pt-5 pb-24">
-      <section
-        className={
-          failed
-            ? 'rounded-[18px] bg-danger-soft p-6'
-            : 'rounded-[18px] bg-surface-2/70 p-6'
-        }
-      >
-        <div className="flex items-center gap-2">
-          <StatusDot info={status} className="size-3 [&>span]:size-3" />
-          <h3 className={failed ? 'text-[28px] leading-none font-bold text-danger' : 'text-[28px] leading-none font-bold'}>
-            {status.label}
-          </h3>
-          {since && <span className="ml-1 self-end pb-0.5 text-[14px] text-fg-muted">{since}</span>}
-        </div>
-        {failed ? (
-          <>
-            <p className="mt-3 text-[14px] leading-relaxed text-fg">
-              {deployment.statusDetail || 'The deployment stopped without a message.'}
-            </p>
-            <div className="mt-4 flex gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<RotateCcw className="size-3.5" />}
-                loading={redeploy.isPending}
-                onClick={() =>
-                  redeploy.mutate(
-                    { id: deployment.id, serviceId: service.id },
-                    { onSuccess: () => toast.success(`Redeploying ${service.name}`) },
-                  )
-                }
-              >
-                Redeploy
-              </Button>
-              <Button size="sm" icon={<FileText className="size-3.5" />} onClick={onShowLogs}>
-                View Logs
-              </Button>
-            </div>
-          </>
-        ) : !deployment ? (
-          <p className="mt-2 text-[13px] text-fg-muted">
-            {config.source.type
-              ? 'It has not been deployed yet. Deploy it to put it online.'
-              : 'Connect a repository or an image in Settings, or upload code with servera up.'}
-          </p>
-        ) : restarts > 0 ? (
-          <p className="mt-2 text-[13px] text-fg-muted">
-            Restarted {restarts === 1 ? 'once' : `${restarts} times`} since it started.
-          </p>
-        ) : null}
-      </section>
-
+    <div className="flex flex-col gap-8 px-7 pt-6 pb-16">
+      <StatusHero ctx={ctx} onShowLogs={onShowLogs} />
+      <Connect ctx={ctx} />
       <section>
-        <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Details</h3>
-        <dl className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 text-[14px]">
-          {domain && (
-            <Row label="Address">
-              <a
-                href={`${domain.hostname.endsWith('.localhost') ? 'http' : 'https'}://${domain.hostname}`}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="inline-flex min-w-0 items-center gap-1 font-medium hover:underline"
+        <div className="mb-3 flex items-center justify-between px-1">
+          <h3 className="text-[13px] font-semibold text-fg-muted">Activity</h3>
+          <div className="inline-flex h-7 items-center rounded-[9px] bg-surface-2 p-0.5" role="radiogroup" aria-label="Time range">
+            {RANGES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                role="radio"
+                aria-checked={range.id === r.id}
+                onClick={() => setRange(r)}
+                className={cn(
+                  'h-6 rounded-[7px] px-2.5 text-[11.5px] font-semibold tabular-nums transition-colors',
+                  range.id === r.id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
+                )}
               >
-                <span className="truncate">{domain.hostname}</span>
-                <ExternalLink className="size-3 shrink-0 text-fg-muted" />
-              </a>
-              {domains.length > 1 && <span className="ml-1.5 text-fg-subtle">+{domains.length - 1} more</span>}
-            </Row>
-          )}
-          {source?.repo || config.source.repo ? (
-            <Row label="Source">
-              <span className="truncate">
-                {config.source.repo?.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '')}
-                {config.source.branch ? ` · ${config.source.branch}` : ''}
-              </span>
-            </Row>
-          ) : config.source.image ? (
-            <Row label="Image">
-              <span className="truncate font-mono text-[12px]">{config.source.image}</span>
-            </Row>
-          ) : null}
-          {source?.commit && (
-            <Row label="Commit">
-              <span className="min-w-0 truncate">
-                <span className="font-mono text-[12px]">{shortSha(source.commit)}</span>
-                {source.message && <span className="text-fg-muted"> · {source.message}</span>}
-              </span>
-            </Row>
-          )}
-          {deployment && (
-            <Row label="Deployed">
-              <span title={new Date(deployment.createdAt).toLocaleString()}>
-                {relativeTime(deployment.createdAt)}
-                <span className="text-fg-muted"> · {triggerName(deployment.trigger)}</span>
-              </span>
-            </Row>
-          )}
-          {replicas && replicas.length > 0 && (
-            <Row label="Instances">
-              {replicas.length} running{config.deploy.replicas && config.deploy.replicas > 1 ? ` of ${config.deploy.replicas}` : ''}
-            </Row>
-          )}
-          <Row label="Private address">
-            <span className="truncate font-mono text-[12px]">{service.slug}.servera.internal</span>
-            <CopyInline value={`${service.slug}.servera.internal`} label="Copy private address" />
-          </Row>
-        </dl>
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Activity ctx={ctx} range={range} running={running} />
       </section>
-
-      {deployment?.status === 'active' && (
-        <section className="-mx-5 -mb-24">
-          <h3 className="mb-0 px-8 text-[13px] font-semibold text-fg-muted">Activity</h3>
-          <MetricsTab ctx={ctx} />
-        </section>
-      )}
+      <Replicas ctx={ctx} />
+      <RecentDeploys ctx={ctx} onOpen={onOpenDeployment} />
     </div>
   )
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+// ---- status -----------------------------------------------------------------------------------
+
+function StatusHero({ ctx, onShowLogs }: { ctx: ServicePanelContext; onShowLogs: () => void }) {
+  const { service, deployment: d, domains, config, replicas, volumes } = ctx.node
+  const info = serviceStatusInfo(d)
+  const redeploy = useRedeploy(ctx.projectId, ctx.environment.id)
+  const deploy = useDeploy(ctx.projectId, ctx.environment.id)
+  const nodes = useNodes(30_000)
+  const node = nodes.data?.find((n) => n.id === d?.nodeId)
+  const failed = d && (d.status === 'failed' || d.status === 'crashed')
+  const restarts = replicas?.reduce((n, r) => n + r.restarts, 0) ?? 0
+  const oom = replicas?.some((r) => r.oomKilled)
+  const domain = domains[0]
+  const volume = volumes[0]
+
+  const facts: string[] = []
+  if (d?.status === 'active') {
+    facts.push(`Live for ${relativeTime(d.liveAt ?? d.startedAt ?? d.updatedAt).replace(/ ago$/, '')}`)
+    if (replicas?.length) facts.push(`${replicas.length} ${replicas.length === 1 ? 'replica' : 'replicas'}${node ? ` on ${node.name}` : ''}`)
+    if (restarts > 0) facts.push(`restarted ${restarts === 1 ? 'once' : `${restarts} times`}`)
+    if (volume?.usedBytes) facts.push(`${bytes(volume.usedBytes)} on disk`)
+  } else if (d && isInProgress(d.status)) {
+    facts.push(`Started ${relativeTime(d.createdAt)}`)
+  } else if (d?.status === 'removed') {
+    facts.push(`Stopped ${relativeTime(d.finishedAt ?? d.updatedAt)}`)
+  }
+
+  const doRedeploy = () =>
+    d && redeploy.mutate({ id: d.id, serviceId: service.id }, { onSuccess: () => toast.success(`Redeploying ${service.name}`) })
+
+  if (failed) {
+    return (
+      <section className="rounded-[20px] bg-danger-soft px-6 py-5">
+        <div className="flex items-center gap-2.5">
+          <span className="size-2.5 rounded-full bg-danger" aria-hidden />
+          <h3 className="text-[24px] leading-none font-bold tracking-tight text-danger">{info.label}</h3>
+          <span className="ml-1 text-[13px] text-fg-muted">{relativeTime(d.finishedAt ?? d.updatedAt)}</span>
+        </div>
+        <p className="mt-3 text-[14px] leading-relaxed">
+          {oom ? 'It ran out of memory. Raise its memory limit or find what holds on to memory.' : d.statusDetail || 'It stopped without a message.'}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="primary" size="sm" icon={<RotateCcw className="size-3.5" />} loading={redeploy.isPending} onClick={doRedeploy}>
+            Redeploy
+          </Button>
+          <Button size="sm" icon={<ScrollText className="size-3.5" />} onClick={onShowLogs}>
+            View Logs
+          </Button>
+        </div>
+      </section>
+    )
+  }
+
   return (
-    <div className="flex min-h-[48px] items-center gap-6 px-5 py-2.5">
-      <dt className="w-36 shrink-0 text-fg-muted">{label}</dt>
-      <dd className="flex min-w-0 flex-1 items-center justify-end gap-1 text-right">{children}</dd>
+    <section className="flex items-center gap-4 px-1">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2.5">
+          <span className={cn('size-2.5 shrink-0 rounded-full', dotTone[info.tone], info.busy && 'animate-pulse-dot')} aria-hidden />
+          <h3 className="text-[26px] leading-tight font-bold tracking-tight">{d?.status === 'active' ? 'Online' : info.label}</h3>
+        </div>
+        <p className="mt-1 text-[13.5px] text-fg-muted">
+          {facts.length
+            ? facts.join(' · ')
+            : !d
+              ? config.source.type
+                ? 'Not deployed yet.'
+                : 'Connect a repository or an image in Settings.'
+              : ''}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        {!d && config.source.type && (
+          <Button variant="primary" size="sm" loading={deploy.isPending} onClick={() => deploy.mutate(service.id)}>
+            Deploy Now
+          </Button>
+        )}
+        {d && !isInProgress(d.status) && (
+          <Button size="sm" variant="outline" icon={<RotateCcw className="size-3.5" />} loading={redeploy.isPending} onClick={doRedeploy}>
+            Redeploy
+          </Button>
+        )}
+        {domain && d?.status === 'active' && (
+          <a
+            href={`${domain.hostname.endsWith('.localhost') ? 'http' : 'https'}://${domain.hostname}`}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-surface-2 px-3 text-[13px] font-medium transition-colors hover:bg-surface-3"
+          >
+            Open
+            <ArrowUpRight className="size-3.5 text-fg-muted" />
+          </a>
+        )}
+      </div>
+    </section>
+  )
+}
+
+// ---- connect ----------------------------------------------------------------------------------
+
+function Connect({ ctx }: { ctx: ServicePanelContext }) {
+  const { service, domains, config, deployment } = ctx.node
+  const isDatabase = service.kind === 'database'
+  const proxies = useTCPProxies(service.id, ctx.environment.id)
+  const [all, setAll] = useState(false)
+  const shown = all ? domains : domains.slice(0, 3)
+  const privateHost = `${service.slug}.servera.internal${config.networking.port ? `:${config.networking.port}` : ''}`
+  const rows: Array<{ key: string; icon: ReactNode; text: string; href?: string; meta: string }> = [
+    ...shown.map((d) => ({
+      key: d.id,
+      icon: <Globe className="size-4" />,
+      text: d.hostname,
+      href: `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`,
+      meta: d.status === 'active' ? 'Public' : d.status,
+    })),
+    ...(proxies.data ?? []).map((p) => ({
+      key: p.id,
+      icon: <Network className="size-4" />,
+      text: `${p.domain}:${p.publicPort}`,
+      meta: 'Public TCP',
+    })),
+    { key: 'private', icon: <Lock className="size-4" />, text: privateHost, meta: deployment?.status === 'active' ? 'Private' : 'Private · once it runs' },
+  ]
+  return (
+    <section>
+      <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">{isDatabase ? 'Connect' : 'Addresses'}</h3>
+      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50">
+        {rows.map((r) => (
+          <li key={r.key} className="flex items-center gap-3 py-2 pr-2 pl-4">
+            <span className="text-fg-muted">{r.icon}</span>
+            {r.href ? (
+              <a href={r.href} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate text-[14px] hover:underline">
+                {r.text}
+              </a>
+            ) : (
+              <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{r.text}</span>
+            )}
+            <span className="shrink-0 text-[12px] text-fg-subtle">{r.meta}</span>
+            <CopyInline value={r.text} label={`Copy ${r.text}`} />
+          </li>
+        ))}
+        {domains.length > 3 && !all && (
+          <li>
+            <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-2.5 text-left text-[13px] text-fg-muted hover:text-fg">
+              {domains.length - 3} more {domains.length - 3 === 1 ? 'domain' : 'domains'}
+            </button>
+          </li>
+        )}
+      </ul>
+    </section>
+  )
+}
+
+// ---- activity ---------------------------------------------------------------------------------
+
+function Activity({ ctx, range, running }: { ctx: ServicePanelContext; range: Range; running: boolean }) {
+  const { service, config, domains } = ctx.node
+  const envId = ctx.environment.id
+  const hasHTTP = service.kind !== 'database' && domains.length > 0
+  const metrics = useQuery({
+    queryKey: ['service', service.id, envId, 'metrics', range.metrics],
+    queryFn: () => api.serviceMetrics(service.id, envId, range.metrics),
+    refetchInterval: 60_000,
+  })
+  const http = useQuery({
+    queryKey: ['service', service.id, envId, 'http-metrics', range.http],
+    queryFn: () => api.httpMetrics(service.id, envId, range.http),
+    refetchInterval: 30_000,
+    enabled: hasHTTP,
+  })
+  const pts = metrics.data?.points ?? []
+  const times = pts.map((p) => p.ts)
+  const limitMB = config.deploy.resources.memoryMB
+  const cpus = config.deploy.resources.cpus
+  const h = http.data
+  const hp = h?.points ?? []
+  const httpNote = range.id === '7d' ? 'last 24 h' : undefined
+
+  if (!running && metrics.isSuccess && pts.length === 0 && !h?.summary.requests) {
+    return (
+      <p className="rounded-[18px] bg-surface-2/50 px-4 py-6 text-center text-[13px] text-fg-muted">
+        No activity in this range.
+      </p>
+    )
+  }
+
+  return (
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+        <MetricTile
+          label="CPU"
+          value={running ? percent(ctx.node.cpuPercent) : '—'}
+          hint={cpus ? `limit ${cpus} vCPU` : 'no limit'}
+          times={times}
+          values={pts.map((p) => p.cpuPercent)}
+          format={(v) => (v < 10 ? `${+v.toFixed(1)}%` : `${Math.round(v)}%`)}
+          slot={0}
+        />
+        <MetricTile
+          label="Memory"
+          value={running ? megabytes(ctx.node.memoryMB) : '—'}
+          hint={limitMB ? `limit ${megabytes(limitMB)}` : 'no limit'}
+          times={times}
+          values={pts.map((p) => p.memoryBytes / 2 ** 20)}
+          format={(v) => megabytes(v)}
+          slot={1}
+        />
+        {hasHTTP && (
+          <>
+            <MetricTile
+              label="Requests"
+              value={(h?.summary.requests ?? 0).toLocaleString()}
+              hint={
+                h?.summary.requests
+                  ? `${(h.summary.errorRate * 100).toFixed(1)}% errors${httpNote ? ` · ${httpNote}` : ''}`
+                  : (httpNote ?? `per ${stepName(h?.step)}`)
+              }
+              times={hp.map((p) => p.ts)}
+              values={hp.map((p) => p.requests)}
+              format={(v) => String(Math.round(v))}
+              integer
+              slot={2}
+            />
+            <MetricTile
+              label="Response time"
+              value={h?.summary.requests ? ms(h.summary.p95Ms) : '—'}
+              hint={h?.summary.requests ? `p95 · p50 ${ms(h.summary.p50Ms)}` : 'p95'}
+              times={hp.map((p) => p.ts)}
+              values={hp.map((p) => (p.requests ? p.p95Ms : null))}
+              format={ms}
+              slot={3}
+            />
+          </>
+        )}
+      </div>
     </div>
+  )
+}
+
+function MetricTile({
+  label,
+  value,
+  hint,
+  times,
+  values,
+  format,
+  slot,
+  integer,
+}: {
+  label: string
+  value: string
+  hint: string
+  times: string[]
+  values: Array<number | null>
+  format: (v: number) => string
+  slot: number
+  integer?: boolean
+}) {
+  return (
+    <figure className="min-w-0 rounded-[18px] bg-surface-2/50 px-4 pt-3.5 pb-1">
+      <figcaption className="flex items-baseline justify-between gap-2">
+        <span className="text-[13px] font-medium text-fg-muted">{label}</span>
+        <span className="truncate text-[12px] text-fg-subtle">{hint}</span>
+      </figcaption>
+      <p className="mt-0.5 text-[24px] leading-tight font-semibold tracking-tight tabular-nums">{value}</p>
+      <TimeChart
+        className="mt-1"
+        height={120}
+        times={times}
+        integer={integer}
+        format={format}
+        series={[{ id: label, name: label, slot, values }]}
+      />
+    </figure>
+  )
+}
+
+// ---- replicas -----------------------------------------------------------------------------------
+
+const replicaTone: Record<string, string> = { healthy: 'bg-success', starting: 'bg-warning', exited: 'bg-fg-subtle', failed: 'bg-danger' }
+
+/** Only when there is something to say: several replicas, or one that is not healthy. */
+function Replicas({ ctx }: { ctx: ServicePanelContext }) {
+  const replicas = ctx.node.replicas ?? []
+  if (replicas.length < 2 && replicas.every((r) => r.state === 'healthy' && !r.oomKilled)) return null
+  return (
+    <section>
+      <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Replicas</h3>
+      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 text-[13px]">
+        {replicas.map((r, i) => (
+          <li key={r.name} className="flex items-center gap-3 px-4 py-2.5">
+            <span className={cn('size-2 shrink-0 rounded-full', replicaTone[r.state] ?? 'bg-fg-subtle')} aria-hidden />
+            <span className="w-24 font-medium">Replica {i + 1}</span>
+            <span className="min-w-0 flex-1 truncate text-fg-muted">
+              {r.oomKilled ? <span className="text-danger">Out of memory</span> : r.state}
+              {r.detail ? ` · ${r.detail}` : ''}
+            </span>
+            <span className="text-fg-muted tabular-nums">{percent(r.cpuPercent)}</span>
+            <span className="w-20 text-right text-fg-muted tabular-nums">{bytes(r.memoryBytes)}</span>
+            <span className="w-24 text-right text-fg-subtle">
+              {r.restarts ? `${r.restarts} ${r.restarts === 1 ? 'restart' : 'restarts'}` : `up ${relativeTime(r.startedAt).replace(/ ago$/, '')}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// ---- recent deploys -----------------------------------------------------------------------------
+
+function RecentDeploys({ ctx, onOpen }: { ctx: ServicePanelContext; onOpen: (id: string) => void }) {
+  const { service } = ctx.node
+  const list = useDeployments(service.id, ctx.environment.id)
+  const recent = (list.data ?? []).slice(0, 3)
+  if (service.kind === 'bucket' || recent.length === 0) return null
+  return (
+    <section>
+      <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Recent deploys</h3>
+      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50">
+        {recent.map((d) => (
+          <li key={d.id}>
+            <button type="button" onClick={() => onOpen(d.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-3/40">
+              <StatusPill status={d.status} className="w-[88px] justify-center" />
+              <span className="min-w-0 flex-1 truncate text-[13.5px]">
+                {d.source.message?.split('\n')[0] ||
+                  (d.source.commit
+                    ? `Commit ${shortSha(d.source.commit)}`
+                    : d.source.image || d.image || (d.config.source.repo ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') || 'Deployment')}
+              </span>
+              <span className="shrink-0 text-[12.5px] text-fg-subtle">{relativeTime(d.createdAt)}</span>
+              <ChevronRight className="size-4 shrink-0 text-fg-subtle" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

@@ -142,7 +142,7 @@ export function TimeChart({
               x={x(i)}
               y={height - 6}
               // Labels at the ends stay inside the plot instead of running off it.
-              textAnchor={x(i) > width - 44 ? 'end' : 'middle'}
+              textAnchor={x(i) > width - 44 ? 'end' : x(i) < ML.left + 30 ? 'start' : 'middle'}
               className="fill-fg-subtle text-[11px] tabular-nums"
             >
               {timeLabel(dates[i], span)}

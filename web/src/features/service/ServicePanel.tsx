@@ -17,7 +17,6 @@ import { BucketTab } from './BucketTab'
 import { ChangesBar } from './ChangesBar'
 import { DeploymentSheet, DeploymentsTab } from './DeploymentsTab'
 import { LogsTab } from './LogsTab'
-import { useMetricsHistory, type MetricsHistory } from './metricsHistory'
 import { OverviewTab } from './OverviewTab'
 import { SettingsTab } from './SettingsTab'
 import { VariablesTab } from './VariablesTab'
@@ -29,8 +28,6 @@ export interface ServicePanelContext {
   allServices: CanvasService[]
   /** Call after a change that only takes effect on the next deploy. */
   markPending: () => void
-  /** Per-replica CPU/memory samples collected while the panel is open. */
-  history: MetricsHistory
   /** Opens another service's panel (e.g. a database restored to a point in time). */
   selectService: (id: string) => void
 }
@@ -100,14 +97,12 @@ export function ServicePanel({
   const tabs = sectionsFor(service.kind)
   const wanted = aliases[tab] ?? tab
   const activeTab = tabs.some((t) => t.id === wanted) ? wanted : tabs[0].id
-  const history = useMetricsHistory(node)
   const ctx: ServicePanelContext = {
     projectId,
     environment,
     node,
     allServices,
     markPending: () => setEdited(true),
-    history,
     selectService: onSelectService,
   }
 
@@ -227,7 +222,11 @@ export function ServicePanel({
         </RT.List>
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <TabsContent value="overview" className="h-full overflow-y-auto focus:outline-none">
-            {isBucket ? <BucketTab ctx={ctx} /> : <OverviewTab ctx={ctx} onShowLogs={() => onTabChange('logs')} />}
+            {isBucket ? (
+              <BucketTab ctx={ctx} />
+            ) : (
+              <OverviewTab ctx={ctx} onShowLogs={() => onTabChange('logs')} onOpenDeployment={onDeploymentChange} />
+            )}
           </TabsContent>
           {!isBucket && (
             <>
