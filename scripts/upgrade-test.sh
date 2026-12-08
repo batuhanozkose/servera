@@ -24,7 +24,7 @@ login() {
   fail "cannot log in"
 }
 marker_exists() { docker exec servera-db psql -U servera -d servera -tAc "SELECT count(*) FROM projects WHERE name='upgrade-marker' AND deleted_at IS NULL"; }
-upgrade() { "$ROOT/scripts/upgrade.sh" --dir "$DEV" --compose-file "$DEV/compose.yaml" --env-file "$DEV/.env" --backup-dir "$BACKUPS" --no-pull "$@"; }
+upgrade() { "$ROOT/scripts/upgrade.sh" --dir "$DEV" --compose-file "$DEV/compose.yaml" --env-file "$DEV/.env" --backup-dir "$BACKUPS" --no-pull --keep-stack "$@"; }
 
 cleanup() {
   # Back to the normal dev images.

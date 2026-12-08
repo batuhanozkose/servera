@@ -36,6 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags: the migration check compares with the last release
+      - name: Migrations stay compatible with the last release (ADR 0021)
+        run: scripts/check-migrations.sh
       - name: Shellcheck
         run: shellcheck -S warning scripts/*.sh
       - name: Validate production compose files

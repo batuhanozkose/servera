@@ -9,7 +9,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
 import { isMac } from '@/lib/platform'
-import { meQuery, useNodes, useProjects } from '@/lib/queries'
+import { meQuery, useNodes, useProjects, versionQuery } from '@/lib/queries'
 import type { ProjectListItem, SourceConfig } from '@/lib/types'
 import { AccountMenu } from './AppShell'
 import { Logo } from './Logo'
@@ -37,10 +37,15 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const tabs: Array<{ to: '/' | '/nodes' | '/settings'; label: string; active: boolean }> = [
+  // A newer release marks Settings with a dot, as a status: no count, nothing red (ADR 0021).
+  const version = useQuery({ ...versionQuery, enabled: isOwner })
+  const update = version.data?.updateAvailable ? version.data.latest?.version : undefined
+  const tabs: Array<{ to: '/' | '/nodes' | '/settings'; label: string; active: boolean; hash?: string; note?: string }> = [
     { to: '/', label: 'Projects', active: path === '/' },
     { to: '/nodes', label: 'Servers', active: path.startsWith('/nodes') },
-    ...(isOwner ? [{ to: '/settings' as const, label: 'Settings', active: path.startsWith('/settings') }] : []),
+    ...(isOwner
+      ? [{ to: '/settings' as const, label: 'Settings', active: path.startsWith('/settings'), hash: update ? 'updates' : undefined, note: update && `Servera ${update} is available` }]
+      : []),
   ]
 
   return (
@@ -75,6 +80,8 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
             <Link
               key={t.to}
               to={t.to}
+              hash={t.hash}
+              title={t.note}
               aria-current={t.active ? 'page' : undefined}
               className={cn(
                 'relative flex h-11 items-center text-[14px] font-medium transition-colors',
@@ -83,6 +90,12 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
               )}
             >
               {t.label}
+              {t.note && (
+                <>
+                  <span aria-hidden className="ml-1.5 size-1.5 rounded-full bg-change" />
+                  <span className="sr-only">: {t.note}</span>
+                </>
+              )}
             </Link>
           ))}
         </nav>

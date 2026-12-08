@@ -26,6 +26,7 @@ record supersedes an earlier one.
 | [0018](0018-deployment-variable-snapshots.md) | Deployments keep an encrypted copy of their variables | Accepted |
 | [0019](0019-services-per-environment.md) | A service may exist in some environments only | Accepted |
 | [0020](0020-central-log-store.md) | A central store for runtime logs | Accepted |
+| [0021](0021-upgrade-compatibility.md) | Upgrade compatibility rules | Accepted |
 
 ## Template
 

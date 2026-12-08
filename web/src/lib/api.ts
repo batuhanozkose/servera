@@ -61,8 +61,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo,
-} from './types'
+  BucketInfo, VersionInfo } from './types'
 
 export const API_BASE = '/api/v1'
 
@@ -275,6 +274,8 @@ export const api = {
   createDomain: (id: UUID, environmentId: UUID, input: { hostname?: string; targetPort?: number }) =>
     request<Domain>('POST', `/services/${id}/domains`, { query: env(environmentId), body: input }),
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
+  version: () => request<VersionInfo>('GET', '/system/version'),
+  checkVersion: () => request<VersionInfo>('POST', '/system/version/check'),
   recheckDomain: (domainId: UUID) => request<Domain>('POST', `/domains/${domainId}/check`),
   httpMetrics: (id: UUID, environmentId: UUID, since: string) =>
     request<HTTPMetrics>('GET', `/services/${id}/http-metrics`, { query: { ...env(environmentId), since } }),

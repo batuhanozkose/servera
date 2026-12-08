@@ -351,12 +351,38 @@ else
       log "Signature of $NEW_AGENT verified" || warn "could not verify the image signature with cosign"
   fi
 fi
+# `latest` is resolved to the version it carries, and that exact version is pinned in .env, so
+# a later pull of `latest` never changes what runs (ADR 0021).
+if [ "$BUILD" -eq 0 ] && [ "$VERSION_TAG" = latest ]; then
+  v=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$NEW_AGENT" 2>/dev/null || true)
+  if [ -n "$v" ]; then
+    VERSION=$v
+    docker tag "$NEW_AGENT" "$REGISTRY-agent:$v"
+    NEW_AGENT=$REGISTRY-agent:$v
+    if [ -z "$JOIN_URL" ]; then
+      docker tag "$NEW_SERVER" "$REGISTRY-server:$v"
+      NEW_SERVER=$REGISTRY-server:$v
+    fi
+  fi
+fi
 # The stack definition and the upgrade script come from the agent image.
 SHARE="$SERVERA_DIR/share"
 rm -rf "$SHARE" && mkdir -p "$SHARE"
 cid=$(docker create "$NEW_AGENT")
 docker cp -q "$cid:/usr/local/share/servera/." "$SHARE/"
 docker rm -f "$cid" >/dev/null
+
+# ---- 6. start ----------------------------------------------------------------------------
+
+# An existing installation is upgraded by the new version's own upgrade script, which backs up
+# the database and the current stack files before installing the new ones (ADR 0021).
+if [ "$UPGRADE" -eq 1 ] && [ -z "$JOIN_URL" ] && docker inspect servera-server >/dev/null 2>&1; then
+  log "Upgrading to $VERSION (database backup first, automatic rollback if unhealthy)"
+  SERVERA_UPGRADE_HANDOFF=1 SERVERA_UPGRADE_STACK="$SHARE" bash "$SHARE/upgrade.sh" \
+    --dir "$SERVERA_DIR" --server-image "$NEW_SERVER" --agent-image "$NEW_AGENT" --no-pull
+  printf '\n  Servera %s is running.\n\n' "$VERSION"
+  exit 0
+fi
 install -m 0755 "$SHARE/upgrade.sh" "$SERVERA_DIR/upgrade.sh"
 if [ -n "$JOIN_URL" ]; then
   install -m 0644 "$SHARE/node-compose.yaml" "$SERVERA_DIR/compose.yaml"
@@ -369,15 +395,7 @@ if [ -z "$JOIN_URL" ]; then
   install -d -m 0700 "$DATA_DIR/storage" "$DATA_DIR/storage/meta" "$DATA_DIR/storage/data"
 fi
 
-# ---- 6. start ----------------------------------------------------------------------------
-
 set_image() { sed -i "s|^$1=.*|$1=$2|" "$SERVERA_DIR/.env"; grep -q "^$1=" "$SERVERA_DIR/.env" || echo "$1=$2" >> "$SERVERA_DIR/.env"; }
-if [ "$UPGRADE" -eq 1 ] && [ -z "$JOIN_URL" ] && docker inspect servera-server >/dev/null 2>&1; then
-  log "Upgrading to $VERSION (database backup first, automatic rollback if unhealthy)"
-  "$SERVERA_DIR/upgrade.sh" --dir "$SERVERA_DIR" --server-image "$NEW_SERVER" --agent-image "$NEW_AGENT" --no-pull
-  printf '\n  Servera %s is running.\n\n' "$VERSION"
-  exit 0
-fi
 log "Starting Servera"
 [ -n "$JOIN_URL" ] || set_image SERVERA_SERVER_IMAGE "$NEW_SERVER"
 set_image SERVERA_AGENT_IMAGE "$NEW_AGENT"

@@ -70,6 +70,9 @@ type Config struct {
 	// DNSResolvers are the DNS servers domain checks ask (host:port), so a check sees the
 	// public record rather than a local one. Empty uses the system resolver.
 	DNSResolvers []string
+	// UpdateCheck asks ReleasesURL for the newest release every 6 hours (ADR 0021).
+	UpdateCheck bool
+	ReleasesURL string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
 	// up daily by the agent on its node.
 	ControlPlaneDBContainer string
@@ -97,6 +100,7 @@ type Server struct {
 	outbound *http.Client
 	gitHTTP  *http.Client
 	garage   *garageClient
+	updates  updateState
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
@@ -143,6 +147,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
 	go s.runDomainChecks(ctx)
+	go s.runUpdateChecks(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
 	go s.runLogWriter(ctx)

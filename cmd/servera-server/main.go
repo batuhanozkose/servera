@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -65,6 +66,8 @@ func run(log *slog.Logger) error {
 		TCPProxyPorts:            env.String("SERVERA_TCP_PROXY_PORTS", "20000-29999"),
 		PublicIPs:                env.List("SERVERA_PUBLIC_IPS", nil),
 		DNSResolvers:             env.List("SERVERA_DNS_RESOLVERS", []string{"1.1.1.1:53", "8.8.8.8:53"}),
+		UpdateCheck:              updateCheck(),
+		ReleasesURL:              env.String("SERVERA_RELEASES_URL", "https://api.github.com/repos/tayfunerbilen/servera/releases/latest"),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),
@@ -85,4 +88,13 @@ func run(log *slog.Logger) error {
 		ControlPlaneDBContainer:  env.String("SERVERA_CONTROL_PLANE_DB_CONTAINER", "servera-db"),
 	}
 	return server.New(cfg, pool, box, web.Handler(), log).Run(ctx)
+}
+
+// updateCheck is on unless SERVERA_UPDATE_CHECK says off (off, false, 0 or no).
+func updateCheck() bool {
+	switch strings.ToLower(strings.TrimSpace(env.String("SERVERA_UPDATE_CHECK", "on"))) {
+	case "off", "false", "0", "no":
+		return false
+	}
+	return true
 }

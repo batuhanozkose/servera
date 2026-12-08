@@ -170,6 +170,8 @@ func (s *Server) routes() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
+			r.Get("/system/version", s.getVersion)
+			r.Post("/system/version/check", s.postVersionCheck)
 			r.Get("/cli/login-info", s.cliLoginInfo)
 			r.Post("/cli/login/approve", s.cliLoginApprove)
 			r.Post("/tokens", s.createToken)

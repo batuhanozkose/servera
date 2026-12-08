@@ -6,6 +6,7 @@ import type { Backup, Canvas, Service, ServiceConfig, UUID, VariablesPatch } fro
 export const keys = {
   setup: ['setup'] as const,
   me: ['me'] as const,
+  version: ['system', 'version'] as const,
   templates: ['templates'] as const,
   nodes: ['nodes'] as const,
   projects: ['projects'] as const,
@@ -28,6 +29,9 @@ export const keys = {
 }
 
 export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.getSetup, staleTime: 60_000 })
+/** The running version and the newest release; the server looks every 6 hours. */
+export const versionQuery = queryOptions({ queryKey: keys.version, queryFn: api.version, staleTime: 60 * 60_000 })
+
 export const meQuery = queryOptions({ queryKey: keys.me, queryFn: api.me, staleTime: 5 * 60_000, retry: false })
 
 export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates, staleTime: Infinity })

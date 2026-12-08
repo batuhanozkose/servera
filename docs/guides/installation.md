@@ -91,9 +91,10 @@ and reboots the machine to check that everything comes back on its own.
 
 ## Upgrading
 
-`sudo /opt/servera/upgrade.sh --version <tag>` (or the installer again with `--version <tag>`):
-the control-plane database is backed up first and the upgrade rolls back automatically if the new
-version is not healthy. See [Upgrading Servera](upgrading.md).
+`sudo /opt/servera/upgrade.sh` upgrades to the newest release (`--version <tag>` for another, or
+run the installer again): the control-plane database is backed up first, apps keep serving, and the
+upgrade rolls back automatically if the new version is not healthy. Settings → Updates says when a
+new release exists. See [Upgrading Servera](upgrading.md).
 
 ## Uninstalling
 

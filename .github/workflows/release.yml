@@ -130,6 +130,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--generate-notes --verify-tag)
+          # The notes are the version's CHANGELOG.md section (ADR 0021); a final release needs one.
+          awk -v v="$GITHUB_REF_NAME" '/^## / { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md
+          flags=(--verify-tag)
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          if [ -s notes.md ]; then
+            flags+=(--notes-file notes.md)
+          elif [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--generate-notes)
+          else
+            echo "::error::CHANGELOG.md has no '## $GITHUB_REF_NAME' section; write the release notes first"
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}" --title "Servera $GITHUB_REF_NAME"

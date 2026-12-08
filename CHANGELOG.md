@@ -1,0 +1,44 @@
+# Changelog
+
+Every release has a section here; the release workflow publishes it as the release notes, and the
+dashboard shows them under Settings → Updates ([ADR 0021](docs/adr/0021-upgrade-compatibility.md)).
+
+How to write an entry:
+
+- Under **Unreleased**, in plain words, from the user's side: what they can do now, what changed,
+  what was fixed. No commit hashes or internal names.
+- **Upgrade notes** only when someone has to do something or should know something before
+  upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
+- At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
+
+## Unreleased
+
+### Added
+
+- Settings → Updates: the installed version, the newest release with its notes, and the command
+  that installs it. The Settings tab shows a dot when a newer release exists. Turn the check off
+  with `SERVERA_UPDATE_CHECK=off`.
+- `upgrade.sh` without `--version` upgrades to the newest release; `--check` only reports.
+- Custom domains show whether they really work (DNS and certificate checks), with the record to
+  create and Check Again. `servera domain status` includes the server's verdict.
+- Observability dashboards, a Logs explorer and a central store for runtime logs.
+- Import every Railway environment in one run, deploy right away, and copy Postgres and MongoDB
+  data during the import.
+- S3-compatible buckets.
+- A redesigned dashboard: projects home with favorites, service inspector, Overview, Servers and
+  Settings.
+
+### Changed
+
+- Upgrades apply the new version's stack definition and run the new version's upgrade script;
+  a failed upgrade also restores the previous stack files.
+- The installer pins the exact version it installed, even when asked for `latest`.
+
+### Fixed
+
+- Imported custom domains no longer show as working before their DNS points at Servera.
+
+### Upgrade notes
+
+- From the 0.1.0 release candidates, run the installer again instead of `upgrade.sh`: their upgrade
+  script cannot take over the new stack definition.

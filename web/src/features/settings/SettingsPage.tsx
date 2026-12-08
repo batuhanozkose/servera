@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, Bell, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
+import { Archive, ArrowUpCircle, Bell, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { InfoTip } from '@/components/ui/InfoTip'
@@ -11,8 +11,9 @@ import { ControlPlaneBackupsCard } from './ControlPlaneBackupsCard'
 import { GitHubSection } from './GitHubSection'
 import { NotificationsSection } from './NotificationsSection'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
+import { UpdatesSection } from './UpdatesSection'
 
-type Pane = 'backups' | 'github' | 'notifications' | 'tokens'
+type Pane = 'backups' | 'github' | 'notifications' | 'updates' | 'tokens'
 
 interface PaneInfo {
   id: Pane
@@ -44,6 +45,13 @@ const panes: PaneInfo[] = [
     title: 'Notifications',
     icon: <Bell />,
     summary: 'Where Servera tells you about failed deploys, crashes, offline servers and full disks.',
+    ownerOnly: true,
+  },
+  {
+    id: 'updates',
+    title: 'Updates',
+    icon: <ArrowUpCircle />,
+    summary: 'The version this installation runs, newer releases with their notes, and the command that installs them safely.',
     ownerOnly: true,
   },
   {
@@ -127,6 +135,7 @@ export function SettingsPage() {
                 )}
                 {current.id === 'github' && <GitHubSection />}
                 {current.id === 'notifications' && <NotificationsSection />}
+                {current.id === 'updates' && <UpdatesSection />}
                 {current.id === 'tokens' && <ApiTokensSection />}
               </div>
             </div>

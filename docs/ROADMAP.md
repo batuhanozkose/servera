@@ -37,7 +37,7 @@ A milestone is done only when all of these hold:
   validated; dependencies scanned.
 - **Observable:** structured logs, metrics and health endpoints for every new component.
 - **Recoverable:** state that matters is backed up and restore is tested.
-- **Upgradeable:** schema migrations are forward-only and tested on upgrade from the previous release.
+- **Upgradeable:** schema migrations are forward-only and expand/contract (each release works on the next one's schema), and upgrades are tested from every earlier release ([ADR 0021](adr/0021-upgrade-compatibility.md)).
 - **Documented:** user docs, operator docs and ADRs for decisions that are hard to reverse.
 
 ---
@@ -250,6 +250,13 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
   ✅ offline installs and internal TLS; ✅ tested on a fresh Ubuntu 26.04 VM (`scripts/vm-install-test.sh`)
 - Host bootstrap and hardening: SSH, firewall, unattended upgrades, Docker, RAID/SMART checks
 - ✅ Servera self-upgrade with rollback; ✅ control-plane backup and disaster-recovery runbook
+- ✅ Upgrade compatibility ([ADR 0021](adr/0021-upgrade-compatibility.md)): expand/contract migrations
+  checked in CI, upgrades apply the new stack definition, latest version by default, update notice in
+  the dashboard, upgrade test from every earlier release with an app probed throughout, CHANGELOG with
+  upgrade notes
+- ○ Upgrades without restarting the edge (Caddy) when its definition changes
+- ○ Control-plane Postgres major-version upgrades (18 → 19)
+- ○ Rolling agent upgrades driven by the control plane (multi-node)
 - Operator documentation
 
 **Exit:** a clean Ubuntu VM goes from zero to a working Servera in one command; upgrade and DR drills pass.
@@ -276,5 +283,6 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 - License chosen and applied; CLA/DCO decision
 - Docs site, guides for every major language/framework, "move from Railway" guide
+- README rewritten for the public: what it is, screenshots, install, upgrade, links
 - External security review; responsible disclosure process
 - Launch

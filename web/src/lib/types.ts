@@ -899,3 +899,23 @@ export interface LogHistogram {
   step: string
   buckets: Array<{ ts: ISODate; error: number; warn: number; info: number; debug: number }>
 }
+
+/** A published Servera release (ADR 0021). */
+export interface Release {
+  version: string
+  url: string
+  publishedAt: string
+  /** Markdown, from CHANGELOG.md. */
+  notes: string
+}
+
+/** GET /system/version: the running version and, for instance admins, the newest release. */
+export interface VersionInfo {
+  current: string
+  latest?: Release
+  updateAvailable: boolean
+  checkEnabled: boolean
+  checkedAt?: string
+  checkError?: string
+  command?: string
+}
