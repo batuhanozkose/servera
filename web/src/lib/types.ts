@@ -484,8 +484,17 @@ export interface CanvasService {
   replicas: WorkloadStatus[] | null
 }
 
+/** A service using another through its variables (internal/server/connections.go). */
+export interface Connection {
+  from: string
+  to: string
+  /** Variables of `from` that lead to `to`. */
+  keys: string[]
+}
+
 export interface Canvas {
   services: CanvasService[]
+  connections: Connection[]
 }
 
 // ---- nodes & templates ----

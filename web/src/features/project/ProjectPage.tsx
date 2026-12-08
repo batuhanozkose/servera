@@ -100,6 +100,7 @@ export function ProjectPage() {
             projectId={projectId}
             environmentId={env.id}
             services={services}
+            connections={canvas.data?.connections ?? []}
             selectedId={search.service}
             onSelect={(id) => selectService(id, search.tab)}
             onCreate={() => setPaletteOpen(true)}

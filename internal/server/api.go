@@ -746,7 +746,12 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, n)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"services": out})
+	vars, err := s.store.ListVariables(r.Context(), envID, nil, true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"services": out, "connections": serviceConnections(svcs, vars)})
 }
 
 // ---- services -------------------------------------------------------------------------

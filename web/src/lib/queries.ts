@@ -189,7 +189,7 @@ export function useUpdateService(projectId: UUID) {
       // Patch every cached canvas of this project so the new name/position shows at once.
       qc.setQueriesData<Canvas>({ queryKey: ['canvas', projectId] }, (old) =>
         old
-          ? { services: old.services.map((n) => (n.service.id === svc.id ? { ...n, service: svc } : n)) }
+          ? { ...old, services: old.services.map((n) => (n.service.id === svc.id ? { ...n, service: svc } : n)) }
           : old,
       )
     },

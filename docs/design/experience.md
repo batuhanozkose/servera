@@ -81,6 +81,13 @@ one look. An empty installation shows the first step instead (see *First run*).
   **Add** (⌘K), and **…** for project settings.
 - **Canvas**: services as tiles, arranged freely. A tile shows the name, the kind, the state and
   the address. Selecting a tile opens the inspector.
+- **Connections**: a hairline curve joins a service to every service it uses, derived from its
+  variables: a reference (`${{Postgres.DATABASE_URL}}`, directly or through a shared variable) or a
+  private hostname (`postgres.servera.internal`). The line leaves and enters at the middle of the
+  sides that face each other and re-routes as tiles are dragged; the hollow end is the user, the
+  filled end the service used. Hovering or selecting a service lights its connections with a
+  travelling dash and names the variables on the line; a selected service's neighbours stay
+  readable while everything else dims.
 - **Inspector**: the selected service. It slides in from the right edge and keeps the canvas visible,
   so the context is never lost.
 

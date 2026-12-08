@@ -2,9 +2,12 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  Handle,
+  Position,
   ReactFlow,
   useNodesState,
   useReactFlow,
+  type EdgeTypes,
   type Node,
   type NodeProps,
   type NodeTypes,
@@ -19,16 +22,18 @@ import { cn } from '@/lib/cn'
 import { bytes, megabytes, percent } from '@/lib/format'
 import { useNodes, useUpdateService } from '@/lib/queries'
 import { serviceStatusInfo } from '@/lib/status'
-import type { CanvasService } from '@/lib/types'
+import type { CanvasService, Connection } from '@/lib/types'
 import { layoutPositions, NODE_WIDTH } from './canvasLayout'
+import { ConnectionEdge, type ConnectionEdgeType, type ConnectionState } from './ConnectionEdge'
 
 /** nodeName is set only when the installation has more than one node. */
-type ServiceNodeData = { item: CanvasService; nodeName?: string; dimmed: boolean }
+type ServiceNodeData = { item: CanvasService; nodeName?: string; dimmed: boolean; linked: boolean }
 type ServiceNodeType = Node<ServiceNodeData, 'service'>
 
 export function ProjectCanvas({
   projectId,
   services,
+  connections,
   selectedId,
   onSelect,
   onCreate,
@@ -36,6 +41,7 @@ export function ProjectCanvas({
   projectId: string
   environmentId: string
   services: CanvasService[]
+  connections: Connection[]
   selectedId: string | undefined
   onSelect: (id: string | undefined) => void
   onCreate: () => void
@@ -48,6 +54,43 @@ export function ProjectCanvas({
     const list = clusterNodes.data ?? []
     return list.length > 1 ? new Map(list.map((n) => [n.id, n.name])) : null
   }, [clusterNodes.data])
+
+  const [hoveredId, setHoveredId] = useState<string | undefined>()
+  // The service whose connections are lit: the selected one, or the one under the pointer.
+  const focusId = selectedId ?? hoveredId
+  const neighbours = useMemo(() => {
+    const set = new Set<string>()
+    if (!selectedId) return set
+    for (const c of connections) {
+      if (c.from === selectedId) set.add(c.to)
+      if (c.to === selectedId) set.add(c.from)
+    }
+    return set
+  }, [connections, selectedId])
+  const ids = useMemo(() => new Set(services.map((s) => s.service.id)), [services])
+  const edges = useMemo<ConnectionEdgeType[]>(
+    () =>
+      connections
+        .filter((c) => ids.has(c.from) && ids.has(c.to))
+        .map((c) => {
+          const touches = focusId !== undefined && (c.from === focusId || c.to === focusId)
+          const state: ConnectionState = touches ? 'active' : selectedId ? 'faded' : 'idle'
+          const from = services.find((s) => s.service.id === c.from)?.service.name ?? ''
+          const to = services.find((s) => s.service.id === c.to)?.service.name ?? ''
+          return {
+            id: `${c.from}->${c.to}`,
+            type: 'connection' as const,
+            source: c.from,
+            target: c.to,
+            selectable: false,
+            focusable: false,
+            zIndex: touches ? 1 : 0,
+            ariaLabel: `${from} uses ${to} (${c.keys.join(', ')})`,
+            data: { keys: c.keys, state },
+          }
+        }),
+    [connections, ids, focusId, selectedId, services],
+  )
 
   // Merge fresh server data into the controlled nodes without disturbing a drag in progress.
   useEffect(() => {
@@ -65,7 +108,9 @@ export function ProjectCanvas({
           data: {
             item,
             nodeName: item.deployment?.nodeId ? nodeNames?.get(item.deployment.nodeId) : undefined,
-            dimmed: !!selectedId && id !== selectedId,
+            // A selected service's neighbours stay readable: the connection is the point.
+            dimmed: !!selectedId && id !== selectedId && !neighbours.has(id),
+            linked: !!selectedId && neighbours.has(id),
           },
           selected: id === selectedId,
           width: NODE_WIDTH,
@@ -75,14 +120,17 @@ export function ProjectCanvas({
     })
     // update.isPending intentionally omitted: it only guards against snapping back mid-save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [services, positions, selectedId, nodeNames, setNodes])
+  }, [services, positions, selectedId, neighbours, nodeNames, setNodes])
 
   return (
     <div className="h-full w-full" aria-label="Project canvas">
       <ReactFlow<ServiceNodeType>
         nodes={nodes}
-        edges={[]}
+        edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodeMouseEnter={(_e, n) => setHoveredId(n.id)}
+        onNodeMouseLeave={() => setHoveredId(undefined)}
         onNodesChange={onNodesChange}
         onNodeClick={(_e, n) => onSelect(n.id)}
         onPaneClick={() => onSelect(undefined)}
@@ -183,7 +231,7 @@ function hasUndeployedChanges(item: CanvasService): boolean {
 }
 
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
-  const { item, nodeName, dimmed } = data
+  const { item, nodeName, dimmed, linked } = data
   const { service, config, deployment, domains, volumes } = item
   const status = serviceStatusInfo(deployment)
   const domain = domains[0]
@@ -207,9 +255,14 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
             ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--danger)_70%,transparent),0_10px_30px_-14px_color-mix(in_srgb,var(--danger)_45%,transparent)]'
             : 'shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-12px_rgb(0_0_0/0.18),0_0_0_0.5px_var(--border-strong)] hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgb(0_0_0/0.06),0_16px_36px_-14px_rgb(0_0_0/0.28),0_0_0_0.5px_var(--border-strong)]',
         dimmed && 'scale-[0.97] opacity-40 saturate-0',
+        linked && 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_35%,transparent),0_8px_24px_-12px_rgb(0_0_0/0.25)]',
       )}
       style={{ width: NODE_WIDTH }}
     >
+      {/* Connections are drawn between the cards' sides (ConnectionEdge); React Flow only needs
+          a handle of each kind to accept them. */}
+      <Handle type="target" position={Position.Top} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle type="source" position={Position.Bottom} isConnectable={false} className="!pointer-events-none !opacity-0" />
       <div className="flex items-start gap-3">
         <ServiceIcon service={service} source={config.source} size="lg" />
         <div className="min-w-0 flex-1 pt-0.5">
@@ -270,3 +323,4 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
 })
 
 const nodeTypes: NodeTypes = { service: ServiceNode as NodeTypes[string] }
+const edgeTypes: EdgeTypes = { connection: ConnectionEdge as EdgeTypes[string] }
