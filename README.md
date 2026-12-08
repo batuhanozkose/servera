@@ -29,6 +29,7 @@ automatic TLS, variables, logs, a clean dashboard) and drop the per-minute meter
 - [Architecture overview](docs/architecture/overview.md)
 - [Security model](docs/architecture/security.md)
 - [Experience design](docs/design/experience.md)
+- [The Servera mark](docs/brand.md)
 - [Local development](docs/guides/local-development.md)
 - [Import a project from Railway](docs/guides/import-from-railway.md)
 - [Installation](docs/guides/installation.md)

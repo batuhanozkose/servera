@@ -1,11 +1,11 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Plus, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { MarkLoader } from '@/app/Logo'
 import { projectRoute, type ServiceTab } from '@/app/router'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Kbd } from '@/components/ui/Kbd'
-import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { isTypingTarget, modKey } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
@@ -103,7 +103,7 @@ export function ProjectPage() {
             <ErrorState message={errorMessage(canvas.error)} onRetry={() => void canvas.refetch()} />
           </div>
         ) : !canvas.data || !env ? (
-          <CanvasSkeleton />
+          <MarkLoader label="Loading canvas" />
         ) : (
           <ProjectCanvas
             projectId={projectId}
@@ -148,11 +148,3 @@ export function ProjectPage() {
   )
 }
 
-function CanvasSkeleton() {
-  return (
-    <div className="flex h-full items-center justify-center gap-6" role="status" aria-label="Loading canvas">
-      <Skeleton className="h-[116px] w-[260px] rounded-xl" />
-      <Skeleton className="h-[116px] w-[260px] rounded-xl" />
-    </div>
-  )
-}

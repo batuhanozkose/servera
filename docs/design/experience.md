@@ -372,6 +372,9 @@ The system font (SF Pro on Apple platforms, Inter elsewhere), with SF Mono for c
 - Materials: the sidebar and toolbars are translucent with a background blur.
 - Motion: short and physical (spring-like ease-out, 200–280 ms). Things move from where they come
   from: the inspector from the right edge, dialogs scale up from 98 %. Reduced Motion turns it off.
+- The mark ([brand guide](../brand.md)) opens its road on sign-in and once in the bar; a page or the
+  canvas waiting for its content shows the mark opening and closing its road. Lists and panels keep
+  their skeletons.
 
 ### Feedback
 

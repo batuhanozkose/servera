@@ -217,6 +217,7 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 - Real-time updates, keyboard navigation, accessibility (WCAG 2.2 AA)
 - Onboarding: first project from a GitHub repo in under two minutes; ✅ welcome steps after setup and a
   setup checklist on Projects, read from the real state
+- ✅ Brand mark, favicon and app icons, with the opening animation and loader ([ADR 0024](adr/0024-brand-mark.md))
 
 **Exit:** every M2-M7 capability is usable from the dashboard; usability-tested with real projects.
 

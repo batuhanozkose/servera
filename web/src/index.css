@@ -184,6 +184,46 @@
   from { transform: scale(0.97); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
 }
+/* The mark opening (Logo.tsx): the road is covered, then uncovered from the near end to the far
+   end, as if laid ahead of you. The dash slides off the centre line, so the cover's front stays
+   square to the road. */
+.mark-cover {
+  stroke-dasharray: 1;
+  stroke-dashoffset: -1;
+  animation: mark-open 1100ms 250ms cubic-bezier(0.65, 0, 0.35, 1) backwards;
+}
+@keyframes mark-open {
+  from {
+    stroke-dashoffset: 0;
+  }
+}
+/* The loader: the road opens, rests, then closes again behind, from the same end, like a road
+   travelled; then the circle rests whole. One cycle is 2.4 s. */
+.mark-cover-loop {
+  stroke-dasharray: 1;
+  animation: mark-loop 2400ms cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes mark-loop {
+  0%,
+  8% {
+    stroke-dashoffset: 0;
+  }
+  46%,
+  58% {
+    stroke-dashoffset: -1;
+  }
+  96%,
+  100% {
+    stroke-dashoffset: -2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark-cover,
+  .mark-cover-loop {
+    animation: none;
+    stroke-dashoffset: -1;
+  }
+}
 @keyframes check-draw {
   from {
     stroke-dashoffset: 1;

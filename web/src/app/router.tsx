@@ -18,6 +18,7 @@ import { NodesPage } from '@/features/nodes/NodesPage'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { AppShell } from './AppShell'
+import { MarkLoader } from './Logo'
 import { NotFound, RouteError } from './RouteStates'
 import { queryClient } from './queryClient'
 
@@ -223,6 +224,11 @@ export const router = createRouter({
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  // A page that takes longer than a moment to load shows the mark opening and closing its road;
+  // a quick one shows nothing, and once shown it stays long enough not to flicker.
+  defaultPendingComponent: () => <MarkLoader className="min-h-dvh" />,
+  defaultPendingMs: 400,
+  defaultPendingMinMs: 600,
 })
 
 declare module '@tanstack/react-router' {

@@ -15,6 +15,8 @@ How to write an entry:
 
 ### Added
 
+- A new mark: a circle split by an S-shaped road. It opens on the sign-in page and once in the
+  dashboard's bar, and is the loader while a page loads. New favicon and home screen icons.
 - Welcome steps after creating the owner: backups and the recovery key, notifications, Cloudflare,
   GitHub and a first project, each optional; what is left stays on Projects as a checklist.
 - Settings → Updates: the installed version, the newest release with its notes, and the command
