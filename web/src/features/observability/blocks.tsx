@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { ArrowUpRight } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { levelColor } from '@/features/logs/logFormat'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { bytes, clockTime } from '@/lib/format'
@@ -89,36 +92,50 @@ function Table({ children, empty }: { children: ReactNode; empty: boolean }) {
   )
 }
 
+/** The services' recent lines from the log store (ADR 0020), newest first, linking to Logs. */
 function LogsBlock({ block, ctx }: { block: DashboardBlock; ctx: BlockContext }) {
+  const query = [block.errorsOnly ? '@level:error' : '', block.query ?? ''].filter(Boolean).join(' ')
   const q = useQuery({
-    queryKey: ['observability-logs', ctx.projectId, ctx.envId, block.services?.join(','), block.query, block.errorsOnly],
-    queryFn: () =>
-      api.observabilityLogs(ctx.projectId, ctx.envId, {
-        services: block.services,
-        q: block.query,
-        errors: block.errorsOnly,
-        limit: 150,
-      }),
+    queryKey: ['observability-logs', ctx.projectId, ctx.envId, block.services?.join(','), query, ctx.range],
+    queryFn: () => api.logs(ctx.projectId, ctx.envId, { q: query, from: ctx.range, services: block.services, limit: 150 }),
     refetchInterval: refetch(ctx.live),
   })
   if (q.isPending) return <div className="h-[220px] animate-pulse rounded-[12px] bg-surface-2/60" />
   if (q.isError) return <p className="py-10 text-center text-[13px] text-danger">Could not read the logs.</p>
+  const entries = [...q.data.entries].reverse()
   return (
-    <Table empty={q.data.entries.length === 0}>
-      <ul className="divide-y divide-border">
-        {q.data.entries.map((e, i) => {
-          const bad = block.errorsOnly || e.stream === 'stderr'
-          return (
-            <li key={i} className={cn('flex gap-3 px-3 py-1.5', bad && 'bg-danger-soft/60')}>
-              {bad && <span aria-hidden className="w-[3px] shrink-0 rounded-full bg-danger" />}
-              <span className="shrink-0 text-fg-subtle tabular-nums">{clockTime(e.ts)}</span>
-              <span className="w-24 shrink-0 truncate font-sans text-fg-muted">{e.service}</span>
-              <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{e.line}</span>
-            </li>
-          )
-        })}
-      </ul>
-    </Table>
+    <div className="flex flex-col gap-2.5">
+      <Table empty={entries.length === 0}>
+        <ul className="divide-y divide-border">
+          {entries.map((e) => {
+            const bad = e.level === 'error'
+            return (
+              <li key={e.id} className={cn('flex gap-3 px-3 py-1.5', bad && 'bg-danger-soft/60')}>
+                <span aria-hidden className="w-[3px] shrink-0 rounded-full" style={{ background: levelColor[e.level] }} />
+                <span className="shrink-0 text-fg-subtle tabular-nums">{clockTime(e.ts)}</span>
+                <span className="w-24 shrink-0 truncate font-sans text-fg-muted">{e.service}</span>
+                <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">
+                  {e.message}
+                  {Object.entries(e.attributes ?? {}).map(([k, v]) => (
+                    <span key={k} className="ml-2 text-fg-subtle">
+                      {k}={typeof v === 'string' ? v : JSON.stringify(v)}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </Table>
+      <Link
+        to="/projects/$projectId/logs"
+        params={{ projectId: ctx.projectId }}
+        search={{ env: ctx.envId, q: query || undefined, from: ctx.range }}
+        className="flex h-9 items-center justify-center gap-1.5 rounded-[10px] text-[13px] font-medium shadow-[inset_0_0_0_1px_var(--border)] hover:bg-surface-2"
+      >
+        Open in Logs <ArrowUpRight className="size-3.5" />
+      </Link>
+    </div>
   )
 }
 

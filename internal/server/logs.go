@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -192,6 +193,17 @@ func (s *Server) logScope(r *http.Request) (logScope, error) {
 	}
 	sc.args = args
 	sc.where = "environment_id = $1 AND ts >= $2 AND ts < $3 AND " + filter
+	// ?services=id,id narrows to some services by id (the dashboard's Logs block).
+	var ids []uuid.UUID
+	for _, raw := range strings.Split(q.Get("services"), ",") {
+		if id, err := uuid.Parse(strings.TrimSpace(raw)); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		sc.args = append(sc.args, ids)
+		sc.where += fmt.Sprintf(" AND service_id = ANY($%d)", len(sc.args))
+	}
 	return sc, nil
 }
 
@@ -423,4 +435,148 @@ func (s *Server) logContext(w http.ResponseWriter, r *http.Request) {
 		all[i].Service = names[all[i].ServiceID]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": all, "focus": id})
+}
+
+// ---- one service's lines: the inspector's Logs tab, `servera logs`, the MCP get-logs tool ------
+
+// storedLine is a stored line in the shape the service log endpoint has always answered with.
+type storedLine struct {
+	ID           int64      `json:"-"`
+	TS           time.Time  `json:"ts"`
+	Stream       string     `json:"stream"`
+	Level        string     `json:"level"`
+	Line         string     `json:"line"`
+	Source       string     `json:"source,omitempty"`
+	DeploymentID *uuid.UUID `json:"deploymentId,omitempty"`
+}
+
+// lineText gives a structured line back its fields, so a terminal shows what the app wrote.
+func lineText(msg string, attrs []byte) string {
+	if len(attrs) == 0 {
+		return msg
+	}
+	var m map[string]any
+	if json.Unmarshal(attrs, &m) != nil || len(m) == 0 {
+		return msg
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(msg)
+	for _, k := range keys {
+		v, _ := json.Marshal(m[k])
+		if s, ok := m[k].(string); ok && !strings.ContainsAny(s, " \t\"") {
+			v = []byte(s)
+		}
+		b.WriteString(" " + k + "=" + string(v))
+	}
+	return b.String()
+}
+
+func (s *Server) serviceLines(ctx context.Context, svc, env uuid.UUID, afterTS time.Time, afterID int64, limit int, newest bool) ([]storedLine, error) {
+	q := `SELECT id, ts, stream, level, message, attributes, replica, deployment_id FROM service_logs
+		WHERE service_id=$1 AND environment_id=$2`
+	args := []any{svc, env}
+	if newest {
+		q += ` ORDER BY ts DESC, id DESC LIMIT $3`
+		args = append(args, limit)
+	} else {
+		q += ` AND (ts, id) > ($3, $4) ORDER BY ts ASC, id ASC LIMIT $5`
+		args = append(args, afterTS, afterID, limit)
+	}
+	rows, err := s.store.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (storedLine, error) {
+		var l storedLine
+		var msg string
+		var attrs []byte
+		err := r.Scan(&l.ID, &l.TS, &l.Stream, &l.Level, &msg, &attrs, &l.Source, &l.DeploymentID)
+		l.Line = lineText(msg, attrs)
+		return l, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if newest {
+		for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+			lines[i], lines[j] = lines[j], lines[i]
+		}
+	}
+	return lines, nil
+}
+
+// GET /services/{id}/logs?environment=&tail=200[&follow=false]
+//
+// A service's runtime output from the log store (ADR 0020): the last tail lines, then, unless
+// follow=false, new lines as they arrive (server-sent "logs" events). Lines from earlier
+// deployments are included: a redeploy does not wipe the history.
+func (s *Server) runtimeLogs(w http.ResponseWriter, r *http.Request) {
+	sv, env, err := s.serviceCtx(r, "viewer", true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	if tail <= 0 || tail > 5000 {
+		tail = 200
+	}
+	lines, err := s.serviceLines(r.Context(), sv.ID, env.ID, time.Time{}, 0, tail, true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if r.URL.Query().Get("follow") == "false" {
+		var dep *uuid.UUID
+		if d, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID); err == nil {
+			dep = &d.ID
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deploymentId": dep, "lines": lines})
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	send := func(ls []storedLine) {
+		raw, _ := json.Marshal(ls)
+		fmt.Fprintf(w, "event: logs\ndata: %s\n\n", raw)
+		fl.Flush()
+	}
+	send(lines) // an empty batch too: the client knows the stream is open
+	var lastTS time.Time
+	var lastID int64
+	if n := len(lines); n > 0 {
+		lastTS, lastID = lines[n-1].TS, lines[n-1].ID
+	} else {
+		lastTS = time.Now().Add(-time.Minute)
+	}
+	poll := time.NewTicker(time.Second)
+	defer poll.Stop()
+	beat := time.NewTicker(15 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-beat.C:
+			fmt.Fprint(w, ": keep-alive\n\n")
+			fl.Flush()
+		case <-poll.C:
+			next, err := s.serviceLines(r.Context(), sv.ID, env.ID, lastTS, lastID, 1000, false)
+			if err != nil || len(next) == 0 {
+				continue
+			}
+			lastTS, lastID = next[len(next)-1].TS, next[len(next)-1].ID
+			send(next)
+		}
+	}
 }

@@ -7,7 +7,6 @@ import type {
   LogRecord,
   EnvironmentUsage,
   ObsHTTPLogEntry,
-  ObsLogEntry,
   ObsMetric,
   SeriesResult,
   ServiceChanges,
@@ -211,20 +210,6 @@ export const api = {
     }),
   environmentUsage: (projectId: UUID, environmentId: UUID, since: string) =>
     request<EnvironmentUsage>('GET', `/projects/${projectId}/observability/usage`, { query: { ...env(environmentId), since } }),
-  observabilityLogs: (
-    projectId: UUID,
-    environmentId: UUID,
-    opts: { services?: UUID[]; q?: string; errors?: boolean; limit?: number },
-  ) =>
-    request<{ entries: ObsLogEntry[]; warnings: string[] }>('GET', `/projects/${projectId}/observability/logs`, {
-      query: {
-        ...env(environmentId),
-        services: opts.services?.join(',') || undefined,
-        q: opts.q || undefined,
-        errors: opts.errors ? 'true' : undefined,
-        limit: opts.limit,
-      },
-    }),
   observabilityHTTPLogs: (
     projectId: UUID,
     environmentId: UUID,
@@ -242,10 +227,19 @@ export const api = {
   logs: (
     projectId: UUID,
     environmentId: UUID,
-    opts: { q?: string; from: string; until?: string; limit?: number; before?: string; after?: string },
+    opts: { q?: string; from: string; until?: string; limit?: number; before?: string; after?: string; services?: UUID[] },
   ) =>
     request<LogPage>('GET', `/projects/${projectId}/logs`, {
-      query: { ...env(environmentId), q: opts.q || undefined, from: opts.from, until: opts.until, limit: opts.limit, before: opts.before, after: opts.after },
+      query: {
+        ...env(environmentId),
+        q: opts.q || undefined,
+        from: opts.from,
+        until: opts.until,
+        limit: opts.limit,
+        before: opts.before,
+        after: opts.after,
+        services: opts.services?.join(',') || undefined,
+      },
     }),
   logHistogram: (projectId: UUID, environmentId: UUID, opts: { q?: string; from: string; until?: string }) =>
     request<LogHistogram>('GET', `/projects/${projectId}/logs/histogram`, {

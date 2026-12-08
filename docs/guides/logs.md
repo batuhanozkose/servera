@@ -4,6 +4,10 @@
 are kept centrally (ADR 0020): they outlive redeploys and are searchable over the whole retention
 period, 7 days by default (`SERVERA_LOG_RETENTION=720h` keeps 30).
 
+The same store feeds a service's **Logs** tab in the inspector (its history across deploys, then
+new lines live, with **Open in Logs** for the full search), the dashboard's Logs block, and
+`servera logs` / the MCP `get-logs` tool.
+
 ## Reading
 
 - The **histogram** shows how many lines each step of the range holds, by level: errors red,
@@ -62,7 +66,12 @@ GET /api/v1/projects/{id}/logs?environment=&q=&from=15m&until=&limit=200&before=
 GET /api/v1/projects/{id}/logs/histogram?environment=&q=&from=&until=
 GET /api/v1/projects/{id}/logs/attributes?environment=
 GET /api/v1/projects/{id}/logs/{logId}/context?environment=&n=50
+GET /api/v1/services/{id}/logs?environment=&tail=200[&follow=false]
 ```
+
+`?services=id,id` narrows any of the project queries to some services. The service endpoint
+answers with the last `tail` lines and then, unless `follow=false`, streams new ones as
+server-sent `logs` events.
 
 `from` and `until` take RFC 3339 times or durations back from now (`15m`, `24h`). Lines come
 oldest first; `before` pages to older lines, `after` returns newer ones (live tail). Cursors come

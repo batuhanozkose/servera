@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tayfunerbilen/servera/internal/ids"
-	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
 // ---- CLI login (device authorization flow) ---------------------------------------------------
@@ -303,25 +301,3 @@ func (s *Server) pruneUploads(ctx context.Context) {
 }
 
 // ---- JSON log snapshots (CLI and MCP) ------------------------------------------------------------
-
-// runtimeLogsSnapshot returns the last lines of a service's running containers as JSON.
-func (s *Server) runtimeLogsSnapshot(w http.ResponseWriter, r *http.Request, d Deployment, tail int) {
-	if tail <= 0 || tail > 2000 {
-		tail = 200
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	lines := []protocol.LogLine{}
-	var mu sync.Mutex
-	_, err := s.hub.Request(ctx, *d.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: d.ID.String(), Tail: tail},
-		func(ls []protocol.LogLine) {
-			mu.Lock()
-			lines = append(lines, ls...)
-			mu.Unlock()
-		})
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"deploymentId": d.ID, "lines": lines})
-}

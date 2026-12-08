@@ -467,15 +467,6 @@ func (s *Server) observabilityUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u)
 }
 
-// LogEntry is one line of a service's output, merged across services.
-type LogEntry struct {
-	TS        time.Time `json:"ts"`
-	ServiceID uuid.UUID `json:"serviceId"`
-	Service   string    `json:"service"`
-	Stream    string    `json:"stream"`
-	Line      string    `json:"line"`
-}
-
 var (
 	errorLine = regexp.MustCompile(`(?i)\b(error|err|fatal|panic|exception|traceback|crit(ical)?)\b`)
 	// A line that names a calm level of its own (Postgres writes "LOG:" to stderr, many servers
@@ -490,70 +481,6 @@ func isErrorLine(stream, line string) bool {
 		return true
 	}
 	return stream == "stderr" && !calmLevel.MatchString(line)
-}
-
-// GET /projects/{id}/observability/logs?environment=&services=&q=&errors=true&limit=200
-func (s *Server) observabilityLogs(w http.ResponseWriter, r *http.Request) {
-	p, envID, err := s.obsContext(r, "viewer")
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	svcs, err := s.presentServices(r.Context(), r, p.ID, envID)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	q := strings.ToLower(r.URL.Query().Get("q"))
-	errorsOnly := r.URL.Query().Get("errors") == "true"
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 200
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	entries := []LogEntry{}
-	warnings := []string{}
-	for _, sv := range svcs {
-		d, err := s.store.ActiveDeployment(ctx, sv.ID, envID)
-		if err != nil || d.NodeID == nil {
-			continue
-		}
-		wg.Add(1)
-		go func(sv Service, d Deployment) {
-			defer wg.Done()
-			var lines []protocol.LogLine
-			var lmu sync.Mutex
-			_, err := s.hub.Request(ctx, *d.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: d.ID.String(), Tail: 500},
-				func(ls []protocol.LogLine) {
-					lmu.Lock()
-					lines = append(lines, ls...)
-					lmu.Unlock()
-				})
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-				warnings = append(warnings, sv.Name+": "+err.Error())
-			}
-			for _, l := range lines {
-				if errorsOnly && !isErrorLine(l.Stream, l.Line) {
-					continue
-				}
-				if q != "" && !strings.Contains(strings.ToLower(l.Line), q) {
-					continue
-				}
-				entries = append(entries, LogEntry{TS: l.TS, ServiceID: sv.ID, Service: sv.Name, Stream: l.Stream, Line: l.Line})
-			}
-		}(sv, d)
-	}
-	wg.Wait()
-	sort.Slice(entries, func(i, j int) bool { return entries[i].TS.After(entries[j].TS) })
-	if len(entries) > limit {
-		entries = entries[:limit]
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "warnings": warnings})
 }
 
 // HTTPLogRow is one request with the service that answered it.

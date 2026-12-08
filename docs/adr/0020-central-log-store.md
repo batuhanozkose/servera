@@ -46,4 +46,11 @@ one database, backed up and restored with everything else.
 - Logs leave the node: they travel over the encrypted agent connection and sit in the control
   plane's database, like variables already do. Secrets printed by an app end up there too; the
   retention period limits for how long.
-- The on-demand `RequestLogs` path stays for live views of a single deployment and for build logs.
+- **Every reader of runtime logs uses the store**: the Logs page, a service's Logs tab in the
+  inspector and the dashboard's Logs block in the browser, and `servera logs` and the MCP
+  `get-logs` tool through `GET /services/{id}/logs` (snapshot, or new lines streamed from the
+  store every second). One source means the same lines everywhere, and history survives
+  redeploys. Build and deploy logs stay in `deployment_logs`; the agent's on-demand
+  `RequestLogs` remains for operations that read a container directly.
+- A node whose agent predates log shipping sends nothing to the store; its services' logs appear
+  once the agent is upgraded (an installation upgrades all agents together).

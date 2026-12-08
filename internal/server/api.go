@@ -208,7 +208,6 @@ func (s *Server) routes() http.Handler {
 			r.Get("/projects/{projectID}/canvas", s.canvas)
 			r.Get("/projects/{projectID}/observability", s.observabilitySeries)
 			r.Get("/projects/{projectID}/observability/usage", s.observabilityUsage)
-			r.Get("/projects/{projectID}/observability/logs", s.observabilityLogs)
 			r.Get("/projects/{projectID}/observability/http-logs", s.observabilityHTTPLogs)
 			r.Get("/projects/{projectID}/logs", s.listLogs)
 			r.Get("/projects/{projectID}/logs/histogram", s.logHistogram)
@@ -1405,44 +1404,6 @@ func (s *Server) deploymentLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // runtimeLogs streams the running containers' logs of a service as server-sent events.
-func (s *Server) runtimeLogs(w http.ResponseWriter, r *http.Request) {
-	sv, env, err := s.serviceCtx(r, "viewer", true)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	d, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID)
-	if err != nil || d.NodeID == nil {
-		writeError(w, http.StatusNotFound, "the service has no running deployment")
-		return
-	}
-	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
-	if r.URL.Query().Get("follow") == "false" {
-		s.runtimeLogsSnapshot(w, r, d, tail)
-		return
-	}
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	fl.Flush()
-	_, err = s.hub.Request(r.Context(), *d.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: d.ID.String(), Tail: tail, Follow: true},
-		func(lines []protocol.LogLine) {
-			raw, _ := json.Marshal(lines)
-			fmt.Fprintf(w, "event: logs\ndata: %s\n\n", raw)
-			fl.Flush()
-		})
-	if err != nil && r.Context().Err() == nil {
-		raw, _ := json.Marshal(map[string]string{"error": err.Error()})
-		fmt.Fprintf(w, "event: error\ndata: %s\n\n", raw)
-		fl.Flush()
-	}
-}
-
 // ---- domains --------------------------------------------------------------------------
 
 var hostnameRe = regexp.MustCompile(`^(?i)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)

@@ -130,7 +130,7 @@ Setting or deleting variables redeploys the service so the change takes effect; 
 ## Logs
 
 ```bash
-servera logs                       # stream runtime logs of the running deployment
+servera logs                       # the service's recent runtime logs (across deploys), then new lines
 servera logs -n 100                # the last 100 lines, then exit
 servera logs -f error -S 30m       # lines containing "error" from the last 30 minutes
 servera logs -b                    # build logs of the latest deployment

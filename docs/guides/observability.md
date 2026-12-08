@@ -22,7 +22,7 @@ workspace who opens the environment.
 | HTTP 5xx Rate | share of responses that were server errors | edge access logs, 24 hours |
 | HTTP Latency | 95th percentile response time | edge access logs, 24 hours |
 | HTTP Logs | recent requests, optionally only 2xx, 4xx or 5xx | edge access logs |
-| Logs | the services' recent output, optionally a search text or errors only | the running containers (last 500 lines each) |
+| Logs | the services' recent output in the range, optionally a search text or errors only, with a link to the same search in Logs | the log store (ADR 0020) |
 
 Every block can be limited to some services; by default it covers all of them. A service keeps its
 colour in every block (its place in the project), so the same line is the same service everywhere.
@@ -36,7 +36,6 @@ routine log to stderr.
 ```
 GET /api/v1/projects/{id}/observability?environment=&metric=cpu|memory|egress|ingress|disk|requests|errors|latency&since=1h&services=id,id
 GET /api/v1/projects/{id}/observability/usage?environment=&since=1h
-GET /api/v1/projects/{id}/observability/logs?environment=&services=&q=&errors=true&limit=200
 GET /api/v1/projects/{id}/observability/http-logs?environment=&services=&status=5xx&since=1h&limit=200
 GET /api/v1/projects/{id}/dashboard?environment=
 PUT /api/v1/projects/{id}/dashboard?environment=   {"blocks": [...]}

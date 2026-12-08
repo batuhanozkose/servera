@@ -604,11 +604,14 @@ export interface DeploymentLogLine {
   line: string
 }
 
+/** A service's runtime line, from the log store (ADR 0020). */
 export interface RuntimeLogLine {
   ts: ISODate
   stream: 'stdout' | 'stderr' | 'system' | string
+  level?: 'debug' | 'info' | 'warn' | 'error'
   line: string
   source?: string
+  deploymentId?: UUID
 }
 
 // ---- request bodies ----
@@ -774,14 +777,6 @@ export interface EnvironmentUsage {
   errors: number
   running: number
   services: number
-}
-
-export interface ObsLogEntry {
-  ts: ISODate
-  serviceId: UUID
-  service: string
-  stream: string
-  line: string
 }
 
 export interface ObsHTTPLogEntry {

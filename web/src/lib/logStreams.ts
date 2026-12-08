@@ -159,7 +159,7 @@ export function useRuntimeLogs(
       }
       if (closedByServer) return
       if (es.readyState === EventSource.CLOSED) {
-        const message = opens === 0 ? 'Could not open the log stream. Is the service running?' : 'The log stream closed.'
+        const message = opens === 0 ? 'Could not open the log stream.' : 'The log stream closed.'
         update((v) => ({ ...v, state: 'error', error: message }))
       } else {
         update((v) => ({ ...v, state: 'reconnecting' }))

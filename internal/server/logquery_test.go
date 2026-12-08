@@ -72,3 +72,13 @@ func TestSQLFilter(t *testing.T) {
 		t.Fatal("bad field name accepted")
 	}
 }
+
+func TestLineText(t *testing.T) {
+	if got := lineText("plain", nil); got != "plain" {
+		t.Fatal(got)
+	}
+	got := lineText("scheduler: job ok", []byte(`{"name":"post_fanout","durationMs":43,"note":"two words"}`))
+	if got != `scheduler: job ok durationMs=43 name=post_fanout note="two words"` {
+		t.Fatalf("got %q", got)
+	}
+}
