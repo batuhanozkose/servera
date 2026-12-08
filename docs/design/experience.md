@@ -46,16 +46,27 @@ everywhere ("Deploy", never "Ship" in one place and "Release" in another).
 
 ```
 Window
-├── Top bar                      places (a project has its own bar and rail instead)
-│   ├── Projects                 every project (a count when some need attention)
-│   ├── Servers                  the machines Servera runs on
-│   └── Settings                 the installation
+├── Home bar                     outside a project (a project has its own bar and rail)
+│   ├── toolbar                  logo | workspace · ⌘K search · status · account
+│   └── tabs                     Projects · Servers · Settings
 ├── Content                      the selected place
 └── Inspector (when relevant)    the selected thing inside it
 ```
 
-Outside a project there are only three places, so they sit as tabs in one top bar (logo, places,
-account) instead of a sidebar, and the content gets the full width. Inside a project the window
+Outside a project there are only three places, so there is no sidebar. The home bar has two rows,
+as Apple separates toolbars (title, search, actions) from tab bars (moving between areas, never
+holding actions):
+
+- **Toolbar**: the logo and the workspace, in the project bar's "logo | scope" form; a search field
+  that names its shortcut (⌘K: any project or service across projects, the places, New Project,
+  Import); one **status** control; the account.
+- **Tabs**: Projects, Servers, Settings, underlined like the inspector's tabs.
+
+The status control replaces count badges on tabs (a red number on a navigation item reads as an
+unread queue, and badges lose their meaning when overused): a green dot and "Operational", or a
+red dot and "N issues". It opens the issues themselves, failed services by project and offline
+servers, each a link to where it is fixed. Pages under the tabs have no large title (the tab names
+them); their controls form one toolbar row. Inside a project the window
 belongs to the project: its own bar, an icon rail and the inspector for the selected item, which
 only appears when something is selected; closing it returns to the content without losing context.
 

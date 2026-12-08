@@ -79,28 +79,78 @@ export function ProjectsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1240px] px-10 pt-12 pb-24">
-        <header className="flex items-center gap-4">
-          <h1 className="flex-1 text-[30px] leading-tight font-bold tracking-tight">Projects</h1>
-          {all.length > 0 && (
-            <>
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
-                <input
-                  ref={search}
-                  aria-label="Search projects"
-                  placeholder="Search projects"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      setQuery('')
-                      e.currentTarget.blur()
-                    }
-                  }}
-                  className="h-9 w-full rounded-[10px] bg-[var(--field)] pr-9 pl-8.5 text-[13px] shadow-[inset_0_0_0_1px_var(--border-strong)] outline-none placeholder:text-fg-subtle focus:shadow-[inset_0_0_0_1px_var(--fg-subtle),0_0_0_4px_var(--accent-soft)]"
-                />
-                {!query && <Kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">/</Kbd>}
+      <div className="mx-auto max-w-[1240px] px-10 pt-8 pb-24">
+        <h1 className="sr-only">Projects</h1>
+        {all.length > 0 && (
+          <div className="mb-8 flex items-center gap-2 text-[13px]">
+            <div className="relative w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
+              <input
+                ref={search}
+                aria-label="Filter projects"
+                placeholder={`Filter ${all.length} projects`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setQuery('')
+                    e.currentTarget.blur()
+                  }
+                }}
+                className="h-9 w-full rounded-[10px] bg-[var(--field)] pr-9 pl-8.5 text-[13px] shadow-[inset_0_0_0_1px_var(--border-strong)] outline-none placeholder:text-fg-subtle focus:shadow-[inset_0_0_0_1px_var(--fg-subtle),0_0_0_4px_var(--accent-soft)]"
+              />
+              {!query && <Kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">/</Kbd>}
+            </div>
+            {attention > 0 && (
+              <button
+                type="button"
+                aria-pressed={onlyAttention}
+                onClick={() => setOnlyAttention((v) => !v)}
+                className={cn(
+                  'inline-flex h-9 items-center gap-2 rounded-[10px] px-3 font-medium transition-colors',
+                  onlyAttention ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                )}
+              >
+                <span className="size-2 rounded-full bg-danger" aria-hidden />
+                {attention} need{attention === 1 ? 's' : ''} attention
+              </button>
+            )}
+            <MenuRoot>
+              <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 font-medium text-fg-muted hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2">
+                <ArrowUpDown className="size-3.5" />
+                {SORTS[sort]}
+                <ChevronDown className="size-3.5" />
+              </MenuTrigger>
+              <MenuContent align="start">
+                {(Object.keys(SORTS) as Sort[]).map((k) => (
+                  <MenuItem key={k} onSelect={() => setSort(k)}>
+                    <span className="flex-1">{SORTS[k]}</span>
+                    {sort === k && <Check className="size-3.5" />}
+                  </MenuItem>
+                ))}
+              </MenuContent>
+            </MenuRoot>
+            <div className="ml-auto flex items-center gap-2">
+              <div className="flex h-9 items-center rounded-[10px] bg-surface-2 p-0.5" role="radiogroup" aria-label="View">
+                {(
+                  [
+                    ['grid', <LayoutGrid key="g" className="size-4" />, 'Grid'],
+                    ['list', <List key="l" className="size-4" />, 'List'],
+                  ] as const
+                ).map(([id, icon, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={view === id}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => setView(id)}
+                    className={cn('inline-flex h-8 w-9 items-center justify-center rounded-[8px] transition-colors', view === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}
+                  >
+                    {icon}
+                  </button>
+                ))}
               </div>
               <MenuRoot>
                 <MenuTrigger asChild>
@@ -117,69 +167,12 @@ export function ProjectsPage() {
                   </MenuItem>
                 </MenuContent>
               </MenuRoot>
-            </>
-          )}
-        </header>
-
-        {all.length > 0 && (
-          <div className="mt-7 mb-8 flex items-center gap-2 text-[13px]">
-            <span className="font-medium">{all.length === 1 ? '1 project' : `${all.length} projects`}</span>
-            {attention > 0 && (
-              <button
-                type="button"
-                aria-pressed={onlyAttention}
-                onClick={() => setOnlyAttention((v) => !v)}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium transition-colors',
-                  onlyAttention ? 'bg-danger text-white' : 'bg-danger-soft text-danger hover:bg-danger-soft/70',
-                )}
-              >
-                <span className={cn('size-1.5 rounded-full', onlyAttention ? 'bg-white' : 'bg-danger')} />
-                {attention} need{attention === 1 ? 's' : ''} attention
-              </button>
-            )}
-            <span aria-hidden className="mx-1 h-4 w-px bg-border-strong" />
-            <MenuRoot>
-              <MenuTrigger className="inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-fg-muted hover:bg-surface-2 hover:text-fg">
-                <ArrowUpDown className="size-3.5" />
-                {SORTS[sort]}
-                <ChevronDown className="size-3.5" />
-              </MenuTrigger>
-              <MenuContent align="start">
-                {(Object.keys(SORTS) as Sort[]).map((k) => (
-                  <MenuItem key={k} onSelect={() => setSort(k)}>
-                    <span className="flex-1">{SORTS[k]}</span>
-                    {sort === k && <Check className="size-3.5" />}
-                  </MenuItem>
-                ))}
-              </MenuContent>
-            </MenuRoot>
-            <div className="ml-auto flex h-8 items-center rounded-[10px] bg-surface-2 p-0.5" role="radiogroup" aria-label="View">
-              {(
-                [
-                  ['grid', <LayoutGrid key="g" className="size-4" />, 'Grid'],
-                  ['list', <List key="l" className="size-4" />, 'List'],
-                ] as const
-              ).map(([id, icon, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={view === id}
-                  aria-label={label}
-                  title={label}
-                  onClick={() => setView(id)}
-                  className={cn('inline-flex h-7 w-8 items-center justify-center rounded-[8px] transition-colors', view === id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}
-                >
-                  {icon}
-                </button>
-              ))}
             </div>
           </div>
         )}
 
         {projects.isPending ? (
-          <div className="mt-[76px] grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4" role="status" aria-label="Loading projects">
+          <div className="mt-[68px] grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5" role="status" aria-label="Loading projects">
             {Array.from({ length: 6 }, (_, i) => (
               <Skeleton key={i} className="h-[268px] rounded-[18px]" />
             ))}

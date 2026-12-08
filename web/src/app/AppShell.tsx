@@ -1,18 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Check, Keyboard, LogOut, Monitor, Moon, Sun } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { StatusDot } from '@/components/ui/Badge'
+import { useCallback, useEffect, useState } from 'react'
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { ImportRailwayDialog } from '@/features/projects/ImportRailwayDialog'
 import { NewProjectDialog } from '@/features/projects/NewProjectDialog'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
-import { meQuery, useNodes, useProjects } from '@/lib/queries'
+import { meQuery } from '@/lib/queries'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import { HeaderSlotContext, type HeaderSlots } from './headerSlotContext'
-import { Logo } from './Logo'
+import { HomeBar } from './HomeBar'
 import { ProjectLayout } from './ProjectLayout'
 import { ShortcutsDialog } from './ShortcutsDialog'
 
@@ -71,7 +70,7 @@ export function AppShell() {
         >
           Skip to content
         </a>
-        <TopBar onShortcuts={() => setShortcutsOpen(true)} />
+        <HomeBar onShortcuts={() => setShortcutsOpen(true)} onNewProject={() => setNewOpen(true)} onImport={() => setImportOpen(true)} />
         {/* Kept for pages that put a toolbar of their own here; it hides when empty. */}
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4 [&:not(:has(div>*))]:hidden">
           <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-1" />
@@ -83,67 +82,6 @@ export function AppShell() {
       </div>
       {dialogs}
     </HeaderSlotContext.Provider>
-  )
-}
-
-/**
- * The home window's one bar (experience.md, "Information architecture"): the logo, the three
- * places as tabs, and the account. There are too few places for a sidebar.
- */
-function TopBar({ onShortcuts }: { onShortcuts: () => void }) {
-  const me = useQuery(meQuery)
-  const isOwner = me.data?.workspaces.some((w) => w.role === 'owner') ?? false
-  const projects = useProjects()
-  const nodes = useNodes(30_000)
-  const offline = nodes.data?.filter((n) => !n.online).length ?? 0
-  const path = useRouterState({ select: (s) => s.location.pathname })
-  const attention = (projects.data ?? []).filter((p) => p.failing > 0).length
-
-  return (
-    <div className="sticky top-0 z-30 shrink-0 border-b border-border bg-bg/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-8 px-10">
-        <Link to="/" aria-label="Servera projects" className="rounded-md">
-          <Logo />
-        </Link>
-        <nav aria-label="Places" className="flex items-center gap-1">
-          <TopLink to="/" active={path === '/'}>
-            Projects
-            {attention > 0 && (
-              <span className="rounded-full bg-danger-soft px-1.5 text-[11px] font-semibold text-danger tabular-nums" title={`${attention} need attention`}>
-                {attention}
-              </span>
-            )}
-          </TopLink>
-          <TopLink to="/nodes" active={path.startsWith('/nodes')}>
-            Servers
-            {offline > 0 && <StatusDot info={{ label: 'Offline', tone: 'danger', busy: false }} className="size-[7px] [&>span]:size-[7px]" />}
-          </TopLink>
-          {isOwner && (
-            <TopLink to="/settings" active={path.startsWith('/settings')}>
-              Settings
-            </TopLink>
-          )}
-        </nav>
-        <div className="ml-auto">
-          <AccountMenu onShortcuts={onShortcuts} compact side="bottom" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function TopLink({ to, active, children }: { to: '/' | '/nodes' | '/settings'; active: boolean; children: ReactNode }) {
-  return (
-    <Link
-      to={to}
-      aria-current={active ? 'page' : undefined}
-      className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors',
-        active ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:text-fg',
-      )}
-    >
-      {children}
-    </Link>
   )
 }
 
