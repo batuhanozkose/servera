@@ -37,7 +37,8 @@ The registry flags are needed only while the images are private (see [Upgrading]
 - **TLS:** `--tls acme` (default) gets Let's Encrypt certificates and needs the domains to point at
   the server from the internet. `--tls internal` issues certificates from Caddy's own CA, for a LAN or
   a lab where Let's Encrypt cannot reach the server (browsers ask to trust it once). `--tls none`
-  serves plain HTTP, for setups where another proxy terminates TLS. `--email` is only needed for `acme`.
+  serves plain HTTP, for setups where another proxy terminates TLS. `--email` is optional: Let's Encrypt
+no longer sends expiry warnings, and Servera renews certificates on its own.
 
 The installer is idempotent. It:
 

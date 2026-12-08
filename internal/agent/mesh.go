@@ -225,32 +225,7 @@ func MeshApply(r io.Reader) error {
 
 	// 4. Firewall, using the iptables backend Docker uses.
 	ipt := detectIptables(run)
-	rules := [][]string{
-		// Replies to connections containers opened (to the internet or across the mesh)
-		// arrive on any interface and must pass before the DROP rules below.
-		{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
-		// Link-local addresses (cloud metadata services at 169.254.169.254 hand out instance
-		// credentials and user data) are never for applications.
-		{"-s", ContainerRange, "-d", "169.254.0.0/16", "-j", "DROP"},
-		{"-o", MeshInterface, "-j", "ACCEPT"},
-	}
-	for _, e := range m.EnvRules {
-		for _, ps := range e.PeerSubnets {
-			rules = append(rules, []string{"-i", MeshInterface, "-s", ps, "-d", e.LocalSubnet, "-j", "ACCEPT"})
-		}
-	}
-	for _, t := range m.PublicTargets {
-		ip, port, ok := strings.Cut(t, ":")
-		if ok {
-			rules = append(rules, []string{"-i", MeshInterface, "-s", MeshRange, "-d", ip, "-p", "tcp", "--dport", port, "-j", "ACCEPT"})
-		}
-	}
-	rules = append(rules,
-		[]string{"-i", MeshInterface, "-j", "DROP"},
-		// Container ranges are reachable only through the mesh and Docker's own bridges.
-		[]string{"-d", ContainerRange, "!", "-i", "br-+", "-j", "DROP"},
-		[]string{"-j", "RETURN"},
-	)
+	rules := meshFilterRules(m)
 	if err := replaceChain(run, ipt, "filter", meshChain, rules); err != nil {
 		return err
 	}
@@ -345,4 +320,41 @@ func replaceChain(run func(string, ...string) (string, error), ipt, table, chain
 	_, _ = run(ipt, "-t", table, "-F", old)
 	_, _ = run(ipt, "-t", table, "-X", old)
 	return nil
+}
+
+// meshFilterRules is the SERVERA-MESH chain, which Docker's DOCKER-USER jumps to for every
+// forwarded packet: replies pass, the mesh reaches only what its peers may reach, published ports
+// go on to Docker's rules, and nothing else from outside reaches a container address.
+func meshFilterRules(m protocol.Mesh) [][]string {
+	rules := [][]string{
+		// Replies to connections containers opened (to the internet or across the mesh)
+		// arrive on any interface and must pass before the DROP rules below.
+		{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+		// Link-local addresses (cloud metadata services at 169.254.169.254 hand out instance
+		// credentials and user data) are never for applications.
+		{"-s", ContainerRange, "-d", "169.254.0.0/16", "-j", "DROP"},
+		{"-o", MeshInterface, "-j", "ACCEPT"},
+	}
+	for _, e := range m.EnvRules {
+		for _, ps := range e.PeerSubnets {
+			rules = append(rules, []string{"-i", MeshInterface, "-s", ps, "-d", e.LocalSubnet, "-j", "ACCEPT"})
+		}
+	}
+	for _, t := range m.PublicTargets {
+		ip, port, ok := strings.Cut(t, ":")
+		if ok {
+			rules = append(rules, []string{"-i", MeshInterface, "-s", MeshRange, "-d", ip, "-p", "tcp", "--dport", port, "-j", "ACCEPT"})
+		}
+	}
+	rules = append(rules,
+		[]string{"-i", MeshInterface, "-j", "DROP"},
+		// Published ports (the edge's 80 and 443, TCP proxies) reach containers through Docker's
+		// DNAT; Docker's own chain decides on those. servera-system's subnet lies inside the
+		// container range, so without this the drop below closed the edge to the internet.
+		[]string{"-m", "conntrack", "--ctstate", "DNAT", "-j", "RETURN"},
+		// Container ranges are reachable only through the mesh and Docker's own bridges.
+		[]string{"-d", ContainerRange, "!", "-i", "br-+", "-j", "DROP"},
+		[]string{"-j", "RETURN"},
+	)
+	return rules
 }

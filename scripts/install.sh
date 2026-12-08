@@ -2,7 +2,7 @@
 # Servera installer for a single Ubuntu server (24.04 LTS or 26.04 LTS).
 #
 #   curl -fsSL <url>/install.sh | sudo bash -s -- \
-#     --panel-domain servera.example.com --apps-domain apps.example.com --email ops@example.com
+#     --panel-domain servera.example.com --apps-domain apps.example.com
 #
 # What it does (idempotent: running it again upgrades in place and keeps your data):
 #   1. checks the OS, architecture, memory, disk and that ports 80/443 are free
@@ -26,7 +26,7 @@
 #   --node-token TOKEN    node token from the dashboard
 #   --panel-domain HOST   dashboard hostname (DNS A/AAAA record must point to this server)
 #   --apps-domain DOMAIN  base domain for generated service domains (wildcard DNS *.DOMAIN)
-#   --email EMAIL         contact for Let's Encrypt
+#   --email EMAIL         contact for Let's Encrypt (optional)
 #   --version V           release to install or upgrade to (default: latest)
 #   --registry PREFIX     image prefix (default: ghcr.io/tayfunerbilen/servera)
 #   --registry-user U     registry login for private images (with --registry-token)
@@ -141,8 +141,9 @@ else
     acme|internal|none) ;;
     *) die "--tls must be acme, internal or none" ;;
   esac
-  if [ "${TLS_MODE:-${SERVERA_TLS_MODE:-acme}}" = acme ]; then
-    ask EMAIL "Email for Let's Encrypt"
+  # Optional: Let's Encrypt no longer sends expiry warnings, and certificates renew on their own.
+  if [ "${TLS_MODE:-${SERVERA_TLS_MODE:-acme}}" = acme ] && [ -z "$EMAIL" ] && [ -t 0 ]; then
+    read -r -p "Email for Let's Encrypt (optional, Enter to skip): " EMAIL
   fi
   for d in "$PANEL_DOMAIN" "$APPS_DOMAIN"; do
     [[ $d =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "invalid domain: $d"
