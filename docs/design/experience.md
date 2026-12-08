@@ -79,15 +79,17 @@ one look. An empty installation shows the first step instead (see *First run*).
 
 - **Toolbar**: project name, the environment pop-up (production · staging · …), then the actions:
   **Add** (⌘K), and **…** for project settings.
-- **Canvas**: services as cards, arranged freely. A card shows only the icon, the name, the address
+- **Canvas**: services as cards, arranged freely; a dragged card snaps to the dot grid so cards line
+  up by themselves, and a translucent halo rings the card under the pointer. A card shows only the icon, the name, the address
   and the state; everything else lives in the inspector. A database's volume hangs under its card as
   a strip with the volume's name. Selecting a card opens the inspector.
 - **Connections**: a dashed, right-angled line joins a service to every service it uses, derived
   from its variables: a reference (`${{Postgres.DATABASE_URL}}`, directly or through a shared
-  variable) or a private hostname (`postgres.servera.internal`). It leaves and enters at the middle
-  of the sides that face each other, ends in an arrowhead on the service used, and re-routes as
-  cards are dragged. Hovering or selecting a service lights its connections, sets their dashes
-  flowing and names the variables on the line; a selected service's neighbours stay readable while
+  variable) or a private hostname (`postgres.servera.internal`). It leaves and enters on the sides
+  that face each other, sliding along them toward the other card (a straight line when the cards
+  share a span, ends near the closest corner when they do not), ends in an arrowhead on the
+  service used, and re-routes as cards are dragged. Hovering or selecting a service lights its
+  connections and sets their dashes flowing; a selected service's neighbours stay readable while
   everything else dims.
 - **Inspector**: the selected service. It slides in from the right edge and keeps the canvas visible,
   so the context is never lost.

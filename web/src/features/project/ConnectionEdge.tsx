@@ -1,6 +1,5 @@
 import {
   BaseEdge,
-  EdgeLabelRenderer,
   getSmoothStepPath,
   Position,
   useInternalNode,
@@ -33,9 +32,19 @@ function box(node: InternalNode): Box {
 }
 
 /**
- * Where a line leaves and enters: the middle of the sides that face each other. Whichever
- * gap between the cards is wider, horizontal or vertical, decides the sides, so the line
- * re-routes itself as cards are dragged around.
+ * Where a point on a side goes: as close to `toward` as the side allows, kept away from the
+ * corners (a quarter of the side, at least 20 px), so lines leave cards cleanly.
+ */
+function slide(start: number, length: number, toward: number) {
+  const margin = Math.min(Math.max(length * 0.25, 20), length / 2)
+  return Math.min(Math.max(toward, start + margin), start + length - margin)
+}
+
+/**
+ * Where a line leaves and enters (as on Railway): the sides that face each other, whichever gap
+ * between the cards is wider deciding horizontal or vertical. Along those sides the ends slide
+ * toward each other: cards side by side get a straight line across their common span, cards
+ * offset get ends near the corner closest to the other card. Everything follows a drag.
  */
 function anchors(s: Box, t: Box) {
   const sc = { x: s.x + s.w / 2, y: s.y + s.h / 2 }
@@ -44,21 +53,28 @@ function anchors(s: Box, t: Box) {
   const vGap = Math.abs(tc.y - sc.y) - (s.h + t.h) / 2
   if (hGap >= vGap) {
     const right = tc.x >= sc.x
+    // Shared vertical span: one straight line through its middle.
+    const top = Math.max(s.y, t.y)
+    const bottom = Math.min(s.y + s.h, t.y + t.h)
+    const shared = bottom - top >= 24 ? (top + bottom) / 2 : null
     return {
       sx: right ? s.x + s.w + GAP : s.x - GAP,
-      sy: sc.y,
+      sy: shared ?? slide(s.y, s.h, tc.y),
       sp: right ? Position.Right : Position.Left,
       tx: right ? t.x : t.x + t.w,
-      ty: tc.y,
+      ty: shared ?? slide(t.y, t.h, sc.y),
       tp: right ? Position.Left : Position.Right,
     }
   }
   const down = tc.y >= sc.y
+  const left = Math.max(s.x, t.x)
+  const right = Math.min(s.x + s.w, t.x + t.w)
+  const shared = right - left >= 24 ? (left + right) / 2 : null
   return {
-    sx: sc.x,
+    sx: shared ?? slide(s.x, s.w, tc.x),
     sy: down ? s.y + s.h + GAP : s.y - GAP,
     sp: down ? Position.Bottom : Position.Top,
-    tx: tc.x,
+    tx: shared ?? slide(t.x, t.w, sc.x),
     ty: down ? t.y : t.y + t.h,
     tp: down ? Position.Top : Position.Bottom,
   }
@@ -83,7 +99,7 @@ export const ConnectionEdge = memo(function ConnectionEdge({ id, source, target,
   const a = anchors(box(s), box(t))
   // The line stops at the arrow's base; the arrow covers the rest up to the card.
   const [ex, ey] = { [Position.Top]: [0, -ARROW], [Position.Bottom]: [0, ARROW], [Position.Left]: [-ARROW, 0], [Position.Right]: [ARROW, 0] }[a.tp]
-  const [path, labelX, labelY] = getSmoothStepPath({
+  const [path] = getSmoothStepPath({
     sourceX: a.sx,
     sourceY: a.sy,
     sourcePosition: a.sp,
@@ -95,7 +111,6 @@ export const ConnectionEdge = memo(function ConnectionEdge({ id, source, target,
   })
   const active = data.state === 'active'
   const faded = data.state === 'faded'
-  const label = data.keys.length > 1 ? `${data.keys[0]} +${data.keys.length - 1}` : data.keys[0]
   const color = active ? 'var(--fg)' : 'var(--edge)'
 
   return (
@@ -108,17 +123,6 @@ export const ConnectionEdge = memo(function ConnectionEdge({ id, source, target,
         style={{ stroke: color, strokeWidth: active ? 1.5 : 1.25, transition: 'stroke 200ms ease-out' }}
       />
       <path d={arrowhead(a.tx, a.ty, a.tp)} style={{ fill: color, transition: 'fill 200ms ease-out' }} />
-      {active && label && (
-        <EdgeLabelRenderer>
-          <div
-            className="nodrag nopan pointer-events-none absolute rounded-full bg-surface px-2.5 py-1 font-mono text-[11px] font-medium text-fg shadow-[0_0_0_0.5px_var(--border-strong),0_6px_16px_-6px_rgb(0_0_0/0.35)] animate-scale-in"
-            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-            title={data.keys.join(', ')}
-          >
-            {label}
-          </div>
-        </EdgeLabelRenderer>
-      )}
     </g>
   )
 })

@@ -30,6 +30,9 @@ import { ConnectionEdge, type ConnectionEdgeType, type ConnectionState } from '.
 type ServiceNodeData = { item: CanvasService; nodeName?: string; dimmed: boolean; linked: boolean }
 type ServiceNodeType = Node<ServiceNodeData, 'service'>
 
+/** The canvas's dot spacing; cards snap to it. */
+const GRID = 20
+
 export function ProjectCanvas({
   projectId,
   services,
@@ -148,6 +151,9 @@ export function ProjectCanvas({
           }
         }}
         nodesConnectable={false}
+        // Cards move dot by dot (the background's 20 px grid), so they line up by themselves.
+        snapToGrid
+        snapGrid={[GRID, GRID]}
         elementsSelectable
         selectNodesOnDrag={false}
         fitView
@@ -156,7 +162,7 @@ export function ProjectCanvas({
         maxZoom={1.75}
         deleteKeyCode={null}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="var(--canvas-dot)" />
+        <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.4} color="var(--canvas-dot)" />
         <Controls showInteractive={false} position="bottom-left" />
         <FocusSelected selectedId={selectedId} />
       </ReactFlow>
@@ -248,8 +254,10 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
       aria-label={`${service.name}, ${status.label}${changed ? `, ${pluralize(pending.count, 'change')} to deploy` : ''}`}
       aria-pressed={selected}
       className={cn(
-        'group/node relative transition-[opacity,transform,filter] duration-300 ease-out',
-        selected ? 'z-10 scale-[1.03]' : 'hover:-translate-y-0.5',
+        'group/node relative rounded-[16px] transition-[opacity,transform,filter,box-shadow] duration-200 ease-out',
+        // A translucent halo around the card (and its volume) while the pointer is on it.
+        'hover:shadow-[0_0_0_8px_color-mix(in_srgb,var(--fg)_13%,transparent)]',
+        selected && 'z-10 scale-[1.03]',
         dimmed && 'scale-[0.97] opacity-40 saturate-0',
       )}
       style={{ width: NODE_WIDTH }}
@@ -272,7 +280,7 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
             ? 'shadow-[0_0_0_1.5px_var(--accent),0_24px_60px_-18px_rgb(0_0_0/0.5)]'
             : linked
               ? 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_30%,transparent),0_12px_30px_-14px_rgb(0_0_0/0.35)]'
-              : 'shadow-[0_10px_30px_-16px_rgb(0_0_0/0.35)] group-hover/node:shadow-[0_18px_40px_-16px_rgb(0_0_0/0.45)]',
+              : 'shadow-[0_10px_30px_-16px_rgb(0_0_0/0.35)] group-hover/node:border-[color-mix(in_srgb,var(--fg)_22%,transparent)]',
         )}
       >
         {changed && (
