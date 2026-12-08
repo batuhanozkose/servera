@@ -1,11 +1,13 @@
+import * as RD from '@radix-ui/react-dialog'
+import { AlertTriangle, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { cn } from '@/lib/cn'
 import { Button } from './Button'
-import { DialogContent, DialogFooter, DialogRoot } from './Dialog'
-import { Field, Input } from './Input'
+import { Input } from './Input'
 
 /**
- * A confirmation dialog for destructive or important actions. With `confirmText`, the
- * user must type that exact text before the action is enabled.
+ * An alert, the way macOS asks before something important: a symbol, a question, what will
+ * happen, and two equal buttons. With `confirmText`, the name must be typed first.
  */
 export function ConfirmDialog({
   open,
@@ -33,44 +35,67 @@ export function ConfirmDialog({
   const [typed, setTyped] = useState('')
   const ok = !confirmText || typed === confirmText
   return (
-    <DialogRoot
+    <RD.Root
       open={open}
       onOpenChange={(o) => {
         if (!o) setTyped('')
         onOpenChange(o)
       }}
     >
-      <DialogContent title={title} description={description}>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (ok) onConfirm()
+      <RD.Portal>
+        <RD.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-[6px] animate-fade-in" />
+        <RD.Content
+          className="fixed top-[22vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-[400px] -translate-x-1/2 rounded-[24px] bg-surface p-7 text-center shadow-pop animate-scale-in focus:outline-none"
+          onOpenAutoFocus={(e) => {
+            const field = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('input')
+            if (field) {
+              e.preventDefault()
+              field.focus()
+            }
           }}
         >
-          {children}
-          {confirmText && (
-            <Field
-              className="mt-3"
-              htmlFor="confirm-text"
-              label={
-                <>
-                  Type <span className="font-mono text-fg">{confirmText}</span> to confirm
-                </>
-              }
-            >
-              <Input id="confirm-text" autoComplete="off" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
-            </Field>
+          <div
+            aria-hidden
+            className={cn(
+              'mx-auto flex size-14 items-center justify-center rounded-full [&>svg]:size-6',
+              danger ? 'bg-danger-soft text-danger' : 'bg-surface-2 text-fg',
+            )}
+          >
+            {danger ? <Trash2 /> : <AlertTriangle />}
+          </div>
+          <RD.Title className="mt-5 text-[19px] leading-snug font-bold">{title}</RD.Title>
+          {description ? (
+            <RD.Description className="mt-2 text-[13.5px] leading-relaxed text-fg-muted">{description}</RD.Description>
+          ) : (
+            <RD.Description className="sr-only">{typeof title === 'string' ? title : 'Confirm'}</RD.Description>
           )}
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!ok} loading={loading}>
-              {confirmLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </DialogRoot>
+          <form
+            className="mt-6 text-left"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (ok) onConfirm()
+            }}
+          >
+            {children}
+            {confirmText && (
+              <label className="block">
+                <span className="mb-2 block text-center text-[12.5px] text-fg-muted">
+                  Type <span className="font-mono font-medium text-fg">{confirmText}</span> to confirm
+                </span>
+                <Input autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} className="h-10 text-center" />
+              </label>
+            )}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button className="h-10" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" className="h-10" variant={danger ? 'danger' : 'primary'} disabled={!ok} loading={loading}>
+                {confirmLabel}
+              </Button>
+            </div>
+          </form>
+        </RD.Content>
+      </RD.Portal>
+    </RD.Root>
   )
 }

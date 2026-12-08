@@ -364,6 +364,40 @@ func (s *Store) ListProjects(ctx context.Context, userID uuid.UUID) ([]Project, 
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 }
 
+// ServicePreview is one service as the overview shows it inside its project's card.
+type ServicePreview struct {
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	Template   string     `json:"template"`
+	SourceType string     `json:"sourceType"`
+	Status     string     `json:"status"` // latest deployment, any environment; "" if never deployed
+	Trigger    string     `json:"trigger,omitempty"`
+	At         *time.Time `json:"at,omitempty"`
+}
+
+// ProjectPreviews returns, per project, its services with their latest deployment.
+func (s *Store) ProjectPreviews(ctx context.Context) map[uuid.UUID][]ServicePreview {
+	out := map[uuid.UUID][]ServicePreview{}
+	rows, err := s.db.Query(ctx, `SELECT sv.project_id, sv.name, sv.kind, sv.template,
+		coalesce((SELECT si.config->'source'->>'type' FROM service_instances si WHERE si.service_id=sv.id LIMIT 1), ''),
+		coalesce(d.status, ''), coalesce(d.trigger, ''), d.created_at
+		FROM services sv
+		LEFT JOIN LATERAL (SELECT status, trigger, created_at FROM deployments WHERE service_id=sv.id ORDER BY created_at DESC LIMIT 1) d ON true
+		WHERE sv.deleted_at IS NULL ORDER BY sv.created_at`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var p ServicePreview
+		if rows.Scan(&id, &p.Name, &p.Kind, &p.Template, &p.SourceType, &p.Status, &p.Trigger, &p.At) == nil {
+			out[id] = append(out[id], p)
+		}
+	}
+	return out
+}
+
 // ProjectStates counts, per project, the services whose latest deployment is running, in
 // progress, or failed/crashed, across live environments.
 func (s *Store) ProjectStates(ctx context.Context) map[uuid.UUID][3]int {

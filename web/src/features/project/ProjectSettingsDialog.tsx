@@ -105,22 +105,24 @@ export function GeneralSettings({ project }: { project: Project }) {
   const dirty = name.trim() !== project.name || description !== project.description
   return (
     <form
-      className="flex max-w-lg flex-col gap-4"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()
       }}
     >
-      <Field label="Project name" htmlFor="ps-name">
-        <Input id="ps-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label="Description" htmlFor="ps-desc">
-        <Textarea id="ps-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </Field>
-      <Field label="Project ID" htmlFor="ps-id">
-        <Input id="ps-id" readOnly value={project.id} className="font-mono text-fg-muted" />
-      </Field>
-      <div>
+      <div className="flex flex-col gap-5 rounded-[18px] bg-surface-2/60 p-6">
+        <Field label="Name" htmlFor="ps-name">
+          <Input id="ps-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Description" htmlFor="ps-desc">
+          <Textarea id="ps-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+        <Field label="Project ID" htmlFor="ps-id">
+          <Input id="ps-id" readOnly value={project.id} className="font-mono text-fg-muted" />
+        </Field>
+      </div>
+      <div className="flex justify-end">
         <Button type="submit" variant="primary" disabled={!dirty || !name.trim()} loading={save.isPending}>
           Save Changes
         </Button>
@@ -171,15 +173,20 @@ export function DangerZone({ project, onDeleted }: { project: Project; onDeleted
     },
   })
   return (
-    <section className="rounded-lg p-4">
-      <h3 className="text-[13px] font-semibold text-danger">Delete project</h3>
-      <p className="mt-1 text-[13px] text-fg-muted">
-        Stops every service in every environment and removes the project. Each running database gets a final backup
-        first; if a backup fails, nothing is deleted.
-      </p>
-      <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>
-        Delete Project
-      </Button>
+    <section>
+      <h3 className="mb-3 px-1 text-[13px] font-semibold text-fg-muted">Danger Zone</h3>
+      <div className="flex items-center gap-6 rounded-[18px] bg-surface-2/60 p-6">
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold">Delete this project</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+            Stops every service in every environment and removes the project. Each running database gets a final
+            backup first; if a backup fails, nothing is deleted.
+          </p>
+        </div>
+        <Button variant="danger" className="shrink-0" onClick={() => setOpen(true)}>
+          Delete Project
+        </Button>
+      </div>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}

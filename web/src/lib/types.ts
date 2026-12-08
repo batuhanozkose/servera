@@ -40,6 +40,16 @@ export interface ProjectListItem extends Project {
   running: number
   deploying: number
   failing: number
+  /** Its services with their latest deployment, for the overview card. */
+  preview: Array<{
+    name: string
+    kind: string
+    template: string
+    sourceType: string
+    status: string
+    trigger?: string
+    at?: string
+  }> | null
 }
 
 export interface Environment {

@@ -24,7 +24,7 @@ export function DialogContent({
 }) {
   return (
     <RD.Portal>
-      <RD.Overlay className="fixed inset-0 z-50 bg-overlay animate-fade-in" />
+      <RD.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-[6px] animate-fade-in" />
       <RD.Content
         onOpenAutoFocus={(e) => {
           // Focus the first form field rather than the close button in the header.
@@ -37,17 +37,17 @@ export function DialogContent({
           }
         }}
         className={cn(
-          'fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 rounded-[16px]',
-          { md: 'max-w-md', lg: 'max-w-xl', xl: 'max-w-2xl' }[size],
-          'bg-surface p-6 shadow-pop animate-scale-in focus:outline-none',
+          'fixed top-[11vh] left-1/2 z-50 max-h-[80vh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-y-auto rounded-[24px]',
+          { md: 'max-w-[500px]', lg: 'max-w-[620px]', xl: 'max-w-[740px]' }[size],
+          'bg-surface p-8 shadow-pop animate-scale-in focus:outline-none',
           className,
         )}
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="mb-7 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <RD.Title className="text-[17px] font-semibold tracking-tight">{title}</RD.Title>
+            <RD.Title className="text-[22px] leading-tight font-bold">{title}</RD.Title>
             {description ? (
-              <RD.Description className="mt-1.5 text-[13px] leading-relaxed text-fg-muted">{description}</RD.Description>
+              <RD.Description className="mt-2 text-[14px] leading-relaxed text-fg-muted">{description}</RD.Description>
             ) : (
               <RD.Description className="sr-only">{typeof title === 'string' ? title : 'Dialog'}</RD.Description>
             )}
@@ -68,5 +68,5 @@ export function DialogContent({
 }
 
 export function DialogFooter({ children }: { children: ReactNode }) {
-  return <div className="mt-6 flex items-center justify-end gap-2">{children}</div>
+  return <div className="mt-8 flex items-center justify-end gap-3 [&_button]:h-9 [&_button]:px-4">{children}</div>
 }

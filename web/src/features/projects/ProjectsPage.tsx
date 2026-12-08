@@ -8,8 +8,10 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { errorMessage } from '@/lib/api'
 import { pluralize, relativeTime } from '@/lib/format'
 import { projectState } from '@/lib/projectState'
+import { deploymentStatusInfo } from '@/lib/status'
+import { ServiceIcon } from '@/components/ServiceIcon'
 import { useProjects } from '@/lib/queries'
-import type { ProjectListItem } from '@/lib/types'
+import type { ProjectListItem, SourceConfig } from '@/lib/types'
 import { ImportRailwayDialog } from './ImportRailwayDialog'
 import { NewProjectDialog } from './NewProjectDialog'
 
@@ -28,11 +30,11 @@ export function ProjectsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1080px] px-10 pt-12 pb-16">
-        <header className="mb-9 flex items-end justify-between gap-6">
+      <div className="mx-auto max-w-[1180px] px-12 pt-14 pb-20">
+        <header className="mb-12 flex items-end justify-between gap-6">
           <div>
-            <h1 className="text-[28px] leading-tight font-bold">Overview</h1>
-            <p className="mt-1 text-[15px] text-fg-muted">{projects.data ? summary(projects.data) : ' '}</p>
+            <h1 className="text-[34px] leading-tight font-bold">Overview</h1>
+            <p className="mt-1.5 text-[17px] text-fg-muted">{projects.data ? summary(projects.data) : ' '}</p>
           </div>
           {projects.data && projects.data.length > 0 && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setNewOpen(true)}>
@@ -42,9 +44,9 @@ export function ProjectsPage() {
         </header>
 
         {projects.isPending ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4" role="status" aria-label="Loading projects">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5" role="status" aria-label="Loading projects">
             {Array.from({ length: 6 }, (_, i) => (
-              <Skeleton key={i} className="h-[124px] rounded-[14px]" />
+              <Skeleton key={i} className="h-[232px] rounded-[22px]" />
             ))}
           </div>
         ) : projects.isError ? (
@@ -52,7 +54,7 @@ export function ProjectsPage() {
         ) : list.length === 0 ? (
           <FirstRun onNew={() => setNewOpen(true)} onImport={() => setImportOpen(true)} />
         ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
             {list.map((p, i) => (
               <li key={p.id} className="animate-rise" style={{ animationDelay: `${Math.min(i, 12) * 18}ms`, animationFillMode: 'both' }}>
                 <ProjectTile project={p} />
@@ -69,32 +71,90 @@ export function ProjectsPage() {
 
 function ProjectTile({ project: p }: { project: ProjectListItem }) {
   const state = projectState(p)
+  const services = p.preview ?? []
+  const shown = services.slice(0, 4)
+  const latest = services
+    .filter((s) => s.at)
+    .sort((a, b) => new Date(b.at as string).getTime() - new Date(a.at as string).getTime())[0]
   return (
     <Link
       to="/projects/$projectId"
       params={{ projectId: p.id }}
       search={{}}
-      className="group flex h-[124px] flex-col rounded-[14px] bg-surface-2/60 p-4 transition-[background-color,transform] duration-200 hover:bg-surface-2 active:scale-[0.99]"
+      className="group flex h-[232px] flex-col rounded-[22px] bg-surface-2/50 p-6 transition-[background-color,transform,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:bg-surface-2 hover:shadow-[0_20px_50px_-24px_rgb(0_0_0/0.35)] active:scale-[0.99]"
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3.5">
         <span
           aria-hidden
-          className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-surface-3 text-[13px] font-semibold text-fg"
+          className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-fg text-[17px] font-semibold text-bg"
         >
           {p.name.slice(0, 1).toUpperCase()}
         </span>
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{p.name}</h2>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[17px] leading-tight font-semibold">{p.name}</h2>
+          <p className="mt-1 flex items-center gap-1.5 text-[13px]">
+            <StatusDot info={state} className="size-[7px] [&>span]:size-[7px]" />
+            <span className={state.tone === 'danger' ? 'font-medium text-danger' : 'text-fg-muted'}>{state.label}</span>
+          </p>
+        </div>
         <ArrowRight className="size-4 shrink-0 text-fg-subtle opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
       </div>
-      <p className="mt-auto flex items-center gap-1.5 text-[13px] font-medium">
-        <StatusDot info={state} className="size-[7px] [&>span]:size-[7px]" />
-        <span className={state.tone === 'danger' ? 'text-danger' : 'text-fg'}>{state.label}</span>
-      </p>
-      <p className="mt-1 text-[12px] text-fg-subtle">
-        {pluralize(p.services, 'service')} · <span title={new Date(p.updatedAt).toLocaleString()}>{relativeTime(p.updatedAt)}</span>
+
+      <ul className="mt-6 flex flex-wrap gap-2">
+        {shown.map((s) => (
+          <li
+            key={s.name}
+            className="inline-flex h-8 max-w-[150px] items-center gap-2 rounded-full bg-surface pr-3 pl-1 text-[12.5px] shadow-[0_0_0_0.5px_var(--border-strong)]"
+          >
+            <ServiceIcon
+              service={{ kind: s.kind, template: s.template, icon: s.template }}
+              source={{ type: s.sourceType } as SourceConfig}
+              size="sm"
+              className="rounded-full"
+            />
+            <span className="truncate">{s.name}</span>
+            <StatusDot info={deploymentStatusInfo(s.status || null)} className="size-1.5 shrink-0 [&>span]:size-1.5" />
+          </li>
+        ))}
+        {services.length > shown.length && (
+          <li className="inline-flex h-8 items-center rounded-full px-2 text-[12.5px] text-fg-muted">
+            +{services.length - shown.length}
+          </li>
+        )}
+        {services.length === 0 && <li className="text-[13px] text-fg-subtle">No services yet</li>}
+      </ul>
+
+      <p className="mt-auto truncate text-[12.5px] text-fg-subtle">
+        {latest ? (
+          <>
+            <span className="text-fg-muted">{latest.name}</span> {activityVerb(latest.status)} ·{' '}
+            {relativeTime(latest.at ?? null)}
+          </>
+        ) : (
+          <>Created {relativeTime(p.createdAt)}</>
+        )}
       </p>
     </Link>
   )
+}
+
+function activityVerb(status: string): string {
+  switch (status) {
+    case 'active':
+      return 'deployed'
+    case 'failed':
+      return 'failed to deploy'
+    case 'crashed':
+      return 'crashed'
+    case 'queued':
+    case 'building':
+    case 'deploying':
+      return 'is deploying'
+    case 'removed':
+      return 'stopped'
+    default:
+      return 'changed'
+  }
 }
 
 /** An empty installation shows the first step, with every way in (experience.md, "First run"). */

@@ -11,7 +11,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   { className, ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cn(field, 'h-8', className)} {...rest} />
+  return <input ref={ref} className={cn(field, 'h-9', className)} {...rest} />
 })
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
@@ -25,7 +25,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ref,
 ) {
   return (
-    <select ref={ref} className={cn(field, 'h-8 appearance-none bg-no-repeat pr-8', 'select-chevron', className)} {...rest}>
+    <select ref={ref} className={cn(field, 'h-9 appearance-none bg-no-repeat pr-8', 'select-chevron', className)} {...rest}>
       {children}
     </select>
   )
@@ -47,8 +47,8 @@ export function Field({
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-[12px] font-medium text-fg">
+    <div className={cn('flex flex-col gap-2', className)}>
+      <label htmlFor={htmlFor} className="text-[13px] font-medium text-fg">
         {label}
       </label>
       {children}

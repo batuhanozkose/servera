@@ -456,16 +456,18 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		Services int `json:"services"`
 		// The state at a glance, from each service's latest deployment in every environment:
 		// running, in progress, and failed or crashed (the dashboard's sidebar and overview).
-		Running   int `json:"running"`
-		Deploying int `json:"deploying"`
-		Failing   int `json:"failing"`
+		Running   int              `json:"running"`
+		Deploying int              `json:"deploying"`
+		Failing   int              `json:"failing"`
+		Preview   []ServicePreview `json:"preview"`
 	}
 	states := s.store.ProjectStates(r.Context())
+	previews := s.store.ProjectPreviews(r.Context())
 	out := make([]projectOut, 0, len(ps))
 	for _, p := range ps {
 		svcs, _ := s.store.ListServices(r.Context(), p.ID)
 		st := states[p.ID]
-		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2]})
+		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2], Preview: previews[p.ID]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
