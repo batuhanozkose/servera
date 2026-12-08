@@ -139,6 +139,8 @@ export interface ProjectSearch {
   service?: string
   tab?: ServiceTab
   deployment?: string
+  /** A Settings section to bring into view once (from a "needs attention" item). */
+  section?: string
 }
 
 export const projectRoute = createRoute({
@@ -149,6 +151,7 @@ export const projectRoute = createRoute({
     service: typeof s.service === 'string' ? s.service : undefined,
     tab: SERVICE_TABS.includes(s.tab as ServiceTab) ? (s.tab as ServiceTab) : undefined,
     deployment: typeof s.deployment === 'string' ? s.deployment : undefined,
+    section: typeof s.section === 'string' && /^[a-z-]{1,32}$/.test(s.section) ? s.section : undefined,
   }),
   // The canvas (React Flow) and command palette load on demand.
   component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),

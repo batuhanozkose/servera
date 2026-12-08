@@ -1,3 +1,4 @@
+import { AttentionList } from './Attention'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, ChevronRight, Globe, Lock, Network, RotateCcw, ScrollText } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -63,6 +64,9 @@ export function OverviewTab({
   return (
     <div className="flex flex-col gap-8 px-7 pt-6 pb-16">
       <StatusHero ctx={ctx} onShowLogs={onShowLogs} />
+      {(ctx.node.attention?.length ?? 0) > 0 && (
+        <AttentionList projectId={ctx.projectId} serviceId={ctx.node.service.id} items={ctx.node.attention} />
+      )}
       <Connect ctx={ctx} />
       <section>
         <div className="mb-3 flex items-center justify-between px-1">

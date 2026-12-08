@@ -1,11 +1,13 @@
+import { useState } from 'react'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import { Activity, Bell, ChartNoAxesColumn, Network, ScrollText, Settings } from 'lucide-react'
+import { Activity, Bell, ChartNoAxesColumn, ChevronRight, Network, ScrollText, Settings, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { StatusDot } from '@/components/ui/Badge'
 import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { attentionPlace, useOpenAttention } from '@/features/service/openAttention'
 import { cn } from '@/lib/cn'
-import { relativeTime } from '@/lib/format'
+import { pluralize, relativeTime } from '@/lib/format'
 import { useCanvas, useProject } from '@/lib/queries'
 import { deploymentStatusInfo } from '@/lib/status'
 import { triggerName } from '@/lib/triggers'
@@ -58,6 +60,7 @@ export function ProjectLayout({
         </span>
         {env && <EnvironmentPicker projectId={projectId} environments={environments} current={env} />}
         <div className="ml-auto flex items-center gap-1">
+          {env && <AttentionButton projectId={projectId} envId={env.id} />}
           {env && <ActivityButton projectId={projectId} envId={env.id} />}
           <NotificationsButton projectId={projectId} envId={env?.id} />
         </div>
@@ -189,6 +192,64 @@ const iconButton =
   'flex size-9 items-center justify-center rounded-[10px] text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg [&>svg]:size-[18px] [&>svg]:stroke-[1.75]'
 
 /** What happened lately in this environment: each service's latest deployment, newest first. */
+/**
+ * What in this environment works but needs a person, across its services (experience.md,
+ * "Attention"). Only there when there is something: an amber triangle with the count.
+ */
+function AttentionButton({ projectId, envId }: { projectId: string; envId: string }) {
+  const canvas = useCanvas(projectId, envId)
+  const open = useOpenAttention(projectId)
+  const [shown, setShown] = useState(false)
+  const groups = (canvas.data?.services ?? []).filter((s) => (s.attention?.length ?? 0) > 0)
+  const count = groups.reduce((n, s) => n + s.attention.length, 0)
+  if (count === 0) return null
+  const label = `${pluralize(count, 'item')} need attention`
+  return (
+    <PopoverRoot open={shown} onOpenChange={setShown}>
+      <Tooltip content={label} side="bottom">
+        <PopoverTrigger aria-label={label} className={cn(iconButton, 'w-auto gap-1 px-2.5 text-warning hover:text-warning')}>
+          <TriangleAlert />
+          <span className="text-[13px] font-semibold tabular-nums">{count}</span>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent align="end" className="w-96">
+        <h2 className="border-b border-border px-4 py-3 text-[13px] font-semibold">Needs Attention</h2>
+        <div className="max-h-[28rem] overflow-y-auto p-1.5">
+          {groups.map((g) => (
+            <div key={g.service.id} className="pb-1">
+              <p className="px-2.5 pt-2 pb-1 text-[11.5px] font-semibold text-fg-subtle">{g.service.name}</p>
+              <ul>
+                {g.attention.map((a) => (
+                  <li key={a.kind + a.title}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShown(false)
+                        open(g.service.id, a)
+                      }}
+                      className="group flex w-full items-start gap-3 rounded-[8px] px-2.5 py-2 text-left hover:bg-surface-2"
+                    >
+                      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+                      <span className="min-w-0 flex-1 text-[13px]">
+                        <span className="block font-medium break-words">{a.title}</span>
+                        {a.detail && <span className="mt-0.5 block text-[12px] leading-snug text-fg-muted">{a.detail}</span>}
+                      </span>
+                      <span className="mt-0.5 flex shrink-0 items-center text-[12px] text-fg-subtle group-hover:text-fg">
+                        {attentionPlace(a)}
+                        <ChevronRight className="size-3.5" aria-hidden />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </PopoverRoot>
+  )
+}
+
 function ActivityButton({ projectId, envId }: { projectId: string; envId: string }) {
   const canvas = useCanvas(projectId, envId)
   const items = (canvas.data?.services ?? [])

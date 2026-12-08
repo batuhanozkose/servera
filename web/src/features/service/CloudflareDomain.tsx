@@ -193,10 +193,12 @@ export function CloudflareDomain({ d, live, onDomain }: { d: Domain; live: boole
 }
 
 /** For owners without a token: where to connect Cloudflare. */
-export function ConnectCloudflareHint() {
+/** Offered on a custom domain when no Cloudflare token is configured. When the domain's
+ * nameservers are Cloudflare's, it says so instead of asking. */
+export function ConnectCloudflareHint({ onCloudflare = false }: { onCloudflare?: boolean }) {
   return (
     <p className="text-[12px] text-fg-muted">
-      Is this domain on Cloudflare?{' '}
+      {onCloudflare ? 'Its DNS is on Cloudflare. ' : 'Is this domain on Cloudflare? '}
       <Link to="/settings" hash="cloudflare" className="font-medium text-fg underline underline-offset-2">
         Connect Cloudflare
       </Link>{' '}

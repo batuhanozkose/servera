@@ -20,7 +20,7 @@ away.
 ## Principles
 
 **Clarity.** The state of everything is readable at a glance, in words, not only colours. A service
-says "Running", "Deploying", "Failed"; a project says "All running" or "1 needs attention". Numbers
+says "Running", "Deploying", "Failed"; a project says "All running" or "1 failed". Numbers
 come with their unit and their meaning ("18 objects", "Deployed 2 hours ago").
 
 **Deference.** The person's apps are the content; Servera's interface is the frame. The palette is
@@ -108,7 +108,7 @@ Project window
 
 When no project is open, the content area is **Projects**. A header with the title, a search field
 (`/`; it matches project, description and service names) and **New** (New Project, Import from
-Railway). Under it: the count, a "N need attention" chip that filters to them, the sort (Recent
+Railway). Under it: the count, a "N failing" chip that filters to them, the sort (Recent
 Activity, Name, Date Created) and a grid / list switch; sort and view are remembered.
 
 Each project is a card: its name and description, a star, a small canvas (dotted, like the real one)
@@ -285,6 +285,30 @@ broken, only not here yet. **Set Up** opens, in place, what was found, the exact
 same words beside each address, and **Open** prefers an address that works.
 ([guide](../guides/domains.md))
 
+When no Cloudflare token is configured, a domain whose nameservers are Cloudflare's says so ("Its
+DNS is on Cloudflare. Connect Cloudflare and Servera sets the record up for you"); any other custom
+domain asks the question instead.
+
+### Attention
+
+Some things work but need a person: a custom domain that does not point here yet (no record, still
+at the old host, behind Cloudflare's proxy), a variable that does not resolve, a variable that still
+names a `*.up.railway.app` address, an app with no source. They are neither failures (red) nor
+changes waiting for a deploy (blue), so they get their own quiet signal: an **amber triangle that
+does not move** (amber that pulses is work in progress).
+
+- A service card shows the triangle and the count at the end of its status row.
+- The top bar shows the environment's total next to Activity, only when there is something; it
+  opens **Needs Attention**, the items grouped by service.
+- The service Overview lists its items under its status, as a **Needs Attention** section.
+
+Each item is one sentence of what is wrong, one of what to do, and where it is fixed (Variables,
+Domains, Source); choosing it opens that service on that tab and, in Settings, scrolls to the
+section. The rules live on the server (`internal/server/attention.go`) and come with the
+canvas; things already handled elsewhere (a domain waiting for its first check, a
+certificate being issued) are not listed. A failure is never called "attention": a project with a
+failed service says "1 failed".
+
 ### Destroy
 
 Deleting asks for the name only for things with data (projects, environments, databases, buckets),
@@ -321,7 +345,7 @@ dark mode**. Primary buttons, selection and focus use it; everything else is gre
 | Tertiary text | #86868b | #6e6e73 |
 | Accent | #000000 | #ffffff |
 
-Meaningful colour, used only for state: green (#34c759 / #30d158) healthy, amber (#ff9f0a) in
+Meaningful colour, used only for state: green (#34c759 / #30d158) healthy, amber (#a65f00 / #ff9f0a) in
 progress or attention, blue (#007aff / #0a84ff) changed but not deployed, red (#ff3b30 / #ff453a)
 broken or destructive. Never as decoration.
 

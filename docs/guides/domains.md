@@ -25,6 +25,10 @@ right after it is added, then every 10 minutes until it is live, and every 6 hou
 The state is information only: routing never depends on it. The edge serves a domain as soon as it
 is added, so moving the DNS record is the only switch.
 
+A domain in **No DNS record**, **Points to Railway** (or another host) or **Behind Cloudflare
+proxy** is also listed under **Needs Attention** (the amber triangle on the service card, in its
+Overview and in the top bar), with the next step; choosing it opens the service's domain settings.
+
 ## The record to create
 
 - **A subdomain** (`api.example.com`): a `CNAME` to the service's generated domain. If the service

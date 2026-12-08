@@ -35,34 +35,46 @@ func refScope(raw string) string {
 // detection. References to unknown variables resolve to an empty string and are
 // reported in the returned warnings.
 func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uuid.UUID, deploymentID *uuid.UUID) (map[string]string, []string, error) {
-	vars, err := s.store.ListVariables(ctx, envID, nil, true)
+	resolve, err := s.envResolver(ctx, projectID, envID)
 	if err != nil {
 		return nil, nil, err
+	}
+	env, warnings := resolve(serviceID, deploymentID)
+	return env, warnings, nil
+}
+
+// envResolver loads what resolving needs once for an environment and returns a function that
+// resolves one service's environment from it, so a caller that needs every service (the canvas)
+// reads the database once instead of once per service.
+func (s *Server) envResolver(ctx context.Context, projectID, envID uuid.UUID) (func(serviceID uuid.UUID, deploymentID *uuid.UUID) (map[string]string, []string), error) {
+	vars, err := s.store.ListVariables(ctx, envID, nil, true)
+	if err != nil {
+		return nil, err
 	}
 	services, err := s.store.ListServices(ctx, projectID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	project, err := s.store.GetProject(ctx, projectID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	env, err := s.store.GetEnvironment(ctx, envID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	domains, err := s.store.EnvironmentDomains(ctx, envID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	tcpProxies, err := s.store.EnvironmentTCPProxies(ctx, envID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	buckets, err := s.store.EnvironmentBuckets(ctx, envID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	byID := map[uuid.UUID]Service{}
@@ -153,63 +165,65 @@ func (s *Server) ResolvedEnv(ctx context.Context, projectID, envID, serviceID uu
 		return m, "svc:" + sv.ID.String(), true
 	}
 
-	var warnings []string
-	var expand func(val, owner string, depth int, seen map[string]bool) string
-	expand = func(val, owner string, depth int, seen map[string]bool) string {
-		if depth > 10 {
-			warnings = append(warnings, "variable references nested too deeply")
-			return val
+	return func(serviceID uuid.UUID, deploymentID *uuid.UUID) (map[string]string, []string) {
+		var warnings []string
+		var expand func(val, owner string, depth int, seen map[string]bool) string
+		expand = func(val, owner string, depth int, seen map[string]bool) string {
+			if depth > 10 {
+				warnings = append(warnings, "variable references nested too deeply")
+				return val
+			}
+			return refRe.ReplaceAllStringFunc(val, func(m string) string {
+				sub := refRe.FindStringSubmatch(m)
+				scope, key := refScope(sub[1]), sub[2]
+				if scope == "" {
+					scope = owner // ${{VAR}} refers to the same service
+				}
+				vars, canon, ok := lookupScope(scope)
+				if !ok {
+					warnings = append(warnings, fmt.Sprintf("reference to unknown service %q", scope))
+					return ""
+				}
+				id := canon + "." + key
+				if seen[id] {
+					warnings = append(warnings, "circular variable reference: "+scope+"."+key)
+					return ""
+				}
+				raw, ok := vars[key]
+				if !ok {
+					warnings = append(warnings, fmt.Sprintf("reference to unknown variable %s.%s", scope, key))
+					return ""
+				}
+				next := map[string]bool{id: true}
+				for k := range seen {
+					next[k] = true
+				}
+				// A referenced variable's own ${{VAR}} references belong to its service.
+				nextOwner := scope
+				if canon == "shared" {
+					nextOwner = owner
+				}
+				return expand(raw, nextOwner, depth+1, next)
+			})
 		}
-		return refRe.ReplaceAllStringFunc(val, func(m string) string {
-			sub := refRe.FindStringSubmatch(m)
-			scope, key := refScope(sub[1]), sub[2]
-			if scope == "" {
-				scope = owner // ${{VAR}} refers to the same service
-			}
-			vars, canon, ok := lookupScope(scope)
-			if !ok {
-				warnings = append(warnings, fmt.Sprintf("reference to unknown service %q", scope))
-				return ""
-			}
-			id := canon + "." + key
-			if seen[id] {
-				warnings = append(warnings, "circular variable reference: "+scope+"."+key)
-				return ""
-			}
-			raw, ok := vars[key]
-			if !ok {
-				warnings = append(warnings, fmt.Sprintf("reference to unknown variable %s.%s", scope, key))
-				return ""
-			}
-			next := map[string]bool{id: true}
-			for k := range seen {
-				next[k] = true
-			}
-			// A referenced variable's own ${{VAR}} references belong to its service.
-			nextOwner := scope
-			if canon == "shared" {
-				nextOwner = owner
-			}
-			return expand(raw, nextOwner, depth+1, next)
-		})
-	}
 
-	self := byID[serviceID]
-	out := provided(self)
-	if deploymentID != nil {
-		out["SERVERA_DEPLOYMENT_ID"] = deploymentID.String()
-		out["RAILWAY_DEPLOYMENT_ID"] = deploymentID.String()
-	}
-	for k, v := range shared {
-		out[k] = v
-	}
-	for k, v := range perService[serviceID] {
-		out[k] = v
-	}
-	for k, v := range out {
-		out[k] = expand(v, self.Slug, 0, map[string]bool{"svc:" + self.ID.String() + "." + k: true})
-	}
-	return out, warnings, nil
+		self := byID[serviceID]
+		out := provided(self)
+		if deploymentID != nil {
+			out["SERVERA_DEPLOYMENT_ID"] = deploymentID.String()
+			out["RAILWAY_DEPLOYMENT_ID"] = deploymentID.String()
+		}
+		for k, v := range shared {
+			out[k] = v
+		}
+		for k, v := range perService[serviceID] {
+			out[k] = v
+		}
+		for k, v := range out {
+			out[k] = expand(v, self.Slug, 0, map[string]bool{"svc:" + self.ID.String() + "." + k: true})
+		}
+		return out, warnings
+	}, nil
 }
 
 // servicePort decides the port a service listens on: the configured port, else PORT

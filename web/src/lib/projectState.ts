@@ -7,7 +7,7 @@ import type { StatusInfo } from './status'
  */
 export function projectState(p: Pick<ProjectListItem, 'services' | 'running' | 'deploying' | 'failing'>): StatusInfo & { quiet: boolean } {
   if (p.failing > 0) {
-    return { label: p.failing === 1 ? '1 needs attention' : `${p.failing} need attention`, tone: 'danger', busy: false, quiet: false }
+    return { label: `${p.failing} failed`, tone: 'danger', busy: false, quiet: false }
   }
   if (p.deploying > 0) return { label: 'Deploying', tone: 'warning', busy: true, quiet: false }
   if (p.services === 0) return { label: 'Empty', tone: 'neutral', busy: false, quiet: true }

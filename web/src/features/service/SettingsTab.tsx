@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
@@ -71,6 +72,30 @@ function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?:
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<string | undefined>(sections[0]?.id)
   const root = useRef<HTMLDivElement>(null)
+  // Sections scroll to just under the sticky bar, whatever its height (--settings-bar).
+  useEffect(() => {
+    const el = root.current
+    const bar = el?.querySelector<HTMLElement>('[data-settings-bar]')
+    if (!el || !bar) return
+    const measure = () => el.style.setProperty('--settings-bar', `${bar.offsetHeight}px`)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(bar)
+    return () => ro.disconnect()
+  }, [])
+
+  // A "needs attention" item opens Settings at its section (?section=networking): bring it into
+  // view once, then drop the parameter so going back and forth does not jump again.
+  const { section } = useSearch({ strict: false }) as { section?: string }
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!section || !sections.some((s) => s.id === section)) return
+    const el = document.getElementById(`settings-${section}`)
+    if (!el) return
+    // The jump bar follows on the scroll this causes.
+    el.scrollIntoView({ block: 'start' })
+    void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, section: undefined }), replace: true })
+  }, [section, sections, navigate])
   const search = useRef<HTMLInputElement>(null)
   // A chip that was clicked stays marked while the smooth scroll it started runs.
   const lockUntil = useRef(0)

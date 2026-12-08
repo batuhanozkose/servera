@@ -44,7 +44,7 @@ export function ProjectsPage() {
   const [newOpen, setNewOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [onlyAttention, setOnlyAttention] = useState(false)
+  const [onlyFailing, setOnlyFailing] = useState(false)
   const [sort, setSort] = usePref<Sort>('servera.projects.sort', 'activity')
   const [view, setView] = usePref<View>('servera.projects.view', 'grid')
   const search = useRef<HTMLInputElement>(null)
@@ -69,12 +69,12 @@ export function ProjectsPage() {
   }, [])
 
   const all = useMemo(() => projects.data ?? [], [projects.data])
-  const attention = all.filter((p) => p.failing > 0).length
+  const failing = all.filter((p) => p.failing > 0).length
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const rows = all.filter(
       (p) =>
-        (!onlyAttention || p.failing > 0) &&
+        (!onlyFailing || p.failing > 0) &&
         (!q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || (p.preview ?? []).some((s) => s.name.toLowerCase().includes(q))),
     )
     const by: Record<Sort, (a: ProjectListItem, b: ProjectListItem) => number> = {
@@ -83,7 +83,7 @@ export function ProjectsPage() {
       created: (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     }
     return rows.sort(by[sort])
-  }, [all, query, onlyAttention, sort])
+  }, [all, query, onlyFailing, sort])
   const starred = list.filter((p) => p.favorite)
   const rest = list.filter((p) => !p.favorite)
 
@@ -112,18 +112,18 @@ export function ProjectsPage() {
               />
               {!query && <Kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">/</Kbd>}
             </div>
-            {attention > 0 && (
+            {failing > 0 && (
               <button
                 type="button"
-                aria-pressed={onlyAttention}
-                onClick={() => setOnlyAttention((v) => !v)}
+                aria-pressed={onlyFailing}
+                onClick={() => setOnlyFailing((v) => !v)}
                 className={cn(
                   'inline-flex h-9 items-center gap-2 rounded-[10px] px-3 font-medium transition-colors',
-                  onlyAttention ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                  onlyFailing ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
                 )}
               >
                 <span className="size-2 rounded-full bg-danger" aria-hidden />
-                {attention} need{attention === 1 ? 's' : ''} attention
+                {failing} failing
               </button>
             )}
             <MenuRoot>

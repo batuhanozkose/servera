@@ -842,7 +842,18 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		// Changes counts what waits for the next deploy: changed variables (own and shared)
 		// and settings sections.
 		Changes int `json:"changes"`
+		// Attention lists what works but needs a person (attention.go).
+		Attention []Attention `json:"attention"`
 	}
+	// Attention needs every service's resolved variables, the domains' Cloudflare zones and
+	// whether Cloudflare is connected: each read once for the whole canvas.
+	resolve, err := s.envResolver(r.Context(), p.ID, envID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.withCloudflareZones(r.Context(), domains)
+	cf, _ := s.cloudflare(r.Context())
 	out := make([]node, 0, len(svcs))
 	present := make([]Service, 0, len(svcs))
 	for _, sv := range svcs {
@@ -890,6 +901,14 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 			if v.ServiceID != nil && *v.ServiceID == sv.ID {
 				n.Volumes = append(n.Volumes, v)
 			}
+		}
+		in := attentionInput{service: sv, config: inst.Config, domains: n.Domains, cloudflareConnected: cf != nil}
+		if sv.Kind != "bucket" {
+			in.resolved, in.warnings = resolve(sv.ID, nil)
+		}
+		n.Attention = serviceAttention(in)
+		if n.Attention == nil {
+			n.Attention = []Attention{}
 		}
 		out = append(out, n)
 	}

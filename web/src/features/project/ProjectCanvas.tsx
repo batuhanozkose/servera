@@ -16,6 +16,7 @@ import {
 import { CircleAlert, HardDrive, Plus } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
+import { AttentionMark } from '@/features/service/Attention'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { bytes, pluralize } from '@/lib/format'
@@ -248,10 +249,13 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
   const elapsed = useElapsed(deployment?.buildStartedAt ?? deployment?.createdAt, busy)
   const subtitle = domain?.hostname ?? (service.kind === 'app' && !config.source.type ? 'No source yet' : '')
   const tone = changed ? 'text-change' : failed ? 'text-danger' : busy ? 'text-warning' : status.tone === 'success' ? 'text-success' : 'text-fg-muted'
+  // Amber, still: works, but something needs a person (a domain not pointing here, a variable
+  // that does not resolve). In-progress amber pulses; this does not.
+  const attention = item.attention ?? []
   return (
     <div
       role="button"
-      aria-label={`${service.name}, ${status.label}${changed ? `, ${pluralize(pending.count, 'change')} to deploy` : ''}`}
+      aria-label={`${service.name}, ${status.label}${changed ? `, ${pluralize(pending.count, 'change')} to deploy` : ''}${attention.length ? `, ${pluralize(attention.length, 'item')} need attention` : ''}`}
       aria-pressed={selected}
       className={cn(
         'group/node relative rounded-[16px] transition-[opacity,transform,filter,box-shadow] duration-200 ease-out',
@@ -316,6 +320,9 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
               {busy && elapsed && <span className="font-mono text-[12px] tabular-nums opacity-80">{elapsed}</span>}
             </>
           )}
+          <span className="ml-auto" title={attention.map((a) => a.title).join('\n')}>
+            <AttentionMark count={attention.length} />
+          </span>
         </p>
         {failed && deployment?.statusDetail && (
           <p className="mt-2 line-clamp-2 text-[12px] leading-snug text-danger/90">{deployment.statusDetail}</p>

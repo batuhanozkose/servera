@@ -13,7 +13,19 @@ import (
 type fakeDNS struct {
 	cname map[string]string
 	ips   map[string][]string
+	ns    map[string][]string
 	fail  error
+}
+
+func (f fakeDNS) LookupNS(_ context.Context, name string) ([]*net.NS, error) {
+	var out []*net.NS
+	for _, h := range f.ns[name] {
+		out = append(out, &net.NS{Host: h})
+	}
+	if len(out) == 0 {
+		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+	}
+	return out, nil
 }
 
 func (f fakeDNS) LookupCNAME(_ context.Context, host string) (string, error) {

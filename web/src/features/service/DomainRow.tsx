@@ -95,7 +95,9 @@ export function DomainRow({ d, serviceId, envId, onRemove }: { d: Domain; servic
         <div className="mx-3 mb-3 flex flex-col gap-3.5 rounded-[12px] bg-surface p-4 shadow-[inset_0_0_0_1px_var(--border)] animate-expand">
           <p className="text-[13px] leading-relaxed">{d.dns.detail}</p>
           {showCloudflare && <CloudflareDomain d={d} live={false} onDomain={replace} />}
-          {isOwner && !showCloudflare && cloudflare.data && !cloudflare.data.connected && <ConnectCloudflareHint />}
+          {isOwner && !showCloudflare && cloudflare.data && !cloudflare.data.connected && (
+            <ConnectCloudflareHint onCloudflare={d.dns?.dnsHost === 'Cloudflare'} />
+          )}
           {d.dns.found.length > 0 && (
             <p className="text-[12px] text-fg-muted">
               Now: <span className="font-mono text-fg">{d.dns.found.join(' · ')}</span>

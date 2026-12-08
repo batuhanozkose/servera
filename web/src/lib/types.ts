@@ -462,6 +462,8 @@ export interface DomainDNS {
   detail: string
   found: string[]
   provider?: string
+  /** A known DNS provider serving the domain's zone ("Cloudflare"), found from its nameservers. */
+  dnsHost?: string
   checkedAt: ISODate | null
   certExpiresAt: ISODate | null
 }
@@ -568,6 +570,20 @@ export interface CanvasService {
   variablesChanged: boolean
   /** How many changes wait for the next deploy (variables, shared variables, settings sections). */
   changes: number
+  /** What works but needs a person: amber (experience.md, "Attention"). */
+  attention: Attention[]
+}
+
+/** Something about a service that needs a person, and where in the inspector it is fixed. */
+export interface Attention {
+  kind: 'domain' | 'variables' | 'source' | string
+  title: string
+  detail?: string
+  tab: 'settings' | 'variables' | string
+  /** The part of Settings (networking, source). */
+  section?: string
+  /** The item there, such as a hostname. */
+  target?: string
 }
 
 /** A service using another through its variables (internal/server/connections.go). */

@@ -28,7 +28,7 @@ export function SettingsSection({
       id={`settings-${id}`}
       data-section={id}
       aria-labelledby={`settings-${id}-title`}
-      className="relative scroll-mt-[72px] pl-14 [&:not(:has([data-setting]))]:hidden"
+      className="relative scroll-mt-[calc(var(--settings-bar,72px)+12px)] pl-14 [&:not(:has([data-setting]))]:hidden"
     >
       {!last && <span aria-hidden className="absolute top-10 bottom-0 left-[19.5px] w-px bg-border" />}
       <span

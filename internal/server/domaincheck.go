@@ -41,7 +41,10 @@ type DomainDNS struct {
 	// Found lists the records seen ("CNAME api.up.railway.app.", "A 203.0.113.7").
 	Found []string `json:"found"`
 	// Provider names a known host the records point at (Railway, Cloudflare, …).
-	Provider      string     `json:"provider,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	// DNSHost names a known DNS provider that serves the domain's zone ("Cloudflare"), so the
+	// dashboard can offer to set the record up there even before a token is configured.
+	DNSHost       string     `json:"dnsHost,omitempty"`
 	CheckedAt     *time.Time `json:"checkedAt"`
 	CertExpiresAt *time.Time `json:"certExpiresAt"`
 }
@@ -56,6 +59,7 @@ type DNSRecord struct {
 // resolver is the part of net.Resolver a check uses (a fake in tests).
 type resolver interface {
 	LookupCNAME(ctx context.Context, host string) (string, error)
+	LookupNS(ctx context.Context, name string) ([]*net.NS, error)
 	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
@@ -134,6 +138,24 @@ type domainChecker struct {
 	now      func() time.Time
 }
 
+// dnsHost names the known DNS provider serving the zone the host is in: the nameservers of the
+// closest name that has any (the zone apex).
+func (c domainChecker) dnsHost(ctx context.Context, host string) string {
+	for name := host; strings.Contains(name, "."); name = name[strings.Index(name, ".")+1:] {
+		ns, err := c.lookup.LookupNS(ctx, name)
+		if err != nil || len(ns) == 0 {
+			continue
+		}
+		for _, n := range ns {
+			if strings.HasSuffix(strings.TrimSuffix(strings.ToLower(n.Host), "."), ".ns.cloudflare.com") {
+				return "Cloudflare"
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
 func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
 	now := c.now()
 	res := DomainDNS{State: DNSUnchecked, Found: []string{}, CheckedAt: &now}
@@ -143,6 +165,7 @@ func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
+	res.DNSHost = c.dnsHost(ctx, host)
 
 	cname, _ := c.lookup.LookupCNAME(ctx, host)
 	cname = strings.ToLower(cname)

@@ -34,8 +34,18 @@ How to write an entry:
 - S3-compatible buckets.
 - A redesigned dashboard: projects home with favorites, service inspector, Overview, Servers and
   Settings.
+- Needs Attention: what works but needs you (a custom domain that does not point here yet, a
+  variable that does not resolve or still names a Railway address, an app with no source) shows as
+  an amber triangle on the service card, in the service Overview and in the top bar. Each item says
+  what to do and opens the place where it is done.
 
 ### Changed
+
+- A project with a failed service says "1 failed" (it said "1 needs attention"), and the Projects
+  filter is "N failing"; "attention" now means only the amber items above.
+- Amber is a deeper, more yellow tone on the light appearance, so it no longer looks like red.
+- When no Cloudflare token is set and a domain's DNS is on Cloudflare, the domain says so and
+  offers to connect Cloudflare.
 
 - Upgrades apply the new version's stack definition and run the new version's upgrade script;
   a failed upgrade also restores the previous stack files.
