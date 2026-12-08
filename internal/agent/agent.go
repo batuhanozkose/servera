@@ -66,6 +66,15 @@ type Agent struct {
 	reqMu    sync.Mutex
 	requests map[string]context.CancelFunc
 
+	// The control-plane connection of the current session, if any. Finite jobs (builds, backups,
+	// one-off commands) outlive a dropped connection: they report progress and their result over
+	// whichever connection is current, and a result that cannot be sent waits in unsent until the
+	// next session delivers it.
+	connMu sync.Mutex
+	conn   *wire.Conn
+	unsent map[string]unsentResult
+	runCtx context.Context
+
 	hostUsage               hostUsage
 	meshPrivate, meshPublic string
 	inputs                  map[string]chan protocol.Input
@@ -99,12 +108,14 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 			ServerHTTP: serverHTTP(cfg.ServerURL), NodeToken: cfg.Token},
 		kick:     make(chan struct{}, 1),
 		requests: map[string]context.CancelFunc{},
+		unsent:   map[string]unsentResult{},
 	}, nil
 }
 
 // Run connects to the control plane and reconnects with backoff until ctx is done.
 // Workloads keep running while the control plane is unreachable.
 func (a *Agent) Run(ctx context.Context) error {
+	a.runCtx = ctx
 	go a.serveAsk(ctx)
 	if sock := a.edge.AccessSocket; sock != "" {
 		go func() {
@@ -166,6 +177,9 @@ func (a *Agent) session(ctx context.Context) error {
 		return fmt.Errorf("expected welcome, got %q", env.Type)
 	}
 	a.log.Info("connected to control plane")
+	a.setConn(conn)
+	defer a.dropConn(conn)
+	a.flushUnsent(ctx, conn)
 
 	go a.statusLoop(ctx, conn)
 	go a.shipper.Send(ctx, func(lines []protocol.ShippedLog) error {
@@ -206,7 +220,13 @@ func (a *Agent) session(ctx context.Context) error {
 				_ = conn.Send(ctx, protocol.TypeResult, env.ID, protocol.Result{Error: "bad request"})
 				continue
 			}
-			go a.handleRequest(ctx, conn, env.ID, req)
+			// Finite jobs run on the agent's lifetime, not the connection's: a dropped connection
+			// must not cancel a build or a backup half-way.
+			parent := ctx
+			if protocol.Durable(req.Kind) && a.runCtx != nil {
+				parent = a.runCtx
+			}
+			go a.handleRequest(parent, conn, env.ID, req)
 		case protocol.TypeInput:
 			if in, err := decodeInput(env.Data); err == nil {
 				select {
@@ -315,6 +335,9 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 
 	// Log lines are batched to keep frame count low during verbose builds.
 	batcher := newBatcher(ctx, conn, id)
+	if protocol.Durable(req.Kind) {
+		batcher.current = a.currentConn
+	}
 	defer batcher.close()
 	send := func(l protocol.LogLine) { batcher.add(l) }
 	logf := func(stream, line string) { send(protocol.LogLine{TS: time.Now(), Stream: stream, Line: line}) }
@@ -426,6 +449,10 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 	if data != nil {
 		res.Data, _ = json.Marshal(data)
 	}
+	if protocol.Durable(req.Kind) {
+		a.sendResult(id, res)
+		return
+	}
 	if serr := conn.Send(context.WithoutCancel(ctx), protocol.TypeResult, id, res); serr != nil {
 		a.log.Warn("could not send result", "request", id, "err", serr)
 	}
@@ -531,6 +558,66 @@ type batcher struct {
 	done   chan struct{}
 	closed sync.Once
 	wg     sync.WaitGroup
+	// current, when set, picks the connection to send through at each flush (finite jobs that
+	// outlive a session).
+	current func() *wire.Conn
+}
+
+type unsentResult struct {
+	res protocol.Result
+	at  time.Time
+}
+
+func (a *Agent) setConn(c *wire.Conn) {
+	a.connMu.Lock()
+	a.conn = c
+	a.connMu.Unlock()
+}
+
+func (a *Agent) dropConn(c *wire.Conn) {
+	a.connMu.Lock()
+	if a.conn == c {
+		a.conn = nil
+	}
+	a.connMu.Unlock()
+}
+
+func (a *Agent) currentConn() *wire.Conn {
+	a.connMu.Lock()
+	defer a.connMu.Unlock()
+	return a.conn
+}
+
+// sendResult delivers a finite job's result, now or after the next reconnect.
+func (a *Agent) sendResult(id string, res protocol.Result) {
+	if c := a.currentConn(); c != nil {
+		if err := c.Send(context.Background(), protocol.TypeResult, id, res); err == nil {
+			return
+		}
+	}
+	a.connMu.Lock()
+	a.unsent[id] = unsentResult{res: res, at: time.Now()}
+	a.connMu.Unlock()
+	a.log.Warn("result held until the control plane is back", "request", id)
+}
+
+// flushUnsent sends the results held while the control plane was unreachable. The control plane
+// waits a few minutes for them; older ones are dropped.
+func (a *Agent) flushUnsent(ctx context.Context, c *wire.Conn) {
+	a.connMu.Lock()
+	held := a.unsent
+	a.unsent = map[string]unsentResult{}
+	a.connMu.Unlock()
+	for id, u := range held {
+		if time.Since(u.at) > 10*time.Minute {
+			continue
+		}
+		if err := c.Send(ctx, protocol.TypeResult, id, u.res); err != nil {
+			a.connMu.Lock()
+			a.unsent[id] = u
+			a.connMu.Unlock()
+		}
+	}
 }
 
 func newBatcher(ctx context.Context, conn *wire.Conn, id string) *batcher {
@@ -569,7 +656,13 @@ func (b *batcher) flush() {
 	b.buf = nil
 	b.mu.Unlock()
 	if len(lines) > 0 {
-		_ = b.conn.Send(context.WithoutCancel(b.ctx), protocol.TypeProgress, b.id, lines)
+		c := b.conn
+		if b.current != nil {
+			if c = b.current(); c == nil {
+				return // between sessions: these lines are lost, the job goes on
+			}
+		}
+		_ = c.Send(context.WithoutCancel(b.ctx), protocol.TypeProgress, b.id, lines)
 	}
 }
 

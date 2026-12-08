@@ -294,6 +294,18 @@ const (
 	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
 )
 
+// Durable reports whether a request is a finite job that finishes, and reports its result, even
+// when the connection that asked for it drops and comes back: builds, backups, one-off commands.
+// Streams and interactive sessions end with their connection.
+func Durable(kind string) bool {
+	switch kind {
+	case RequestBuild, RequestBackup, RequestRestore, RequestExec, RequestImportDB, RequestOffsiteUpload,
+		RequestDeleteBackup, RequestShipWAL, RequestPITR, RequestRestart, RequestRestoreDrill:
+		return true
+	}
+	return false
+}
+
 // HTTPLogsRequest filters the edge access log of one service. Zero values match all.
 type HTTPLogsRequest struct {
 	ServiceID     string    `json:"serviceId"`

@@ -140,6 +140,32 @@ func (d *deployer) applyCodeConfig(ctx context.Context, dep *Deployment, cfg *mo
 	return true
 }
 
+// placeWaiting picks the node for a deployment. When no node can take it because the servers are
+// offline (an agent reconnecting, a server rebooting), it waits for one to come back instead of
+// failing at once: a few seconds without a connection should not fail a deploy.
+func (d *deployer) placeWaiting(ctx context.Context, dep Deployment) (uuid.UUID, error) {
+	deadline := time.Now().Add(placementWait)
+	logged := false
+	for {
+		node, err := d.srv.placeService(ctx, dep.ServiceID, dep.EnvironmentID)
+		if err == nil || !errors.Is(err, errNoNodeOnline) || time.Now().After(deadline) {
+			return node, err
+		}
+		if !logged {
+			d.logf(dep.ID, "deploy", "Waiting for a server to come online (%s)", err)
+			logged = true
+		}
+		select {
+		case <-ctx.Done():
+			return uuid.Nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+// placementWait is how long a deployment waits for an offline server before it fails.
+const placementWait = 5 * time.Minute
+
 func (d *deployer) fail(dep Deployment, err error) {
 	d.srv.reportStatus(dep, "failure", err.Error())
 	d.srv.emitDeployment(dep, EventDeploymentFailed, err.Error())
@@ -177,7 +203,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	}
 	cfg := dep.Config.Defaults()
 
-	nodeID, err := d.srv.placeService(ctx, dep.ServiceID, dep.EnvironmentID)
+	nodeID, err := d.placeWaiting(ctx, dep)
 	if err != nil {
 		d.fail(dep, err)
 		return
@@ -536,6 +562,10 @@ func crashDetail(ws []protocol.WorkloadStatus) string {
 	return ""
 }
 
+// errNoNodeOnline: placement failed only because the servers that could run the service are
+// offline right now.
+var errNoNodeOnline = errors.New("server offline")
+
 // placeService returns the node a service instance runs on. Stateful services stay on
 // the node that holds their volume; others keep their node, or go to the least-loaded
 // online node.
@@ -551,7 +581,7 @@ func (s *Server) placeService(ctx context.Context, serviceID, envID uuid.UUID) (
 	for _, v := range vols {
 		if v.NodeID != nil {
 			if !s.hub.Online(*v.NodeID) {
-				return uuid.Nil, errors.New("the node holding this service's volume is offline")
+				return uuid.Nil, fmt.Errorf("%w: the node holding this service's volume is offline", errNoNodeOnline)
 			}
 			return *v.NodeID, nil
 		}
@@ -562,7 +592,7 @@ func (s *Server) placeService(ctx context.Context, serviceID, envID uuid.UUID) (
 	} else {
 		var err error
 		if node, err = s.pickNode(ctx, uuid.Nil); err != nil {
-			return uuid.Nil, errors.New("no schedulable node is online to run this deployment")
+			return uuid.Nil, fmt.Errorf("%w: no schedulable node is online to run this deployment", errNoNodeOnline)
 		}
 	}
 	if err := s.store.SetInstanceNode(ctx, serviceID, envID, node); err != nil {

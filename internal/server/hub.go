@@ -31,7 +31,18 @@ type Hub struct {
 	// started is when this control plane started: workload addresses are only known once each
 	// node has reported since then.
 	started time.Time
+	// orphans are the requests in flight on a node whose connection dropped. Finite jobs keep
+	// running on the agent, which sends their results when it is back; a reconnect within
+	// orphanGrace adopts them, after that they fail.
+	orphans map[uuid.UUID]map[string]*orphanEntry
 }
+
+// orphanEntry is one request waiting for its node to come back; the pointer tells one drop from
+// the next, so the timer of an earlier drop never fails a request a later drop orphaned again.
+type orphanEntry struct{ p *pendingRequest }
+
+// orphanGrace is how long requests of a disconnected node wait for it to come back.
+var orphanGrace = 2 * time.Minute
 
 // statusGrace is how long after a start the planner waits for a node's first report before it
 // treats that node's workloads as unreachable.
@@ -59,12 +70,14 @@ type agentConn struct {
 }
 
 type pendingRequest struct {
+	kind     string
 	progress func([]protocol.LogLine)
 	done     chan protocol.Result
 }
 
 func newHub(s *Server) *Hub {
-	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, started: time.Now()}
+	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, started: time.Now(),
+		orphans: map[uuid.UUID]map[string]*orphanEntry{}}
 }
 
 // Disconnect closes a node's agent connection, if any. Used when its token is rotated or the
@@ -79,6 +92,74 @@ func (h *Hub) Disconnect(nodeID uuid.UUID, reason string) {
 	if ok {
 		_ = ac.conn.Close(reason)
 	}
+}
+
+// adoptLocked hands the requests that were in flight when a node's last connection dropped to its
+// new connection, which receives their results. h.mu must be held.
+func (h *Hub) adoptLocked(nodeID uuid.UUID, ac *agentConn) {
+	ac.mu.Lock()
+	for id, o := range h.orphans[nodeID] {
+		ac.pending[id] = o.p
+	}
+	ac.mu.Unlock()
+	delete(h.orphans, nodeID)
+}
+
+// orphan keeps the requests of a dropped connection for orphanGrace, so a quick reconnect picks
+// them up; whatever is still unanswered then fails.
+func (h *Hub) orphan(nodeID uuid.UUID, ac *agentConn) {
+	ac.mu.Lock()
+	pending := map[string]*pendingRequest{}
+	for id, p := range ac.pending {
+		if protocol.Durable(p.kind) {
+			pending[id] = p
+			delete(ac.pending, id)
+		}
+	}
+	ac.mu.Unlock()
+	ac.failAll("agent disconnected") // streams and interactive sessions end with the connection
+	if len(pending) == 0 {
+		return
+	}
+	h.mu.Lock()
+	// The node may already be back on a new connection (the old one is often noticed dead only when
+	// the new one replaces it): the jobs are answered there.
+	if cur, ok := h.agents[nodeID]; ok && cur != ac {
+		cur.mu.Lock()
+		for id, p := range pending {
+			cur.pending[id] = p
+		}
+		cur.mu.Unlock()
+		h.mu.Unlock()
+		return
+	}
+	if h.orphans[nodeID] == nil {
+		h.orphans[nodeID] = map[string]*orphanEntry{}
+	}
+	mine := map[string]*orphanEntry{}
+	for id, p := range pending {
+		o := &orphanEntry{p: p}
+		h.orphans[nodeID][id] = o
+		mine[id] = o
+	}
+	h.mu.Unlock()
+	time.AfterFunc(orphanGrace, func() {
+		h.mu.Lock()
+		var expired []*pendingRequest
+		for id, o := range mine {
+			if h.orphans[nodeID][id] == o { // still this drop's, not adopted or orphaned again
+				expired = append(expired, o.p)
+				delete(h.orphans[nodeID], id)
+			}
+		}
+		h.mu.Unlock()
+		for _, p := range expired {
+			select {
+			case p.done <- protocol.Result{Error: "agent disconnected"}:
+			default:
+			}
+		}
+	})
 }
 
 // ErrNodeOffline is returned when a request targets a node without a live agent.
@@ -131,6 +212,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = old.conn.Close("replaced by a new connection")
 	}
 	h.agents[node.ID] = ac
+	h.adoptLocked(node.ID, ac)
 	h.mu.Unlock()
 	h.srv.log.Info("agent connected", "node", node.Name, "version", hello.AgentVersion)
 
@@ -140,7 +222,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 			delete(h.agents, node.ID)
 		}
 		h.mu.Unlock()
-		ac.failAll("agent disconnected")
+		h.orphan(node.ID, ac)
 		_ = h.srv.store.NodeSeen(context.Background(), node.ID, "offline", "", "", nil)
 		h.srv.log.Warn("agent disconnected", "node", node.Name)
 	}()
@@ -280,7 +362,7 @@ func (h *Hub) Request(ctx context.Context, nodeID uuid.UUID, kind string, payloa
 		return protocol.Result{}, err
 	}
 	id := ids.New().String()
-	p := &pendingRequest{progress: progress, done: make(chan protocol.Result, 1)}
+	p := &pendingRequest{kind: kind, progress: progress, done: make(chan protocol.Result, 1)}
 	ac.mu.Lock()
 	ac.pending[id] = p
 	ac.mu.Unlock()
@@ -312,7 +394,7 @@ func (h *Hub) Interactive(ctx context.Context, nodeID uuid.UUID, kind string, pa
 		return nil, nil, err
 	}
 	id := ids.New().String()
-	p := &pendingRequest{progress: output, done: make(chan protocol.Result, 1)}
+	p := &pendingRequest{kind: kind, progress: output, done: make(chan protocol.Result, 1)}
 	ac.mu.Lock()
 	ac.pending[id] = p
 	ac.mu.Unlock()

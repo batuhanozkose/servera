@@ -63,6 +63,9 @@ How to write an entry:
   `*.example.com`.
 - Restarting or upgrading Servera no longer interrupts connections between services on different
   servers for a moment.
+- A server's connection to Servera dropping for a moment no longer fails what was running there: a
+  build, backup or one-off command finishes and reports when the server is back (within two
+  minutes), and deployments wait up to five minutes for an offline server instead of failing.
 - Settings that come from a repository's `railway.json` no longer show as unsaved changes.
 
 - A point-in-time restore could miss a WAL segment the archive was moving at that moment, and the
