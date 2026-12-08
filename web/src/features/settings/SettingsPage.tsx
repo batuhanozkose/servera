@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Archive, Bell, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { InfoTip } from '@/components/ui/InfoTip'
 import { cn } from '@/lib/cn'
 import { meQuery } from '@/lib/queries'
 import { ApiTokensSection } from './ApiTokensSection'
@@ -54,7 +55,10 @@ const panes: PaneInfo[] = [
   },
 ]
 
-/** macOS System Settings: a list of panes, and grouped content for the selected one. */
+/**
+ * Settings: a side list grouped by whose settings they are (the installation's, then yours), and
+ * the selected pane as grouped forms. Each pane says what it controls in an (i), not a paragraph.
+ */
 export function SettingsPage() {
   const me = useQuery(meQuery)
   const isOwner = me.data?.workspaces.some((w) => w.role === 'owner') ?? false
@@ -67,65 +71,73 @@ export function SettingsPage() {
     return () => window.removeEventListener('hashchange', onHash)
   })
   const current = visible.find((p) => p.id === pane) ?? visible[0]
+  const groups: Array<[string, PaneInfo[]]> = [
+    ['Installation', visible.filter((p) => p.ownerOnly)],
+    ['Your account', visible.filter((p) => !p.ownerOnly)],
+  ]
 
   return (
-    <div className="flex h-full">
-      <nav aria-label="Settings" className="w-[220px] shrink-0 overflow-y-auto border-r border-border px-2.5 pt-8">
-        <h1 className="mb-3 px-2 text-[22px] font-bold">Settings</h1>
-        <ul className="flex flex-col gap-0.5">
-          {visible.map((p) => (
-            <li key={p.id}>
-              <a
-                href={`#${p.id}`}
-                aria-current={p.id === current?.id ? 'page' : undefined}
-                className={cn(
-                  'flex h-[30px] items-center gap-2.5 rounded-[7px] px-2 text-[13px] transition-colors',
-                  p.id === current?.id ? 'bg-accent text-accent-fg' : 'text-fg hover:bg-surface-2',
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid max-w-[1240px] grid-cols-[210px_minmax(0,1fr)] gap-14 px-10 pt-8 pb-24">
+        <nav aria-label="Settings" className="sticky top-8 self-start">
+          <h1 className="sr-only">Settings</h1>
+          {groups.map(([title, items]) =>
+            items.length === 0 ? null : (
+              <div key={title} className="mb-6">
+                <h2 className="mb-1.5 px-2.5 text-[11.5px] font-semibold text-fg-subtle">{title}</h2>
+                <ul className="flex flex-col gap-0.5">
+                  {items.map((p) => {
+                    const on = p.id === current?.id
+                    return (
+                      <li key={p.id}>
+                        <a
+                          href={`#${p.id}`}
+                          aria-current={on ? 'page' : undefined}
+                          className={cn(
+                            'flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 text-[13.5px] transition-colors [&_svg]:size-4 [&_svg]:stroke-[1.75]',
+                            on ? 'bg-surface-2 font-medium text-fg [&_svg]:text-fg' : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg [&_svg]:text-fg-subtle',
+                          )}
+                        >
+                          {p.icon}
+                          {p.title}
+                        </a>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ),
+          )}
+        </nav>
+        <div className="min-w-0 max-w-[780px]">
+          {current ? (
+            <div key={current.id} className="animate-rise">
+              <header className="mb-7 flex items-center gap-1.5">
+                <h2 className="text-[24px] font-bold tracking-tight">{current.title}</h2>
+                <InfoTip>{current.summary}</InfoTip>
+              </header>
+              {/* Sections keep their headings for screen readers; the pane title already says it. */}
+              <div className="[&>section>div:first-child]:sr-only [&>div>section>div:first-child]:sr-only">
+                {current.id === 'backups' && (
+                  <div className="flex flex-col gap-5">
+                    <RecoveryKeyCard />
+                    <BackupTargetSection />
+                    <ControlPlaneBackupsCard />
+                  </div>
                 )}
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'flex size-[22px] items-center justify-center rounded-[6px] [&>svg]:size-3.5',
-                    p.id === current?.id ? 'bg-accent-fg/15 text-accent-fg' : 'bg-fg text-bg',
-                  )}
-                >
-                  {p.icon}
-                </span>
-                {p.title}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        {current ? (
-          <div key={current.id} className="mx-auto max-w-[720px] px-10 pt-8 pb-16 animate-rise">
-            <header className="mb-8">
-              <h2 className="text-[22px] font-bold">{current.title}</h2>
-              <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-fg-muted">{current.summary}</p>
-            </header>
-            {/* The sections carry their own headings for screen readers; the pane title says it already. */}
-            <div className="[&>section>div:first-child>h2]:sr-only [&>div>section>div:first-child>h2]:sr-only">
-              {current.id === 'backups' && (
-                <div className="flex flex-col gap-6">
-                  <RecoveryKeyCard />
-                  <BackupTargetSection />
-                  <ControlPlaneBackupsCard />
-                </div>
-              )}
-              {current.id === 'github' && <GitHubSection />}
-              {current.id === 'notifications' && <NotificationsSection />}
-              {current.id === 'tokens' && <ApiTokensSection />}
+                {current.id === 'github' && <GitHubSection />}
+                {current.id === 'notifications' && <NotificationsSection />}
+                {current.id === 'tokens' && <ApiTokensSection />}
+              </div>
             </div>
-          </div>
-        ) : (
-          <EmptyState
-            icon={<ShieldAlert />}
-            title="Owners only"
-            description="Ask an owner of this Servera installation to manage backups, GitHub and notifications."
-          />
-        )}
+          ) : (
+            <EmptyState
+              icon={<ShieldAlert />}
+              title="Owners only"
+              description="Ask an owner of this Servera installation to manage backups, GitHub and notifications."
+            />
+          )}
+        </div>
       </div>
     </div>
   )

@@ -118,7 +118,7 @@ export function NotificationsSection() {
       )}
 
       {d.channels.length > 0 && (
-        <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+        <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
           {d.channels.map((c) => (
             <li key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
               <BellRing className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
@@ -163,12 +163,13 @@ export function NotificationsSection() {
       )}
 
       <form
-        className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
+        className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
         onSubmit={(e) => {
           e.preventDefault()
           create.mutate()
         }}
       >
+        <h3 className="text-[14px] font-semibold">Add a channel</h3>
         <div className="grid grid-cols-[160px_1fr] gap-3">
           <Field label="Type" htmlFor="ch-kind">
             <Select id="ch-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
@@ -218,15 +219,18 @@ export function NotificationsSection() {
       </form>
 
       <form
-        className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
+        className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
         onSubmit={(e) => {
           e.preventDefault()
           saveSMTP.mutate()
         }}
       >
-        <div className="text-[13px] font-medium">
-          SMTP for email channels{' '}
-          {smtp?.configured ? <Badge tone="success">configured: {String(smtp.host)}</Badge> : <Badge>not configured</Badge>}
+        <div className="flex items-center gap-2">
+          <h3 className="text-[14px] font-semibold">Email server</h3>
+          <span className="flex items-center gap-1.5 text-[12.5px] text-fg-muted">
+            <span className={smtp?.configured ? 'size-1.5 rounded-full bg-success' : 'size-1.5 rounded-full bg-fg-subtle'} aria-hidden />
+            {smtp?.configured ? `Using ${String(smtp.host)}` : 'Not set up'}
+          </span>
         </div>
         <div className="grid grid-cols-[1fr_90px_140px] gap-3">
           <Field label="Host" htmlFor="smtp-host">

@@ -133,7 +133,7 @@ function TargetForm({ current }: { current: BackupTarget | null }) {
 
   return (
     <form
-      className="flex flex-col gap-5 rounded-[14px] bg-surface-2/60 p-5"
+      className="flex flex-col gap-5 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate(body())

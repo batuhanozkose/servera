@@ -28,7 +28,7 @@ export function ControlPlaneBackupsCard() {
   })
 
   return (
-    <div className="flex flex-col gap-4 rounded-[14px] bg-surface-2/60 p-5">
+    <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]">
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2 text-fg-muted">
           <Server className="size-4" />
@@ -55,7 +55,7 @@ export function ControlPlaneBackupsCard() {
           No backups yet. The first one runs within a day, or back up now.
         </p>
       ) : (
-        <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+        <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
           {list.data.map((b) => (
             <li key={b.location} className="flex items-center gap-3 px-3 py-2 text-[13px]">
               <time dateTime={b.createdAt} title={absoluteTime(b.createdAt)} className="flex-1">

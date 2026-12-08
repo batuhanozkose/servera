@@ -217,9 +217,23 @@ Discard and Save Changes, and saved settings apply on the next deploy.
 
 ### Settings
 
-macOS System Settings: a list of panes on the left, grouped rows on the right. Panes: General,
-Backups, GitHub, Notifications, API Tokens. Each pane starts with one sentence that says what it
-controls.
+Under the Settings tab, in the same centred column as the home bar: a side list of panes grouped by
+whose settings they are (**Installation**: Backups, GitHub, Notifications; **Your account**: API
+Tokens), and the selected pane as grouped forms. Following Apple's settings guidance (minimal text,
+a description only where the label is not enough) each pane has a title and an (i) for what it
+controls, no paragraph. Every group is the same card (18 px corners, hairline) with a short title
+("Add a channel", "Email server" with its state). API tokens made by `servera login` ("CLI on …")
+fold under their own line, so the tokens someone made on purpose stay in view.
+
+### Servers
+
+Under the Servers tab: one line for the fleet ("2 of 2 servers online"), four tiles for its CPU,
+memory, disk and workloads (value, a meter and its total), then one row per server as a meter list
+(the dataviz form for several ratios, each against its own limit): state and mesh address, CPU,
+memory and disk meters with their figures, workloads, actions. Meters are neutral and turn red only
+past 90 %, with the figure red too. Problems come first (offline, waiting to join, not taking new
+services). A row opens its details: the facts (endpoint, system, Docker, agent, load, last seen) and
+the last 24 hours of CPU, memory and disk as one chart, since they share a unit.
 
 ## Flows
 

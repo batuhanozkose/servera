@@ -31,7 +31,7 @@ export function RecoveryKeyCard() {
     : ''
 
   return (
-    <div className="rounded-xl bg-warning-soft/40 p-5">
+    <div className="rounded-[18px] bg-warning-soft/40 p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_25%,transparent)]">
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
           <KeyRound className="size-4" />

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Plus, Trash2 } from 'lucide-react'
+import { ChevronRight, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
@@ -12,6 +12,7 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
 import { useProjects } from '@/lib/queries'
+import type { APIToken } from '@/lib/types'
 
 /** The signed-in user's API tokens: create (optionally scoped) and revoke. */
 export function ApiTokensSection() {
@@ -26,6 +27,11 @@ export function ApiTokensSection() {
   const [created, setCreated] = useState<string | null>(null)
   const [toRevoke, setToRevoke] = useState<string | null>(null)
   const projectName = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? id.slice(0, 8)
+  // `servera login` makes an unrestricted token per machine, named "CLI on <host>": many of them
+  // are sign-ins, not tokens someone made on purpose, so they fold away under their own heading.
+  const isLogin = (t: APIToken) => /^CLI on /.test(t.name) && !t.role && !t.projects
+  const made = (tokens.data ?? []).filter((t) => !isLogin(t))
+  const logins = (tokens.data ?? []).filter(isLogin)
 
   const create = useMutation({
     mutationFn: () => api.createToken({ name: name.trim(), role, projects: scope, expiresInDays: Number(days) || 0 }),
@@ -64,25 +70,20 @@ export function ApiTokensSection() {
         <ErrorState message={errorMessage(tokens.error)} />
       ) : (
         tokens.data.length > 0 && (
-          <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
-            {tokens.data.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
-                <KeyRound className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{t.name}</div>
-                  <div className="text-xs text-fg-subtle">
-                    <code>{t.prefix}…</code> ·{' '}
-                    {t.projects ? t.projects.map(projectName).join(', ') : 'all projects'} · {t.role ?? 'your role'} · last used{' '}
-                    {t.lastUsedAt ? relativeTime(t.lastUsedAt) : 'never'}
-                    {t.expiresAt && ` · expires ${new Date(t.expiresAt).toLocaleDateString()}`}
-                  </div>
+          <div className="flex flex-col gap-3">
+            {made.length > 0 && <TokenList tokens={made} projectName={projectName} onRevoke={setToRevoke} />}
+            {logins.length > 0 && (
+              <details className="group">
+                <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-[10px] px-2 text-[13px] text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                  {logins.length} {logins.length === 1 ? 'sign-in' : 'sign-ins'} from <code className="font-mono text-[12px]">servera login</code>
+                </summary>
+                <div className="mt-2">
+                  <TokenList tokens={logins} projectName={projectName} onRevoke={setToRevoke} />
                 </div>
-                <IconButton size="sm" label={`Revoke ${t.name}`} onClick={() => setToRevoke(t.id)}>
-                  <Trash2 className="size-3.5" />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
+              </details>
+            )}
+          </div>
         )
       )}
       {created && (
@@ -93,7 +94,7 @@ export function ApiTokensSection() {
       )}
       {adding ? (
         <form
-          className="flex flex-col gap-3 rounded-[12px] bg-surface-2/60 p-3"
+          className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]"
           onSubmit={(e) => {
             e.preventDefault()
             create.mutate()
@@ -161,5 +162,36 @@ export function ApiTokensSection() {
         onConfirm={() => toRevoke && revoke.mutate(toRevoke)}
       />
     </section>
+  )
+}
+
+function TokenList({
+  tokens,
+  projectName,
+  onRevoke,
+}: {
+  tokens: APIToken[]
+  projectName: (id: string) => string
+  onRevoke: (id: string) => void
+}) {
+  return (
+    <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
+      {tokens.map((t) => (
+        <li key={t.id} className="group flex items-center gap-3.5 px-4 py-3 text-[13px]">
+          <KeyRound className="size-4 shrink-0 text-fg-subtle" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-medium">{t.name}</div>
+            <div className="mt-0.5 truncate text-[12px] text-fg-muted">
+              <code className="font-mono">{t.prefix}…</code> · {t.projects ? t.projects.map(projectName).join(', ') : 'all projects'} ·{' '}
+              {t.role ?? 'your role'}
+            </div>
+          </div>
+          <span className="w-32 text-right text-[12px] text-fg-subtle">{t.lastUsedAt ? `Used ${relativeTime(t.lastUsedAt)}` : 'Never used'}</span>
+          <IconButton size="sm" label={`Revoke ${t.name}`} onClick={() => onRevoke(t.id)} className="opacity-60 group-hover:opacity-100">
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        </li>
+      ))}
+    </ul>
   )
 }

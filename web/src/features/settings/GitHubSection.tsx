@@ -78,7 +78,7 @@ export function GitHubSection() {
       ) : status.isError ? (
         <ErrorState message={errorMessage(status.error)} onRetry={() => void status.refetch()} />
       ) : !status.data.configured ? (
-        <div className="flex flex-col gap-4 rounded-[14px] bg-surface-2/60 p-5">
+        <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2">
               <Github className="size-4" />
@@ -109,7 +109,7 @@ export function GitHubSection() {
           </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-4 rounded-[14px] bg-surface-2/60 p-5">
+        <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2">
               <Github className="size-4" />
@@ -136,7 +136,7 @@ export function GitHubSection() {
                 Not installed on any account yet. Install it to give Servera access to repositories.
               </p>
             ) : (
-              <ul className="divide-y divide-border rounded-[12px] bg-surface-2/60">
+              <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
                 {status.data.installations?.map((i) => (
                   <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
                     <span className="flex-1 font-medium">{i.account}</span>
