@@ -280,18 +280,75 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 		logf("system", "Copied WAL segments from the running database")
 	}
 
-	// Recovery to a time stops at the first commit after it; if the WAL has no commit after
-	// the target, Postgres refuses to start. Read the newest commit time from the WAL and
-	// replay to the end instead when the target is at or after it.
+	// The WAL must run unbroken from the base backup's start segment: replay stops at the
+	// first segment it cannot fetch. A segment can be missed while the archive is copied (the
+	// shipper moves archived files into .shipped meanwhile) or be absent off-site, so a gap is
+	// fetched again from the source by name; what is still missing decides how far recovery
+	// can really go.
+	listWAL := func() []string {
+		var b bytes.Buffer
+		_, _ = r.execIn(ctx, created.ID, []string{"sh", "-c", `ls -1 "$1"`, "sh", restoreWAL}, nil, &b, io.Discard)
+		return strings.Fields(b.String())
+	}
+	var startBuf bytes.Buffer
+	_, _ = r.execIn(ctx, created.ID, []string{"sh", "-c",
+		`sed -n 's/^START WAL LOCATION: .*(file \([0-9A-F]*\)).*/\1/p' "$1/backup_label" 2>/dev/null`, "sh", req.PGData}, nil, &startBuf, io.Discard)
+	start := strings.TrimSpace(startBuf.String())
+	if start == "" { // no backup_label: start at the oldest segment there is
+		for _, n := range listWAL() {
+			if walSegmentName.MatchString(n) && (start == "" || n < start) {
+				start = n
+			}
+		}
+	}
+	lastSeg, missing := walRun(listWAL(), start)
+	if len(missing) > 0 && req.SourceContainer != "" {
+		for _, m := range missing {
+			var seg bytes.Buffer
+			code, err := r.execIn(ctx, req.SourceContainer, []string{"sh", "-c",
+				`f="$1/$2"; [ -f "$f" ] || f="$1/.shipped/$2"; cat "$f"`, "sh", req.SourceArchiveDir, m}, nil, &seg, io.Discard)
+			if err != nil || code != 0 || seg.Len() == 0 {
+				continue
+			}
+			if err := sh(`cat > "$1/$2"`, &seg, restoreWAL, m); err != nil {
+				return nil, fmt.Errorf("copy WAL segment %s: %w", m, err)
+			}
+		}
+		lastSeg, missing = walRun(listWAL(), start)
+	}
+	if lastSeg == "" {
+		return nil, fmt.Errorf("WAL segment %s, where the base backup starts, is not in the archive; restore from a newer base backup", start)
+	}
+	if len(missing) > 0 {
+		logf("system", fmt.Sprintf("WAL segment %s is missing from the archive: recovery can replay up to the end of %s, and no further", missing[0], lastSeg))
+	}
+
+	// Recovery to a time stops at the first commit after it; if the replayable WAL has no
+	// commit after the target, Postgres refuses to start. Read the newest commit in the
+	// unbroken run and replay to its end instead when the target is at or after it.
 	if !req.ToEnd {
+		tl, n, _ := walOrdinal(lastSeg)
+		tail := []string{"sh", "-c",
+			`cd "$1" && shift && for f in "$@"; do [ -f "$f" ] && pg_waldump "$f" 2>/dev/null; done | sed -n 's/.*desc: COMMIT \([0-9-]* [0-9:.]*\) UTC.*/\1/p' | tail -1`,
+			"sh", restoreWAL}
+		for i := uint64(2); ; i-- {
+			if n >= i {
+				tail = append(tail, walName(tl, n-i))
+			}
+			if i == 0 {
+				break
+			}
+		}
 		var last bytes.Buffer
-		_, _ = r.execIn(ctx, created.ID, []string{"sh", "-c",
-			`cd "$1" && for f in $(ls -1 | grep -E '^[0-9A-F]{24}$' | sort | tail -3); do pg_waldump "$f" 2>/dev/null; done | sed -n 's/.*desc: COMMIT \([0-9-]* [0-9:.]*\) UTC.*/\1/p' | tail -1`,
-			"sh", restoreWAL}, nil, &last, io.Discard)
+		_, _ = r.execIn(ctx, created.ID, tail, nil, &last, io.Discard)
 		lastCommit, perr := time.Parse("2006-01-02 15:04:05.999999", strings.TrimSpace(last.String()))
 		if perr != nil || !target.Before(lastCommit) {
 			req.ToEnd = true
-			logf("system", "The target is at or after the newest archived commit; replaying all archived WAL")
+			if perr == nil && len(missing) > 0 {
+				logf("system", fmt.Sprintf("The newest replayable commit is %s UTC, before the target: restoring to it", lastCommit.Format("2006-01-02 15:04:05")))
+			} else {
+				logf("system", "The target is at or after the newest archived commit; replaying all archived WAL")
+			}
 		}
 	}
 

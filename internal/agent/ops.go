@@ -341,10 +341,15 @@ func (r *Runtime) execIn(ctx context.Context, containerName string, cmd []string
 		return -1, err
 	}
 	defer att.Close()
+	// A failure while reading stdin (a producer that died half-way, as a tar of a file that
+	// vanished) must fail the command: the command itself only sees a short input and may
+	// well exit 0 with half the data.
+	fed := make(chan error, 1)
 	if stdin != nil {
 		go func() {
-			_, _ = io.Copy(att.Conn, stdin)
+			_, err := io.Copy(att.Conn, stdin)
 			_ = att.CloseWrite()
+			fed <- err
 		}()
 	}
 	if _, err := stdcopy.StdCopy(stdout, stderr, att.Reader); err != nil {
@@ -353,6 +358,15 @@ func (r *Runtime) execIn(ctx context.Context, containerName string, cmd []string
 	insp, err := r.docker.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
 	if err != nil {
 		return -1, err
+	}
+	if stdin != nil && insp.ExitCode == 0 {
+		select {
+		case err := <-fed:
+			if err != nil {
+				return -1, fmt.Errorf("feeding the command its input: %w", err)
+			}
+		case <-time.After(10 * time.Second): // the command finished without reading it all
+		}
 	}
 	return insp.ExitCode, nil
 }

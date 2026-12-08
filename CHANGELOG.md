@@ -46,6 +46,13 @@ How to write an entry:
 
 ### Fixed
 
+- A point-in-time restore could miss a WAL segment the archive was moving at that moment, and the
+  restored database then failed to start, again on every restart. Restores now check that the WAL is
+  unbroken, fetch a missing segment again, and if one is gone for good, restore to the last
+  transaction before it and say so. Copying data into a container now fails when its source fails
+  half-way, instead of passing on a short copy.
+- A project whose database fails to start can be deleted: the dialog explains why the final backup
+  failed and offers Delete Without Backup (recorded in the audit log).
 - Imported custom domains no longer show as working before their DNS points at Servera.
 
 ### Upgrade notes

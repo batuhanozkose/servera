@@ -185,8 +185,8 @@ export const api = {
   updateProject: (id: UUID, input: { name?: string; description?: string }) =>
     request<Project>('PATCH', `/projects/${id}`, { body: input }),
   setFavorite: (id: UUID, on: boolean) => request<void>(on ? 'PUT' : 'DELETE', `/projects/${id}/favorite`),
-  deleteProject: (id: UUID, confirmName: string) =>
-    request<void>('DELETE', `/projects/${id}`, { body: { confirmName } }),
+  deleteProject: (id: UUID, confirmName: string, skipFinalBackup = false) =>
+    request<void>('DELETE', `/projects/${id}`, { body: { confirmName, skipFinalBackup } }),
   createEnvironment: (projectId: UUID, input: { name: string; from?: UUID }) =>
     request<Environment>('POST', `/projects/${projectId}/environments`, { body: input }),
   canvas: (projectId: UUID, environmentId: UUID) =>

@@ -62,7 +62,10 @@ base backup and now, and click **Restore to new database**. Servera:
 1. creates a new Postgres service next to the original, with the same credentials;
 2. extracts the newest base backup taken before that time (from the node, or from off-site storage
    when the node's copy is gone) and verifies its checksum;
-3. collects the WAL (from the running database's archive and from off-site storage);
+3. collects the WAL (from the running database's archive and from off-site storage) and checks that
+   it runs unbroken from the base backup on: replay stops at the first missing segment, so a gap is
+   fetched again by name, and if it cannot be filled the restore says so and ends at the last
+   transaction before it instead of failing;
 4. starts Postgres, which replays the WAL up to the chosen time and then becomes a normal, writable
    database.
 

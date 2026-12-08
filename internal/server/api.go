@@ -633,6 +633,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		ConfirmName string `json:"confirmName"`
+		// SkipFinalBackup deletes even when a database cannot be backed up first (one that
+		// crashes on start, for example). Only sent after the person saw why the backup failed.
+		SkipFinalBackup bool `json:"skipFinalBackup"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	if in.ConfirmName != p.Name {
@@ -640,15 +643,22 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Final backups of every database before anything stops.
+	var audit map[string]any
 	if err := s.finalBackups(r.Context(), p.ID); err != nil {
-		writeError(w, http.StatusConflict, "final backup failed, nothing was deleted: "+err.Error())
-		return
+		if !in.SkipFinalBackup {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error":             "final backup failed, nothing was deleted: " + err.Error(),
+				"finalBackupFailed": true,
+			})
+			return
+		}
+		audit = map[string]any{"skippedFinalBackup": err.Error()}
 	}
 	if err := s.store.SoftDeleteProject(r.Context(), p.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(r, &p.ID, "project.delete", "project", &p.ID, nil)
+	s.audit(r, &p.ID, "project.delete", "project", &p.ID, audit)
 	go s.reconcileBuckets(context.Background()) // revoke its buckets' keys now
 	s.hub.PushAll(r.Context())
 	w.WriteHeader(http.StatusNoContent)
@@ -673,6 +683,9 @@ func (s *Server) finalBackups(ctx context.Context, projectID uuid.UUID) error {
 				continue // not running, nothing to back up beyond the volume, which is kept
 			}
 			if _, err := s.runBackup(ctx, sv.ID, e.ID, "pre-delete"); err != nil {
+				if strings.Contains(err.Error(), "is restarting") {
+					return fmt.Errorf("%s (%s) keeps restarting because it fails to start, so it cannot be backed up", sv.Name, e.Name)
+				}
 				return fmt.Errorf("%s (%s): %w", sv.Name, e.Name, err)
 			}
 		}

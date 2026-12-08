@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { api } from '@/lib/api'
+import { api, errorMessage, isApiError } from '@/lib/api'
 import { keys, useCanvas } from '@/lib/queries'
 import type { CanvasService, Project } from '@/lib/types'
 import { SectionHeader } from './SettingsPage'
@@ -26,10 +26,20 @@ export function DangerSection({ project, environmentId }: { project: Project; en
       toast.success(`${s.service.name} removed`)
     },
   })
+  // When a database cannot be backed up first (it crashes on start, say), deleting stops and says
+  // why; the person can then delete without that backup, knowingly.
+  const [backupFailed, setBackupFailed] = useState<string | null>(null)
   const deleteProject = useMutation({
-    mutationFn: () => api.deleteProject(project.id, project.name),
+    mutationFn: (skipFinalBackup: boolean) => api.deleteProject(project.id, project.name, skipFinalBackup),
+    meta: { silent: true },
+    onError: (err) => {
+      if (isApiError(err) && err.status === 409 && err.message.startsWith('final backup failed')) {
+        setBackupFailed(err.message.replace(/^final backup failed, nothing was deleted: /, ''))
+      }
+    },
     onSuccess: () => {
       setDeleting(false)
+      setBackupFailed(null)
       void qc.invalidateQueries({ queryKey: keys.projects })
       toast.success(`${project.name} deleted`)
       void navigate({ to: '/' })
@@ -81,15 +91,36 @@ export function DangerSection({ project, environmentId }: { project: Project; en
       />
       <ConfirmDialog
         open={deleting}
-        onOpenChange={setDeleting}
+        onOpenChange={(o) => {
+          setDeleting(o)
+          if (!o) {
+            setBackupFailed(null)
+            deleteProject.reset()
+          }
+        }}
         title={`Delete ${project.name}?`}
-        description="Running databases are backed up first. This cannot be undone from the dashboard."
-        confirmLabel="Delete Project"
+        description={
+          backupFailed
+            ? 'A database could not be backed up first, so nothing was deleted. You can delete the project without that final backup; earlier backups are kept.'
+            : 'Running databases are backed up first. This cannot be undone from the dashboard.'
+        }
+        confirmLabel={backupFailed ? 'Delete Without Backup' : 'Delete Project'}
         confirmText={project.name}
         danger
         loading={deleteProject.isPending}
-        onConfirm={() => deleteProject.mutate()}
-      />
+        onConfirm={() => deleteProject.mutate(backupFailed !== null)}
+      >
+        {backupFailed && (
+          <p className="rounded-[10px] bg-danger-soft/40 p-3 text-left text-[12.5px] [overflow-wrap:anywhere] text-danger" role="alert">
+            {backupFailed}
+          </p>
+        )}
+        {deleteProject.error && !backupFailed && (
+          <p className="text-[12.5px] text-danger" role="alert">
+            {errorMessage(deleteProject.error)}
+          </p>
+        )}
+      </ConfirmDialog>
     </>
   )
 }
