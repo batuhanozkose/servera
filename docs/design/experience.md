@@ -46,10 +46,11 @@ everywhere ("Deploy", never "Ship" in one place and "Release" in another).
 
 ```
 Window
-├── Sidebar                      what exists
-│   ├── Projects                 every project, with its state
+├── Sidebar                      places
+│   ├── Projects                 every project (a count when some need attention)
 │   ├── Servers                  the machines Servera runs on
-│   └── Settings                 the installation
+│   ├── Settings                 the installation
+│   └── Favorites                starred projects, when there are any
 ├── Content                      the selected place
 └── Inspector (when relevant)    the selected thing inside it
 ```
@@ -103,11 +104,19 @@ Project window
 - The chrome (top bar and rail) sits on the subtle background; the panel is the page background
   with a hairline border and 16 px corners, so the place reads as one sheet.
 
-### Overview (home)
+### Projects (home)
 
-When no project is open, the content area is the **Overview**: every project as a tile with its
-state sentence and its services' dots, newest activity first. It answers "is everything fine?" in
-one look. An empty installation shows the first step instead (see *First run*).
+When no project is open, the content area is **Projects**. A header with the title, a search field
+(`/`; it matches project, description and service names) and **New** (New Project, Import from
+Railway). Under it: the count, a "N need attention" chip that filters to them, the sort (Recent
+Activity, Name, Date Created) and a grid / list switch; sort and view are remembered.
+
+Each project is a card: its name and description, a star, a small canvas (dotted, like the real one)
+with a tile per service in its logo (a red dot when it failed, an amber pulsing dot while it
+deploys), and a footer with the environment that matters, "production · 4/4 online" or what is
+wrong where ("staging · 1 failed"), "+1" for other environments, and when it last changed. The
+list view shows the same facts as rows. Starred projects (kept in the browser) lead both views and
+the sidebar. An empty installation shows the first step instead (see *First run*).
 
 ### Project
 

@@ -50,6 +50,17 @@ export interface ProjectListItem extends Project {
     trigger?: string
     at?: string
   }> | null
+  /** Each environment with its own counts, oldest first. */
+  environments: EnvironmentSummary[] | null
+}
+
+export interface EnvironmentSummary {
+  id: UUID
+  name: string
+  services: number
+  running: number
+  deploying: number
+  failing: number
 }
 
 export interface Environment {

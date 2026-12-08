@@ -472,14 +472,17 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		Deploying int              `json:"deploying"`
 		Failing   int              `json:"failing"`
 		Preview   []ServicePreview `json:"preview"`
+		// Each environment with its own counts, for "production · 4/4 online".
+		Environments []EnvironmentSummary `json:"environments"`
 	}
 	states := s.store.ProjectStates(r.Context())
+	envs := s.store.ProjectEnvironments(r.Context())
 	previews := s.store.ProjectPreviews(r.Context())
 	out := make([]projectOut, 0, len(ps))
 	for _, p := range ps {
 		svcs, _ := s.store.ListServices(r.Context(), p.ID)
 		st := states[p.ID]
-		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2], Preview: previews[p.ID]})
+		out = append(out, projectOut{Project: p, Services: len(svcs), Running: st[0], Deploying: st[1], Failing: st[2], Preview: previews[p.ID], Environments: envs[p.ID]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

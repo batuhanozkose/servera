@@ -400,6 +400,47 @@ func (s *Store) ProjectPreviews(ctx context.Context) map[uuid.UUID][]ServicePrev
 	return out
 }
 
+// EnvironmentSummary is one environment of a project on the projects page: how many services
+// it has and how their latest deployments there stand.
+type EnvironmentSummary struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	Services  int       `json:"services"`
+	Running   int       `json:"running"`
+	Deploying int       `json:"deploying"`
+	Failing   int       `json:"failing"`
+}
+
+// ProjectEnvironments summarises every live environment of every project, oldest first.
+func (s *Store) ProjectEnvironments(ctx context.Context) map[uuid.UUID][]EnvironmentSummary {
+	out := map[uuid.UUID][]EnvironmentSummary{}
+	rows, err := s.db.Query(ctx, `SELECT e.project_id, e.id, e.name,
+		count(i.service_id),
+		count(*) FILTER (WHERE d.status='active'),
+		count(*) FILTER (WHERE d.status IN ('queued','building','deploying')),
+		count(*) FILTER (WHERE d.status IN ('failed','crashed'))
+		FROM environments e
+		LEFT JOIN (service_instances si JOIN services sv ON sv.id=si.service_id AND sv.deleted_at IS NULL) i
+			ON i.environment_id=e.id
+		LEFT JOIN LATERAL (SELECT status FROM deployments
+			WHERE service_id=i.service_id AND environment_id=e.id ORDER BY created_at DESC LIMIT 1) d ON true
+		WHERE e.deleted_at IS NULL
+		GROUP BY e.project_id, e.id, e.name, e.created_at
+		ORDER BY e.created_at`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid uuid.UUID
+		var e EnvironmentSummary
+		if rows.Scan(&pid, &e.ID, &e.Name, &e.Services, &e.Running, &e.Deploying, &e.Failing) == nil {
+			out[pid] = append(out[pid], e)
+		}
+	}
+	return out
+}
+
 // ProjectStates counts, per project, the services whose latest deployment is running, in
 // progress, or failed/crashed, across live environments.
 func (s *Store) ProjectStates(ctx context.Context) map[uuid.UUID][3]int {

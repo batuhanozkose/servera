@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Check, Download, Keyboard, LayoutGrid, LogOut, Monitor, Moon, Plus, Server, Settings, Sun } from 'lucide-react'
+import { Check, Keyboard, LayoutGrid, LogOut, Monitor, Moon, Server, Settings, Star, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { StatusDot } from '@/components/ui/Badge'
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { ImportRailwayDialog } from '@/features/projects/ImportRailwayDialog'
 import { NewProjectDialog } from '@/features/projects/NewProjectDialog'
 import { api } from '@/lib/api'
+import { useFavorites } from '@/lib/favorites'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
 import { projectState } from '@/lib/projectState'
@@ -72,11 +73,7 @@ export function AppShell() {
         >
           Skip to content
         </a>
-        <Sidebar
-          onNewProject={() => setNewOpen(true)}
-          onImport={() => setImportOpen(true)}
-          onShortcuts={() => setShortcutsOpen(true)}
-        />
+        <Sidebar onShortcuts={() => setShortcutsOpen(true)} />
         <div className="relative flex min-w-0 flex-1 flex-col">
           {/* The content's toolbar: pages put their title and actions here; it hides when empty. */}
           <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4 [&:not(:has(div>*))]:hidden">
@@ -93,107 +90,75 @@ export function AppShell() {
   )
 }
 
-function Sidebar({
-  onNewProject,
-  onImport,
-  onShortcuts,
-}: {
-  onNewProject: () => void
-  onImport: () => void
-  onShortcuts: () => void
-}) {
+function Sidebar({ onShortcuts }: { onShortcuts: () => void }) {
   const me = useQuery(meQuery)
   const isOwner = me.data?.workspaces.some((w) => w.role === 'owner') ?? false
   const projects = useProjects()
+  const favorites = useFavorites()
   const nodes = useNodes(30_000)
   const offline = nodes.data?.filter((n) => !n.online).length ?? 0
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const starred = (projects.data ?? []).filter((p) => favorites.has(p.id))
+  const attention = (projects.data ?? []).filter((p) => p.failing > 0).length
 
   return (
-    <nav
-      aria-label="Sidebar"
-      className="flex w-[244px] shrink-0 flex-col border-r border-border bg-bg-subtle/80 backdrop-blur-xl"
-    >
+    <nav aria-label="Sidebar" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-bg-subtle/80 backdrop-blur-xl">
       <div className="flex h-[52px] shrink-0 items-center px-4">
-        <Link to="/" aria-label="Servera overview" className="rounded-md">
+        <Link to="/" aria-label="Servera projects" className="rounded-md">
           <Logo />
         </Link>
       </div>
 
-      <div className="px-2.5">
+      <div className="flex flex-col gap-0.5 px-2.5 pt-1">
         <SidebarLink to="/" active={path === '/'} icon={<LayoutGrid />}>
-          Overview
+          <span className="flex-1">Projects</span>
+          {attention > 0 && (
+            <span
+              className="rounded-full bg-danger-soft px-1.5 text-[11px] font-semibold text-danger tabular-nums"
+              title={`${attention} need attention`}
+            >
+              {attention}
+            </span>
+          )}
         </SidebarLink>
-      </div>
-
-      <div className="mt-5 flex items-center justify-between px-[18px] pb-1">
-        <h2 className="text-[11px] font-semibold text-fg-subtle">Projects</h2>
-        <MenuRoot>
-          <MenuTrigger
-            aria-label="Add a project"
-            className="-mr-1 inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-3 hover:text-fg"
-          >
-            <Plus className="size-3.5" />
-          </MenuTrigger>
-          <MenuContent align="end">
-            <MenuItem icon={<Plus />} onSelect={onNewProject}>
-              New Project…
-            </MenuItem>
-            <MenuItem icon={<Download />} onSelect={onImport}>
-              Import from Railway…
-            </MenuItem>
-          </MenuContent>
-        </MenuRoot>
-      </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
-        {projects.data?.map((p) => {
-          const state = projectState(p)
-          const active = path.startsWith(`/projects/${p.id}`)
-          return (
-            <li key={p.id}>
-              <Link
-                to="/projects/$projectId"
-                params={{ projectId: p.id }}
-                search={{}}
-                title={`${p.name} · ${state.label}`}
-                className={cn(
-                  'flex h-[30px] items-center gap-2 rounded-[7px] px-2 text-[13px] transition-colors',
-                  active ? 'bg-accent text-accent-fg' : 'text-fg hover:bg-surface-3/70',
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'flex size-[18px] shrink-0 items-center justify-center rounded-[5px] text-[10px] font-semibold',
-                    active ? 'bg-accent-fg/15 text-accent-fg' : 'bg-surface-3 text-fg-muted',
-                  )}
-                >
-                  {p.name.slice(0, 1).toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {!state.quiet && <StatusDot info={state} className="size-[7px] [&>span]:size-[7px]" />}
-                <span className="sr-only">{state.label}</span>
-              </Link>
-            </li>
-          )
-        })}
-        {projects.data?.length === 0 && (
-          <li className="px-2 py-1 text-[12px] text-fg-subtle">No projects yet</li>
-        )}
-      </ul>
-
-      <div className="border-t border-border px-2.5 py-2">
         <SidebarLink to="/nodes" active={path.startsWith('/nodes')} icon={<Server />}>
           <span className="flex-1">Servers</span>
-          {offline > 0 && (
-            <StatusDot info={{ label: 'Offline', tone: 'danger', busy: false }} className="size-[7px] [&>span]:size-[7px]" />
-          )}
+          {offline > 0 && <StatusDot info={{ label: 'Offline', tone: 'danger', busy: false }} className="size-[7px] [&>span]:size-[7px]" />}
         </SidebarLink>
         {isOwner && (
           <SidebarLink to="/settings" active={path.startsWith('/settings')} icon={<Settings />}>
             Settings
           </SidebarLink>
         )}
+      </div>
+
+      {starred.length > 0 && (
+        <>
+          <h2 className="mt-6 px-[18px] pb-1.5 text-[11px] font-semibold text-fg-subtle">Favorites</h2>
+          <ul className="min-h-0 overflow-y-auto px-2.5">
+            {starred.map((p) => {
+              const state = projectState(p)
+              return (
+                <li key={p.id}>
+                  <Link
+                    to="/projects/$projectId"
+                    params={{ projectId: p.id }}
+                    search={{}}
+                    title={`${p.name} · ${state.label}`}
+                    className="flex h-[30px] items-center gap-2 rounded-[7px] px-2 text-[13px] text-fg transition-colors hover:bg-surface-3/70"
+                  >
+                    <Star className="size-3.5 shrink-0 fill-current text-fg-subtle" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                    {!state.quiet && <StatusDot info={state} className="size-[7px] [&>span]:size-[7px]" />}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+
+      <div className="mt-auto border-t border-border px-2.5 py-2">
         <AccountMenu onShortcuts={onShortcuts} />
       </div>
     </nav>
@@ -217,7 +182,7 @@ function SidebarLink({
       aria-current={active ? 'page' : undefined}
       className={cn(
         'flex h-[30px] items-center gap-2 rounded-[7px] px-2 text-[13px] transition-colors [&>svg]:size-4',
-        active ? 'bg-accent text-accent-fg [&>svg]:text-accent-fg' : 'text-fg hover:bg-surface-3/70 [&>svg]:text-fg-muted',
+        active ? 'bg-surface-3 font-medium text-fg [&>svg]:text-fg' : 'text-fg-muted hover:bg-surface-3/60 hover:text-fg [&>svg]:text-fg-subtle',
       )}
     >
       {icon}
