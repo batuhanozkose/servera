@@ -386,8 +386,8 @@ export const api = {
 
   // GitHub App
   github: () => request<GitHubStatus>('GET', '/github'),
-  githubManifest: (organization?: string) =>
-    request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '' } }),
+  githubManifest: (organization?: string, returnTo?: 'welcome' | 'settings') =>
+    request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '', returnTo } }),
   githubDisconnect: () => request<void>('DELETE', '/github'),
   githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
 

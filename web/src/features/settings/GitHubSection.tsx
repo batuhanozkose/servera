@@ -43,11 +43,13 @@ export function GitHubSection() {
     else if (result === 'invalid-state') toast.error('The GitHub link expired. Start again from this page.')
     params.delete('github')
     const q = params.toString()
-    window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : ''))
+    window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
   }, [])
 
   const create = useMutation({
-    mutationFn: () => api.githubManifest(org.trim() || undefined),
+    // GitHub sends the browser back to where this started: a welcome step or Settings.
+    mutationFn: () =>
+      api.githubManifest(org.trim() || undefined, window.location.pathname.startsWith('/welcome') ? 'welcome' : 'settings'),
     meta: { silent: true },
     onSuccess: (m) => postManifest(m.url, m.manifest),
     onError: (err) => toast.error(errorMessage(err)),

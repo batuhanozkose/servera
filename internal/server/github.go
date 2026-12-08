@@ -68,7 +68,7 @@ type ghClient struct {
 	http *http.Client
 
 	mu        sync.Mutex
-	states    map[string]time.Time // manifest flow CSRF states
+	states    map[string]githubFlow // manifest and installation flow states
 	tokens    map[int64]cachedToken
 	installs  []githubInstallation
 	installAt time.Time
@@ -80,7 +80,7 @@ type cachedToken struct {
 }
 
 func newGHClient(s *Server) *ghClient {
-	return &ghClient{srv: s, http: &http.Client{Timeout: 30 * time.Second}, states: map[string]time.Time{}, tokens: map[int64]cachedToken{}}
+	return &ghClient{srv: s, http: &http.Client{Timeout: 30 * time.Second}, states: map[string]githubFlow{}, tokens: map[int64]cachedToken{}}
 }
 
 func (g *ghClient) app(ctx context.Context) (*githubApp, error) {
@@ -364,17 +364,11 @@ func (s *Server) githubManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Organization string `json:"organization"`
+		// ReturnTo is where the flow started, "welcome" or "settings": the browser comes back there.
+		ReturnTo string `json:"returnTo"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
-	state := hex.EncodeToString(randomBytes(16))
-	s.github.mu.Lock()
-	for k, t := range s.github.states {
-		if time.Since(t) > time.Hour {
-			delete(s.github.states, k)
-		}
-	}
-	s.github.states[state] = time.Now()
-	s.github.mu.Unlock()
+	state := s.github.newFlow(in.ReturnTo)
 
 	base := s.publicURL()
 	host := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
@@ -415,13 +409,10 @@ func (s *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, errForbidden)
 		return
 	}
-	code, state := r.URL.Query().Get("code"), r.URL.Query().Get("state")
-	s.github.mu.Lock()
-	t, ok := s.github.states[state]
-	delete(s.github.states, state)
-	s.github.mu.Unlock()
-	if !ok || time.Since(t) > time.Hour || code == "" {
-		http.Redirect(w, r, "/settings?github=invalid-state", http.StatusFound)
+	code := r.URL.Query().Get("code")
+	flow, ok := s.github.takeFlow(r.URL.Query().Get("state"))
+	if !ok || code == "" {
+		http.Redirect(w, r, githubReturn("", "invalid-state"), http.StatusFound)
 		return
 	}
 	var res struct {
@@ -439,7 +430,7 @@ func (s *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := s.github.do(r.Context(), http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", "", nil, &res); err != nil {
 		s.log.Error("github manifest conversion", "err", err)
-		http.Redirect(w, r, "/settings?github=error", http.StatusFound)
+		http.Redirect(w, r, githubReturn(flow.returnTo, "error"), http.StatusFound)
 		return
 	}
 	app := githubApp{ID: res.ID, Slug: res.Slug, Name: res.Name, Owner: res.Owner.Login, HTMLURL: res.HTMLURL,
@@ -449,14 +440,56 @@ func (s *Server) githubManifestCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, nil, "github.app.create", "settings", nil, map[string]string{"slug": app.Slug, "owner": app.Owner})
-	// Continue straight to installing the app on the owner's account.
-	http.Redirect(w, r, "https://github.com/apps/"+url.PathEscape(app.Slug)+"/installations/new", http.StatusFound)
+	// Continue straight to installing the app on the owner's account. GitHub hands the state back
+	// to the setup URL, so the browser returns to where the flow started.
+	next := s.github.newFlow(flow.returnTo)
+	http.Redirect(w, r, "https://github.com/apps/"+url.PathEscape(app.Slug)+"/installations/new?state="+next, http.StatusFound)
 }
 
-// githubSetup is where GitHub sends the browser after the app was installed or changed.
+// githubSetup is where GitHub sends the browser after the app was installed or changed. A change
+// made later on GitHub (repository access) carries no state and lands on Settings → GitHub.
 func (s *Server) githubSetup(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.github.installations(r.Context(), true)
-	http.Redirect(w, r, "/settings?github=installed", http.StatusFound)
+	flow, _ := s.github.takeFlow(r.URL.Query().Get("state"))
+	http.Redirect(w, r, githubReturn(flow.returnTo, "installed"), http.StatusFound)
+}
+
+// githubFlow is one browser trip through GitHub: when it started and where it comes back to.
+type githubFlow struct {
+	at       time.Time
+	returnTo string
+}
+
+// newFlow starts a trip through GitHub and returns its state, which GitHub hands back.
+func (c *ghClient) newFlow(returnTo string) string {
+	state := hex.EncodeToString(randomBytes(16))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, f := range c.states {
+		if time.Since(f.at) > time.Hour {
+			delete(c.states, k)
+		}
+	}
+	c.states[state] = githubFlow{at: time.Now(), returnTo: returnTo}
+	return state
+}
+
+// takeFlow ends a trip: a state is good once, within the hour.
+func (c *ghClient) takeFlow(state string) (githubFlow, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, ok := c.states[state]
+	delete(c.states, state)
+	return f, ok && state != "" && time.Since(f.at) <= time.Hour
+}
+
+// githubReturn is the page a trip through GitHub comes back to, with its result for the page to
+// show: the welcome step it started from, or Settings → GitHub.
+func githubReturn(returnTo, result string) string {
+	if returnTo == "welcome" {
+		return "/welcome?step=github&github=" + url.QueryEscape(result)
+	}
+	return "/settings?github=" + url.QueryEscape(result) + "#github"
 }
 
 func (s *Server) githubDisconnect(w http.ResponseWriter, r *http.Request) {
