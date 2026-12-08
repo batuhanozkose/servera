@@ -1,0 +1,377 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/net/publicsuffix"
+)
+
+// Domain checks: where a domain's DNS points and whether a certificate answers for it, so the
+// dashboard says whether a domain really works (an imported custom domain usually still points
+// at its old host) and which records to create. Routing never waits for this: a domain is
+// routed as soon as it is added, so the first request after the DNS change already works.
+
+// Domain check states, from least to most working.
+const (
+	DNSUnchecked = "unchecked" // not looked at yet
+	DNSLocal     = "local"     // served without a public certificate (.localhost, internal TLS)
+	DNSMissing   = "missing"   // no A/AAAA record at all
+	DNSElsewhere = "elsewhere" // resolves to addresses that are not this installation's
+	DNSProxied   = "proxied"   // behind Cloudflare's proxy: the origin cannot be seen from outside
+	DNSReady     = "ready"     // points here; no valid certificate answered yet
+	DNSLive      = "live"      // points here and a valid certificate answered
+	DNSError     = "error"     // the lookup itself failed (resolver unreachable)
+)
+
+// DomainDNS is the result of a check.
+type DomainDNS struct {
+	State string `json:"state"`
+	// Detail says what was found, or what failed, in a sentence.
+	Detail string `json:"detail"`
+	// Found lists the records seen ("CNAME api.up.railway.app.", "A 203.0.113.7").
+	Found []string `json:"found"`
+	// Provider names a known host the records point at (Railway, Cloudflare, …).
+	Provider      string     `json:"provider,omitempty"`
+	CheckedAt     *time.Time `json:"checkedAt"`
+	CertExpiresAt *time.Time `json:"certExpiresAt"`
+}
+
+// DNSRecord is a record to create at the DNS provider.
+type DNSRecord struct {
+	Type  string `json:"type"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// resolver is the part of net.Resolver a check uses (a fake in tests).
+type resolver interface {
+	LookupCNAME(ctx context.Context, host string) (string, error)
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
+// publicResolver asks public DNS servers, not the server's own (which may be a split-horizon
+// or container resolver that knows nothing about the public record).
+func publicResolver(servers []string) resolver {
+	if len(servers) == 0 {
+		return net.DefaultResolver
+	}
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			var last error
+			for _, s := range servers {
+				c, err := d.DialContext(ctx, network, s)
+				if err == nil {
+					return c, nil
+				}
+				last = err
+			}
+			return nil, last
+		},
+	}
+}
+
+// cloudflareRanges are Cloudflare's published edge addresses (cloudflare.com/ips-v4, -v6).
+var cloudflareRanges = mustPrefixes(
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+	"190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+	"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+)
+
+func mustPrefixes(ss ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(ss))
+	for i, s := range ss {
+		out[i] = netip.MustParsePrefix(s)
+	}
+	return out
+}
+
+func inCloudflare(ip netip.Addr) bool {
+	for _, p := range cloudflareRanges {
+		if p.Contains(ip.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
+// knownHosts names the platform a CNAME points at, for "still points at Railway".
+var knownHosts = []struct{ suffix, name string }{
+	{".up.railway.app.", "Railway"}, {".railway.app.", "Railway"},
+	{".vercel-dns.com.", "Vercel"}, {".vercel.app.", "Vercel"},
+	{".herokudns.com.", "Heroku"}, {".netlify.app.", "Netlify"}, {".fly.dev.", "Fly.io"},
+	{".onrender.com.", "Render"}, {".pages.dev.", "Cloudflare Pages"}, {".github.io.", "GitHub Pages"},
+}
+
+// domainChecker holds what a check needs; the Server builds one per run.
+type domainChecker struct {
+	lookup     resolver
+	baseDomain string
+	// ours are the installation's public addresses (servers' public endpoints and any set in
+	// SERVERA_PUBLIC_IPS).
+	ours []netip.Addr
+	// probe dials the domain over TLS and returns its certificate's expiry when valid.
+	probe func(ctx context.Context, host string) (time.Time, error)
+	local func(host string) bool
+	now   func() time.Time
+}
+
+func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
+	now := c.now()
+	res := DomainDNS{State: DNSUnchecked, Found: []string{}, CheckedAt: &now}
+	if c.local(host) {
+		res.State, res.Detail = DNSLocal, "Served on this network without a public certificate."
+		return res
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+
+	cname, _ := c.lookup.LookupCNAME(ctx, host)
+	cname = strings.ToLower(cname)
+	if cname != "" && strings.TrimSuffix(cname, ".") != host {
+		res.Found = append(res.Found, "CNAME "+cname)
+		for _, k := range knownHosts {
+			if strings.HasSuffix(cname, k.suffix) {
+				res.Provider = k.name
+			}
+		}
+	}
+	addrs, err := c.lookup.LookupIPAddr(ctx, host)
+	var dnsErr *net.DNSError
+	switch {
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		res.State, res.Detail = DNSMissing, "There is no DNS record for this name yet."
+		return res
+	case err != nil:
+		res.State, res.Detail = DNSError, "The DNS lookup failed: "+err.Error()
+		return res
+	case len(addrs) == 0:
+		res.State, res.Detail = DNSMissing, "There is no A or AAAA record for this name yet."
+		return res
+	}
+	ips := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		if ip, ok := netip.AddrFromSlice(a.IP); ok {
+			ips = append(ips, ip.Unmap())
+			if ip.Unmap().Is4() {
+				res.Found = append(res.Found, "A "+ip.Unmap().String())
+			} else {
+				res.Found = append(res.Found, "AAAA "+ip.String())
+			}
+		}
+	}
+
+	byName := cname != "" && c.baseDomain != "" && strings.HasSuffix(strings.TrimSuffix(cname, "."), "."+c.baseDomain)
+	byAddr := slices.ContainsFunc(ips, func(ip netip.Addr) bool { return slices.Contains(c.ours, ip) })
+	if !byName && !byAddr {
+		if slices.ContainsFunc(ips, inCloudflare) {
+			res.State, res.Provider = DNSProxied, "Cloudflare"
+			res.Detail = "Proxied by Cloudflare, so where it leads cannot be seen from outside. Set the record to DNS only until the certificate is issued."
+			return res
+		}
+		res.State = DNSElsewhere
+		if res.Provider != "" {
+			res.Detail = "Still points at " + res.Provider + "."
+		} else {
+			res.Detail = "Points at addresses that are not this server's."
+		}
+		return res
+	}
+
+	expires, err := c.probe(ctx, host)
+	if err != nil {
+		res.State = DNSReady
+		res.Detail = "Points here. The certificate is issued on the first HTTPS visit; it did not answer yet (" + shortErr(err) + ")."
+		return res
+	}
+	res.State, res.CertExpiresAt = DNSLive, &expires
+	res.Detail = "Points here and serves a valid certificate."
+	return res
+}
+
+func shortErr(err error) string {
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i >= 0 && len(s)-i < 80 {
+		s = s[i+2:]
+	}
+	return s
+}
+
+// tlsProbe opens a TLS connection to the domain as a browser would (system roots, the host
+// name verified). The handshake is also what asks the edge for a certificate the first time.
+func tlsProbe(ctx context.Context, host string) (time.Time, error) {
+	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer conn.Close()
+	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return time.Time{}, errors.New("no certificate")
+	}
+	return certs[0].NotAfter, nil
+}
+
+// records says what to create at the DNS provider: a CNAME to the service's generated
+// domain for a subdomain, A/AAAA records to the server for the zone apex (a CNAME is not
+// allowed there; providers that flatten CNAMEs may take one anyway).
+func (s *Server) records(d Domain, generated string, ours []netip.Addr) []DNSRecord {
+	if d.Kind == "generated" || s.tlsMode(d.Hostname) != "acme" {
+		return nil
+	}
+	zone, err := publicsuffix.EffectiveTLDPlusOne(d.Hostname)
+	if err != nil {
+		return nil
+	}
+	name := "@"
+	if d.Hostname != zone {
+		name = strings.TrimSuffix(d.Hostname, "."+zone)
+	}
+	// A CNAME needs a target the public can resolve; a local install's generated name is not one.
+	if name != "@" && generated != "" && s.tlsMode(generated) == "acme" {
+		return []DNSRecord{{Type: "CNAME", Name: name, Value: generated}}
+	}
+	var out []DNSRecord
+	for _, ip := range ours {
+		t := "A"
+		if ip.Is6() {
+			t = "AAAA"
+		}
+		out = append(out, DNSRecord{Type: t, Name: name, Value: ip.String()})
+	}
+	if len(out) == 0 {
+		out = append(out, DNSRecord{Type: "A", Name: name, Value: "this server's public IP"})
+	}
+	return out
+}
+
+// publicAddrs are the installation's own public addresses: each server's public endpoint and
+// any given in SERVERA_PUBLIC_IPS (a load balancer or floating IP in front of them).
+func (s *Server) publicAddrs(ctx context.Context) []netip.Addr {
+	var out []netip.Addr
+	add := func(v string) {
+		if ip, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil && !ip.IsPrivate() && !ip.IsLoopback() && !slices.Contains(out, ip.Unmap()) {
+			out = append(out, ip.Unmap())
+		}
+	}
+	for _, v := range s.cfg.PublicIPs {
+		add(v)
+	}
+	if nodes, err := s.store.ListNodes(ctx); err == nil {
+		for _, n := range nodes {
+			if host, _, err := net.SplitHostPort(n.MeshEndpoint); err == nil {
+				add(host)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) newDomainChecker(ctx context.Context) domainChecker {
+	return domainChecker{
+		lookup:     publicResolver(s.cfg.DNSResolvers),
+		baseDomain: s.cfg.BaseDomain,
+		ours:       s.publicAddrs(ctx),
+		probe:      tlsProbe,
+		local:      func(host string) bool { return s.tlsMode(host) != "acme" },
+		now:        time.Now,
+	}
+}
+
+// checkDomain runs one check and stores it.
+func (s *Server) checkDomain(ctx context.Context, d Domain) (Domain, error) {
+	d.DNS = s.newDomainChecker(ctx).check(ctx, d.Hostname)
+	if err := s.store.SaveDomainCheck(ctx, d.ID, d.DNS); err != nil {
+		return d, err
+	}
+	return d, nil
+}
+
+// runDomainChecks re-checks due domains in the background: unfinished ones every 10 minutes,
+// working ones every 6 hours.
+func (s *Server) runDomainChecks(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		ds, err := s.store.DomainsToCheck(ctx)
+		if err != nil {
+			s.log.Debug("domain checks", "err", err)
+		}
+		for _, d := range ds {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, err := s.checkDomain(ctx, d); err != nil {
+				s.log.Debug("domain check", "domain", d.Hostname, "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// withRecords fills in each domain's DNS records, from its service's generated domain.
+func (s *Server) withRecords(ctx context.Context, ds []Domain) []Domain {
+	ours := s.publicAddrs(ctx)
+	generated := map[uuid.UUID]string{}
+	for _, d := range ds {
+		if d.Kind == "generated" {
+			generated[d.ServiceID] = d.Hostname
+		}
+	}
+	for i := range ds {
+		ds[i].Records = s.records(ds[i], generated[ds[i].ServiceID], ours)
+	}
+	return ds
+}
+
+// POST /domains/{domainID}/check runs a check now.
+func (s *Server) recheckDomain(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "domainID")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	d, err := s.store.GetDomain(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	sv, err := s.store.GetService(r.Context(), d.ServiceID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.authorizeProject(r, sv.ProjectID, "viewer"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	d, err = s.checkDomain(r.Context(), d)
+	if err != nil {
+		s.fail(w, fmt.Errorf("check %s: %w", d.Hostname, err))
+		return
+	}
+	all, _ := s.store.ListDomains(r.Context(), d.ServiceID, d.EnvironmentID)
+	for _, x := range s.withRecords(r.Context(), all) {
+		if x.ID == d.ID {
+			d.Records = x.Records
+		}
+	}
+	writeJSON(w, http.StatusOK, d)
+}

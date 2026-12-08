@@ -175,7 +175,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 ## M5: Networking and edge
 
 - Edge proxy with automatic TLS; generated domains (`<service>.<base-domain>`)
-- Custom domains with DNS verification and on-demand certificates; wildcard support
+- 🚧 Custom domains with on-demand certificates; ✅ DNS and certificate checks with the record to create ([guide](guides/domains.md)); wildcard support
 - Private networking between a project's services with internal DNS names
 - Cross-node encrypted mesh
 - ✅ TCP proxies for databases and non-HTTP services ([guide](guides/tcp-proxy.md))

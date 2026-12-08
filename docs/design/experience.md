@@ -266,6 +266,16 @@ Settings are grouped by intent (Source, Networking, Build, Deploy, Scale, …, D
 common ones first and rare ones folded. A change that needs a deploy says so in one row at the top
 of the inspector: what changed, by name, then **Discard** and **Deploy**.
 
+### Domains
+
+A domain says whether it really works, in words, from a real DNS lookup and HTTPS check: **Live**
+(with the certificate's end date), **Waiting for certificate**, **Points to Railway**, **Behind
+Cloudflare proxy**, **No DNS record**. Anything short of Live is amber (red only when the check itself failed): the domain is not
+broken, only not here yet. **Set Up** opens, in place, what was found, the exact record to create
+(copyable), the Cloudflare note when it applies, and **Check Again**. The service Overview shows the
+same words beside each address, and **Open** prefers an address that works.
+([guide](../guides/domains.md))
+
 ### Destroy
 
 Deleting asks for the name only for things with data (projects, environments, databases, buckets),

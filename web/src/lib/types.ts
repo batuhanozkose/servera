@@ -445,6 +445,27 @@ export interface Domain {
   status: string
   statusDetail: string
   createdAt: ISODate
+  /** Where its DNS was last found to point and whether a certificate answered. */
+  dns: DomainDNS
+  /** Records to create at the DNS provider (custom domains with a public certificate). */
+  records?: DNSRecord[]
+}
+
+export type DomainDNSState = 'unchecked' | 'local' | 'missing' | 'elsewhere' | 'proxied' | 'ready' | 'live' | 'error'
+
+export interface DomainDNS {
+  state: DomainDNSState
+  detail: string
+  found: string[]
+  provider?: string
+  checkedAt: ISODate | null
+  certExpiresAt: ISODate | null
+}
+
+export interface DNSRecord {
+  type: string
+  name: string
+  value: string
 }
 
 export type BackupKind = 'logical' | 'base'

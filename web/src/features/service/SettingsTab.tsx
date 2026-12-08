@@ -3,8 +3,6 @@ import {
   Archive,
   BellRing,
   Box,
-  CircleCheck,
-  Clock,
   Code,
 
   Gauge,
@@ -38,6 +36,7 @@ import { bytes, relativeTime } from '@/lib/format'
 import { isTypingTarget } from '@/lib/platform'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
+import { DomainRow } from './DomainRow'
 import { MonitorsSection } from './MonitorsSection'
 import type { ServicePanelContext } from './ServicePanel'
 import { SettingsFilter } from './settings/filter'
@@ -493,15 +492,6 @@ function PublicNetworking({ ctx }: { ctx: ServicePanelContext }) {
   })
   const hasGenerated = domains.data?.some((d) => d.kind === 'generated')
   const rows = [
-    ...(domains.data ?? []).map((d) => ({
-      key: d.id,
-      kind: 'domain' as const,
-      name: d.hostname,
-      href: `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`,
-      meta: [d.kind === 'generated' ? 'Generated' : 'Custom', d.targetPort ? `port ${d.targetPort}` : ''].filter(Boolean).join(' · '),
-      ok: d.status === 'active',
-      status: d.status,
-    })),
     ...(proxies.data ?? []).map((p) => ({
       key: p.id,
       kind: 'tcp' as const,
@@ -520,29 +510,23 @@ function PublicNetworking({ ctx }: { ctx: ServicePanelContext }) {
       ) : domains.isError ? (
         <ErrorState message={errorMessage(domains.error)} />
       ) : (
-        rows.length > 0 && (
+        (rows.length > 0 || (domains.data ?? []).length > 0) && (
           <ul className="divide-y divide-border overflow-hidden rounded-[14px] bg-surface-2/60">
+            {(domains.data ?? []).map((d) => (
+              <DomainRow
+                key={d.id}
+                d={d}
+                serviceId={service.id}
+                envId={envId}
+                onRemove={() => setToDelete({ kind: 'domain', id: d.id, name: d.hostname })}
+              />
+            ))}
             {rows.map((r) => (
               <li key={r.key} className="group flex items-center gap-3 py-2.5 pr-2 pl-4">
-                {r.kind === 'tcp' ? (
-                  <Network className="size-4 shrink-0 text-fg-muted" />
-                ) : r.ok ? (
-                  <CircleCheck className="size-4 shrink-0 text-success" />
-                ) : (
-                  <Clock className="size-4 shrink-0 text-warning" />
-                )}
+                <Network className="size-4 shrink-0 text-fg-muted" />
                 <div className="min-w-0 flex-1">
-                  {r.href ? (
-                    <a href={r.href} target="_blank" rel="noreferrer noopener" className="block truncate text-[14px] hover:underline">
-                      {r.name}
-                    </a>
-                  ) : (
-                    <span className="block truncate font-mono text-[13.5px]">{r.name}</span>
-                  )}
-                  <span className="text-[12px] text-fg-muted">
-                    {r.meta}
-                    {!r.ok && <span className="text-warning"> · {r.status}</span>}
-                  </span>
+                  <span className="block truncate font-mono text-[13.5px]">{r.name}</span>
+                  <span className="text-[12px] text-fg-muted">{r.meta}</span>
                 </div>
                 <span className="flex items-center opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                   <CopyButton value={r.name} label={`Copy ${r.name}`} />

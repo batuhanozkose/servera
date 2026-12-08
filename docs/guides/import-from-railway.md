@@ -29,8 +29,10 @@ hood:
    "Copy the Postgres and MongoDB data too" option), the databases' data comes along too (below).
 3. **Copy data** for volumes by hand (see below); databases are copied by step 2 when you choose it.
 4. **Check** each service on its generated `*.<your base domain>` address.
-5. **Switch DNS** of your custom domains to the Servera server. Certificates are requested on the first
-   HTTPS request after the switch.
+5. **Switch DNS** of your custom domains to the Servera server, one at a time
+   ([Moving a domain from Railway](domains.md#moving-a-domain-from-railway)). Each domain shows
+   **Points to Railway** until then, and its Set Up panel gives the record to create. Certificates are
+   requested on the first HTTPS request after the switch.
 6. Keep the Railway project running until you have verified everything, then remove it on Railway.
 
 ### Before the DNS switch: what talks to what

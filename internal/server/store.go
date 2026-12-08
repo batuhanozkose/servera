@@ -171,6 +171,11 @@ type Domain struct {
 	Status        string    `json:"status"`
 	StatusDetail  string    `json:"statusDetail"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// DNS is where the domain's DNS was last found to point and whether a certificate
+	// answered (domaincheck.go). Routing does not depend on it.
+	DNS DomainDNS `json:"dns"`
+	// Records are the DNS records to create for it, filled in by the API.
+	Records []DNSRecord `json:"records,omitempty"`
 }
 
 type Node struct {
@@ -964,12 +969,37 @@ func (s *Store) SetVolumeNode(ctx context.Context, id, nodeID uuid.UUID) error {
 
 // ---- domains ------------------------------------------------------------------------
 
-const domainCols = `id,service_id,environment_id,hostname,kind,target_port,status,status_detail,created_at`
+const domainCols = `id,service_id,environment_id,hostname,kind,target_port,status,status_detail,created_at,
+	dns_state,dns_detail,dns_found,dns_provider,dns_checked_at,cert_expires_at`
 
 func scanDomain(r pgx.Row) (Domain, error) {
 	var d Domain
-	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.Hostname, &d.Kind, &d.TargetPort, &d.Status, &d.StatusDetail, &d.CreatedAt)
+	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.Hostname, &d.Kind, &d.TargetPort, &d.Status, &d.StatusDetail, &d.CreatedAt,
+		&d.DNS.State, &d.DNS.Detail, &d.DNS.Found, &d.DNS.Provider, &d.DNS.CheckedAt, &d.DNS.CertExpiresAt)
+	if d.DNS.Found == nil {
+		d.DNS.Found = []string{}
+	}
 	return d, mapErr(err)
+}
+
+// SaveDomainCheck stores what a DNS and certificate check found.
+func (s *Store) SaveDomainCheck(ctx context.Context, id uuid.UUID, c DomainDNS) error {
+	_, err := s.db.Exec(ctx, `UPDATE domains SET dns_state=$2, dns_detail=$3, dns_found=$4, dns_provider=$5, dns_checked_at=$6,
+		cert_expires_at=$7 WHERE id=$1`, id, c.State, c.Detail, c.Found, c.Provider, c.CheckedAt, c.CertExpiresAt)
+	return err
+}
+
+// DomainsToCheck returns the domains whose check is due: never checked, not working yet
+// (every 10 minutes), or working (every 6 hours, to notice a DNS move or a lapsed certificate).
+func (s *Store) DomainsToCheck(ctx context.Context) ([]Domain, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+domainCols+` FROM domains WHERE dns_checked_at IS NULL
+		OR (dns_state <> 'live' AND dns_checked_at < now() - interval '10 minutes')
+		OR (dns_state = 'live' AND dns_checked_at < now() - interval '6 hours')
+		ORDER BY dns_checked_at NULLS FIRST LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) { return scanDomain(r) })
 }
 
 func (s *Store) ListDomains(ctx context.Context, serviceID, envID uuid.UUID) ([]Domain, error) {

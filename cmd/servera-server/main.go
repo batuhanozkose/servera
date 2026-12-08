@@ -63,6 +63,8 @@ func run(log *slog.Logger) error {
 		DataDir:                  env.String("SERVERA_DATA_DIR", "/var/lib/servera-server"),
 		TCPProxyDomain:           env.String("SERVERA_TCP_PROXY_DOMAIN", ""),
 		TCPProxyPorts:            env.String("SERVERA_TCP_PROXY_PORTS", "20000-29999"),
+		PublicIPs:                env.List("SERVERA_PUBLIC_IPS", nil),
+		DNSResolvers:             env.List("SERVERA_DNS_RESOLVERS", []string{"1.1.1.1:53", "8.8.8.8:53"}),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),

@@ -257,6 +257,7 @@ func (s *Server) routes() http.Handler {
 			r.Post("/deployments/{deploymentID}/redeploy", s.redeploy)
 			r.Post("/deployments/{deploymentID}/cancel", s.cancelDeployment)
 			r.Delete("/domains/{domainID}", s.deleteDomain)
+			r.Post("/domains/{domainID}/check", s.recheckDomain)
 			r.Get("/projects/{projectID}/webhooks", s.listWebhooks)
 			r.Post("/projects/{projectID}/webhooks", s.createWebhook)
 			r.Patch("/webhooks/{webhookID}", s.updateWebhook)
@@ -1483,7 +1484,7 @@ func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ds)
+	writeJSON(w, http.StatusOK, s.withRecords(r.Context(), ds))
 }
 
 func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
@@ -1534,6 +1535,12 @@ func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, &sv.ProjectID, "domain.create", "domain", &d.ID, map[string]string{"hostname": host})
 	s.hub.PushAll(r.Context())
+	// Check it now rather than at the next background run; the answer arrives with the next fetch.
+	go func(d Domain) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+		defer cancel()
+		_, _ = s.checkDomain(ctx, d)
+	}(d)
 	writeJSON(w, http.StatusCreated, d)
 }
 

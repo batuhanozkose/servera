@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { CopyInline } from '@/components/ui/CopyField'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { domainState } from '@/lib/domainState'
 import { bytes, megabytes, percent, relativeTime, shortSha } from '@/lib/format'
 import { useDeploy, useDeployments, useNodes, useRedeploy, useTCPProxies } from '@/lib/queries'
 import { isInProgress, serviceStatusInfo } from '@/lib/status'
@@ -104,7 +105,7 @@ function StatusHero({ ctx, onShowLogs }: { ctx: ServicePanelContext; onShowLogs:
   const failed = d && (d.status === 'failed' || d.status === 'crashed')
   const restarts = replicas?.reduce((n, r) => n + r.restarts, 0) ?? 0
   const oom = replicas?.some((r) => r.oomKilled)
-  const domain = domains[0]
+  const domain = domains.find((x) => x.dns?.state === 'live') ?? domains.find((x) => x.dns?.state === 'local') ?? domains[0]
   const volume = volumes[0]
 
   const facts: string[] = []
@@ -198,13 +199,14 @@ function Connect({ ctx }: { ctx: ServicePanelContext }) {
   const [all, setAll] = useState(false)
   const shown = all ? domains : domains.slice(0, 3)
   const privateHost = `${service.slug}.servera.internal${config.networking.port ? `:${config.networking.port}` : ''}`
-  const rows: Array<{ key: string; icon: ReactNode; text: string; href?: string; meta: string }> = [
+  const rows: Array<{ key: string; icon: ReactNode; text: string; href?: string; meta: string; warn?: boolean }> = [
     ...shown.map((d) => ({
       key: d.id,
       icon: <Globe className="size-4" />,
       text: d.hostname,
       href: `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`,
-      meta: d.status === 'active' ? 'Public' : d.status,
+      meta: d.dns?.state === 'live' || d.dns?.state === 'local' ? 'Public' : domainState(d).label,
+      warn: d.dns?.state !== 'live' && d.dns?.state !== 'local' && d.dns?.state !== 'unchecked',
     })),
     ...(proxies.data ?? []).map((p) => ({
       key: p.id,
@@ -228,7 +230,7 @@ function Connect({ ctx }: { ctx: ServicePanelContext }) {
             ) : (
               <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{r.text}</span>
             )}
-            <span className="shrink-0 text-[12px] text-fg-subtle">{r.meta}</span>
+            <span className={cn('shrink-0 text-[12px]', r.warn ? 'text-warning' : 'text-fg-subtle')}>{r.meta}</span>
             <CopyInline value={r.text} label={`Copy ${r.text}`} />
           </li>
         ))}

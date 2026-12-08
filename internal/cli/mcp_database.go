@@ -297,7 +297,7 @@ func registerAccountTools(s *mcp.Server) {
 		serviceIn
 		Domain string `json:"domain" jsonschema:"Hostname to check"`
 	}
-	tool(s, "domain-status", "Check a domain: whether it is attached, what DNS returns, and whether HTTPS answers with a valid certificate.", func(ctx context.Context, in domainStatusIn) (any, error) {
+	tool(s, "domain-status", "Check a domain: whether it is attached, the server's verdict (state, detail and the DNS records to create), what DNS returns from here, and whether HTTPS answers with a valid certificate.", func(ctx context.Context, in domainStatusIn) (any, error) {
 		return domainStatusCheck(ctx, in.flags(), in.Domain)
 	}, readOnly)
 }
@@ -313,6 +313,16 @@ func domainStatusCheck(ctx context.Context, t targetFlags, domain string) (map[s
 			for _, d := range ds {
 				if d["hostname"] == domain {
 					out["attached"], out["config"] = true, d
+					// The server's own verdict, from public resolvers and its own HTTPS check.
+					var fresh map[string]any
+					if id, ok := d["id"].(string); ok && tg.client.Do(ctx, http.MethodPost, "/domains/"+id+"/check", nil, &fresh) == nil {
+						if c, ok := fresh["dns"].(map[string]any); ok {
+							out["state"], out["detail"] = c["state"], c["detail"]
+						}
+						if r, ok := fresh["records"]; ok {
+							out["records"] = r
+						}
+					}
 				}
 			}
 		}

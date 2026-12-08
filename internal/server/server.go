@@ -64,6 +64,12 @@ type Config struct {
 	// range public ports are taken from, e.g. 20000-29999.
 	TCPProxyDomain string
 	TCPProxyPorts  string
+	// PublicIPs are extra public addresses traffic reaches the installation on (a load balancer
+	// or floating IP); servers' own public endpoints are known already. Used by domain checks.
+	PublicIPs []string
+	// DNSResolvers are the DNS servers domain checks ask (host:port), so a check sees the
+	// public record rather than a local one. Empty uses the system resolver.
+	DNSResolvers []string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
 	// up daily by the agent on its node.
 	ControlPlaneDBContainer string
@@ -136,6 +142,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.deployer.run(ctx)
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
+	go s.runDomainChecks(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
 	go s.runLogWriter(ctx)
