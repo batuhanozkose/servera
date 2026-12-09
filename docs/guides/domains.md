@@ -5,6 +5,9 @@ soon as the service is deployed. A **custom** domain (`api.example.com`) works o
 Servera; until then Servera says so, shows what the domain points at now, and gives the record to
 create.
 
+Servera's own host names cannot be added to a service: the dashboard's, and `s3.<base domain>` of
+the storage gateway, which every bucket's traffic goes through.
+
 ## What the states mean
 
 Servera looks up every custom domain through public resolvers (1.1.1.1 and 8.8.8.8 by default),

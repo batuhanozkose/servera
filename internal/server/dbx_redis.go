@@ -424,6 +424,10 @@ func (s *Server) redisCommand(ctx context.Context, t *dbTarget, line string, wri
 	if slices.Contains([]string{"monitor", "subscribe", "psubscribe", "ssubscribe", "sync", "psync"}, name) {
 		return nil, validationError{fmt.Errorf("%s streams without end; use the console in a terminal (servera connect)", strings.ToUpper(name))}
 	}
+	if !write && slices.Contains([]string{"eval", "evalsha", "fcall", "script", "function"}, name) {
+		// Scripts carry no write flag but may write (EVAL_RO and FCALL_RO may not, and are allowed).
+		return nil, validationError{fmt.Errorf("%s may change data: turn on Allow Writes to run it", strings.ToUpper(name))}
+	}
 	if !write {
 		res, err := s.dbExec(ctx, t, redisCmd("--json", "COMMAND", "INFO", name), nil, "", 15*time.Second)
 		if err != nil {

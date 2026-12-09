@@ -388,6 +388,9 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			if len(ups) == 0 {
 				continue
 			}
+			if dom.Hostname == s.cfg.PanelDomain || (s.storageEnabled() && dom.Hostname == s.storageHost()) {
+				continue // Servera's own hosts never go to a service (the API refuses them too)
+			}
 			ds.Routes = append(ds.Routes, protocol.Route{Host: dom.Hostname, Upstreams: ups, TLS: s.tlsMode(dom.Hostname),
 				ServiceID: dom.ServiceID.String(), EnvironmentID: dom.EnvironmentID.String()})
 		}

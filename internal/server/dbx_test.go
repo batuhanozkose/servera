@@ -133,3 +133,39 @@ func TestRedisFindings(t *testing.T) {
 		t.Errorf("got %q", titles)
 	}
 }
+
+func TestScanSQLMeta(t *testing.T) {
+	for sql, want := range map[string]bool{
+		`select 1`:                          false,
+		`select '\'`:                        false, // a backslash inside a standard string
+		`select 'a' \! id`:                  true,
+		"select 1;\n\\! id":                 true,
+		`select E'it\'s' \! id --'`:         true, // E-strings take backslash escapes
+		`select E'it\'s ok'`:                false,
+		`select $$ \! id $$`:                false,
+		`select 1 -- \! id`:                 false,
+		`select "a\b" from t`:               false,
+		`select 1 /* \! id */`:              false,
+		`select x FROM t WHERE nameE'\'' x`: false, // not an E-string: nameE is an identifier
+	} {
+		if _, got := scanSQL(sql); got != want {
+			t.Errorf("%q: meta %v, want %v", sql, got, want)
+		}
+	}
+}
+
+func TestReadOnlyRefused(t *testing.T) {
+	for sql, want := range map[string]string{
+		"select 1":                             "",
+		"commit; delete from users":            "COMMIT",
+		"select 1; -- x\nEND":                  "END",
+		"/* hi */ set transaction read write":  "SET",
+		"copy t to program 'id'":               "COPY",
+		"with x as (select 1) select * from x": "",
+		"select 'commit'":                      "",
+	} {
+		if got := readOnlyRefused(splitSQL(sql)); got != want {
+			t.Errorf("%q: %q, want %q", sql, got, want)
+		}
+	}
+}

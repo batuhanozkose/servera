@@ -355,9 +355,17 @@ func parseInt64(s string) (int64, error) {
 // pgQuery runs the person's SQL in one transaction, read-only unless write is set, and returns
 // the result of its last statement.
 func (s *Server) pgQuery(ctx context.Context, t *dbTarget, sql string, write bool) (*ResultSet, error) {
-	stmts := splitSQL(sql)
+	stmts, meta := scanSQL(sql)
 	if len(stmts) == 0 {
 		return nil, validationError{errors.New("there is no statement to run")}
+	}
+	if meta {
+		return nil, validationError{errors.New("psql's backslash commands cannot run here; use the terminal (servera connect)")}
+	}
+	if !write {
+		if kw := readOnlyRefused(stmts); kw != "" {
+			return nil, validationError{fmt.Errorf("%s cannot run read-only: turn on Allow Writes to run it", kw)}
+		}
 	}
 	run := func(tx bool) (string, bool, error) {
 		begin, commit := "begin read only;", "commit;"

@@ -77,7 +77,14 @@ func (s *Server) dbExec(ctx context.Context, t *dbTarget, cmd []string, env map[
 // splitSQL splits a script into statements at semicolons outside quotes, dollar quotes and
 // comments. Empty statements are dropped.
 func splitSQL(sql string) []string {
-	var out []string
+	out, _ := scanSQL(sql)
+	return out
+}
+
+// scanSQL splits sql into statements as splitSQL does, and also says whether a backslash stands
+// outside every quote and comment, where psql would read it as one of its own commands (\! runs
+// a shell command).
+func scanSQL(sql string) (out []string, meta bool) {
 	start := 0
 	flush := func(end int) {
 		if st := strings.TrimSpace(sql[start:end]); st != "" && !onlyComments(st) {
@@ -88,8 +95,17 @@ func splitSQL(sql string) []string {
 	for i := 0; i < len(sql); i++ {
 		c := sql[i]
 		switch {
+		case c == '\\':
+			meta = true
 		case c == '\'' || c == '"':
+			// E'…' strings take backslash escapes (E'it\'s').
+			escapes := c == '\'' && i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') &&
+				(i == 1 || !isIdentChar(sql[i-2]))
 			for i++; i < len(sql); i++ {
+				if escapes && sql[i] == '\\' {
+					i++
+					continue
+				}
 				if sql[i] == c {
 					if i+1 < len(sql) && sql[i+1] == c { // doubled quote
 						i++
@@ -131,7 +147,49 @@ func splitSQL(sql string) []string {
 	if start < len(sql) {
 		flush(len(sql))
 	}
-	return out
+	return out, meta
+}
+
+func isIdentChar(c byte) bool {
+	return c == '_' || c == '$' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80
+}
+
+// readOnlyRefused names the statement a read-only query may not run: one that ends or changes the
+// read-only transaction, or COPY (which can run programs). The read-only mode guards against
+// accidental writes; it is not a boundary for someone who may open a shell in the database.
+func readOnlyRefused(stmts []string) string {
+	for _, st := range stmts {
+		f := strings.Fields(strings.ToLower(stripLeadingComments(st)))
+		if len(f) == 0 {
+			continue
+		}
+		switch strings.TrimRight(f[0], ";") {
+		case "commit", "end", "rollback", "abort", "begin", "start", "set", "reset", "prepare", "copy":
+			return strings.ToUpper(f[0])
+		}
+	}
+	return ""
+}
+
+func stripLeadingComments(st string) string {
+	for {
+		st = strings.TrimSpace(st)
+		switch {
+		case strings.HasPrefix(st, "--"):
+			if i := strings.IndexByte(st, '\n'); i >= 0 {
+				st = st[i+1:]
+				continue
+			}
+			return ""
+		case strings.HasPrefix(st, "/*"):
+			if i := strings.Index(st, "*/"); i >= 0 {
+				st = st[i+2:]
+				continue
+			}
+			return ""
+		}
+		return st
+	}
 }
 
 func onlyComments(st string) bool {

@@ -86,6 +86,8 @@ How to write an entry:
 
 ### Changed
 
+- The database browser's read-only mode also refuses transaction control, `SET`, `COPY`, psql's
+  backslash commands and Redis scripts (`EVAL`, `FCALL`); turn on Allow Writes to run them.
 - A project with a failed service says "1 failed" (it said "1 needs attention"), and the Projects
   filter is "N failing"; "attention" now means only the amber items above.
 - Amber is a deeper, more yellow tone on the light appearance, so it no longer looks like red.
@@ -114,6 +116,12 @@ How to write an entry:
 
 ### Fixed
 
+- A service could be given the storage gateway's host name (`s3.<base domain>`) as a custom domain
+  and receive the buckets' traffic; Servera's own host names are now refused.
+- Project-limited tokens could list Railway projects and build import plans; they are refused,
+  as the import itself was.
+- `/cli/install.sh` refuses a Host header that is not a host name, as it is written into the
+  script.
 - A database deployment superseded while its image was being checked showed as failed instead of
   cancelled.
 - A MariaDB database (its image has no `mysql*` tools since 11) could not be backed up, drilled,

@@ -22,6 +22,9 @@ import (
 
 // ---- helpers --------------------------------------------------------------------------
 
+// requestHostRe is a Host header that is only a host name or IP address, with an optional port.
+var requestHostRe = regexp.MustCompile(`^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$`)
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -180,6 +183,11 @@ func (s *Server) routes() http.Handler {
 			scheme := "https"
 			if r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https" {
 				scheme = "http"
+			}
+			if !requestHostRe.MatchString(r.Host) {
+				// It is written into a shell script: only a host name, an IP and a port pass.
+				http.Error(w, "invalid Host header", http.StatusBadRequest)
+				return
 			}
 			base = scheme + "://" + r.Host
 		}
@@ -1648,6 +1656,11 @@ func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	if host == s.cfg.PanelDomain {
 		writeError(w, http.StatusConflict, "this hostname is used by the Servera dashboard")
+		return
+	}
+	if s.cfg.BaseDomain != "" && host == s.storageHost() {
+		// The storage gateway's host: a service holding it would receive every bucket's traffic.
+		writeError(w, http.StatusConflict, "this hostname is used by Servera's storage gateway")
 		return
 	}
 	if in.TargetPort != nil && (*in.TargetPort < 1 || *in.TargetPort > 65535) {

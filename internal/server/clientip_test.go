@@ -38,3 +38,14 @@ func TestCLIInstaller(t *testing.T) {
 		t.Fatalf("placeholders not filled:\n%s", got[:400])
 	}
 }
+
+func TestRequestHostRe(t *testing.T) {
+	for host, want := range map[string]bool{
+		"servera.example.com": true, "localhost:8080": true, "10.0.0.1:443": true, "[::1]:8080": true,
+		`x$(id)`: false, `a"b`: false, "a b": false, "": false, "x;y": false, "h:99999999": false,
+	} {
+		if got := requestHostRe.MatchString(host); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
+	}
+}

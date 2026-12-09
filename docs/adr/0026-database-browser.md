@@ -22,6 +22,12 @@ rotation, over the agent's connection.
    `write`; PostgreSQL itself refuses a change, so Servera never guesses what a statement does. A
    Redis command is checked against Valkey's own command flags (`write`, `admin`) before it runs.
    Writing needs a project admin, and is audited without the query text or values.
+   Read-only also refuses what would end or change its transaction (`COMMIT`, `END`, `ROLLBACK`,
+   `BEGIN`, `SET`, `RESET`, `PREPARE TRANSACTION`) and `COPY` (which can run programs), psql's own
+   backslash commands always (`\!` runs a shell command), and Redis scripts (`EVAL`, `FCALL`,
+   `SCRIPT`, `FUNCTION`; their `_RO` forms may run), whose flags do not say they write. This guards
+   against mistakes: a member can already open a shell in the container, so it is not a boundary
+   against one (amended 2026-12-09 after a security review).
 3. **Bounded.** Every statement has a timeout (30 s for queries, 3 s for counting rows, after which
    the planner's estimate is shown), pages are at most 200 rows, cells are shortened to 2,000
    characters on a page (the row's detail reads them in full by primary key), and output is capped.

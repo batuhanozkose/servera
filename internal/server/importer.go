@@ -805,6 +805,10 @@ func (in importRequest) environments() []string {
 }
 
 func (s *Server) importRailwayProjects(w http.ResponseWriter, r *http.Request) {
+	if principal(r.Context()).Scope.restricted() {
+		writeError(w, http.StatusForbidden, "a restricted token cannot import projects")
+		return
+	}
 	var in importRequest
 	if err := decode(r, &in); err != nil || in.Token == "" {
 		writeError(w, http.StatusUnprocessableEntity, "a Railway API token is required")
@@ -819,6 +823,10 @@ func (s *Server) importRailwayProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importRailwayPlan(w http.ResponseWriter, r *http.Request) {
+	if principal(r.Context()).Scope.restricted() {
+		writeError(w, http.StatusForbidden, "a restricted token cannot import projects")
+		return
+	}
 	var in importRequest
 	if err := decode(r, &in); err != nil || in.Token == "" || in.ProjectID == "" {
 		writeError(w, http.StatusUnprocessableEntity, "token and projectId are required")

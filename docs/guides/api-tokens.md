@@ -20,7 +20,7 @@ The value is shown once; Servera stores only its SHA-256 hash.
 |---|---|
 | `--project` (repeatable) | the token sees and changes only these projects; others look like they do not exist |
 | `--role viewer` | read-only: status, logs, metrics (not variables, which hold secrets) |
-| `--role member` | deploy: change settings and variables, deploy, restart, scale, run commands in containers |
+| `--role member` | deploy: change settings and variables, deploy, restart, scale, run commands in containers (and so read and change the data of the project's databases) |
 | `--role admin` | also delete services and environments, manage webhooks, restore backups, rotate passwords |
 | `--expires-in N` | the token stops working after N days |
 
@@ -28,6 +28,14 @@ The role is a ceiling: a token never has more rights than its user. A token with
 also cannot create projects, import from Railway, create or list other tokens, approve CLI logins,
 or see or change installation settings (nodes and their metrics, backups, GitHub and its
 repository list). It can revoke itself.
+
+A token limited to projects can still deploy any GitHub repository the installation can read (its
+GitHub App or `SERVERA_GITHUB_TOKEN`), which an agent needs to add services. Give the installation
+access only to the repositories you deploy.
+
+A member can open a shell in a database's container, so the database browser's read-only mode and
+its admin-only writes guard against mistakes, not against a member: give an agent `viewer` when it
+must not touch data.
 
 No API token, restricted or not, can read the backup recovery key or change where backups go:
 those need a signed-in session in the dashboard.
