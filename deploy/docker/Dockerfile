@@ -46,8 +46,9 @@ FROM alpine:3.23 AS agent
 ARG VERSION=dev
 LABEL org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.source=https://github.com/tayfunerbilen/servera
-# wireguard-tools, iproute2 and iptables are used by the mesh helper (same image).
-RUN apk add --no-cache ca-certificates tzdata git openssh-client wireguard-tools iproute2 iptables ip6tables
+# wireguard-tools, iproute2 and iptables are used by the mesh helper (same image); iptables and
+# conntrack also by the address holders (ADR 0028), which run this image too.
+RUN apk add --no-cache ca-certificates tzdata git openssh-client wireguard-tools iproute2 iptables ip6tables conntrack-tools
 COPY --from=build /out/servera-agent /usr/local/bin/servera-agent
 # The installer takes the stack definition and the upgrade script from this image, so servers
 # never need access to the source repository.

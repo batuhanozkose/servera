@@ -1,4 +1,4 @@
-import { Braces, Check, Ellipsis, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { Braces, Check, ChevronRight, Ellipsis, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -13,7 +13,9 @@ import { isValidKey, parseDotenv, toDotenv } from '@/lib/dotenv'
 import type { Variable, VariablesPatch } from '@/lib/types'
 import { ReferencePicker, type ReferenceSource } from './ReferencePicker'
 
-const REF_RE = /\$\{\{\s*[A-Za-z0-9_.-]+\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}/
+// The server's reference syntax (vars.go refRe): ${{service.VAR}}, ${{shared.VAR}}, and ${{VAR}} for
+// the service's own variables and the ones Servera provides (Railway's imports use these).
+const REF_RE = /\$\{\{\s*(?:[^{}]+?\.)?[A-Za-z_][A-Za-z0-9_]*\s*\}\}/
 
 export interface VariablesEditorProps {
   variables: Variable[]
@@ -30,6 +32,10 @@ export interface VariablesEditorProps {
   title?: string
   /** An (i) beside the title, for what this list is. */
   info?: ReactNode
+  /** Names of the variables Servera provides the service (values in resolved). */
+  provided?: string[]
+  /** How another service refers to this one, e.g. "api" in ${{api.NAME}}. */
+  slug?: string
 }
 
 export function VariablesEditor({
@@ -43,6 +49,8 @@ export function VariablesEditor({
   changed,
   title,
   info,
+  provided,
+  slug,
 }: VariablesEditorProps) {
   const [raw, setRaw] = useState(false)
   const [revealAll, setRevealAll] = useState(false)
@@ -205,7 +213,82 @@ export function VariablesEditor({
           )}
         </ul>
       )}
+
+      {provided && provided.length > 0 && resolved && (
+        <ProvidedVariables names={provided} values={resolved} revealAll={revealAll} filter={filter} slug={slug} />
+      )}
     </div>
+  )
+}
+
+/**
+ * The variables Servera sets on the service at every deploy: its private and public names, ids,
+ * Railway's names for imported apps, a bucket's credentials. Read-only, referenced like any other.
+ */
+function ProvidedVariables({
+  names,
+  values,
+  revealAll,
+  filter,
+  slug,
+}: {
+  names: string[]
+  values: Record<string, string>
+  revealAll: boolean
+  filter: string
+  slug?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const shown = filter ? names.filter((n) => n.toLowerCase().includes(filter.toLowerCase())) : names
+  const expanded = open || (!!filter && shown.length > 0)
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={expanded}
+        className="flex items-center gap-1.5 rounded-[8px] px-1 py-1 text-[13px] font-medium text-fg-muted transition-colors hover:text-fg"
+      >
+        <ChevronRight className={cn('size-3.5 transition-transform', expanded && 'rotate-90')} />
+        {names.length} provided by Servera
+      </button>
+      {expanded && (
+        <div className="mt-2 flex flex-col gap-2">
+          <p className="px-1 text-[12.5px] leading-snug text-fg-muted">
+            Set on every deploy. Reference one as {'${{NAME}}'} here
+            {slug ? <>, or as {`\${{${slug}.NAME}}`} from another service</> : null}. The RAILWAY_ names are the same values, so
+            apps imported from Railway keep working.
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/60">
+            {shown.map((n) => (
+              <ProvidedRow key={n} name={n} value={values[n] ?? ''} revealAll={revealAll} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ProvidedRow({ name, value, revealAll }: { name: string; value: string; revealAll: boolean }) {
+  const [revealed, setRevealed] = useState(false)
+  const show = revealed || revealAll
+  return (
+    <li className="group flex min-h-[44px] items-start gap-4 px-5 py-3">
+      <span className="w-[38%] shrink-0 truncate pt-0.5 font-mono text-[13px] text-fg-muted" title={name}>
+        {name}
+      </span>
+      <p
+        className={cn('min-w-0 flex-1 cursor-pointer pt-0.5 font-mono text-[13px] break-all', show ? 'text-fg' : 'text-fg-subtle')}
+        onClick={() => !window.getSelection()?.toString() && setRevealed((r) => !r)}
+        title={show ? undefined : 'Click to show'}
+      >
+        {show ? value || <span className="italic">empty</span> : '•••••••••'}
+      </p>
+      <div className="-my-1 shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+        <CopyButton value={value} label={`Copy ${name}`} />
+      </div>
+    </li>
   )
 }
 

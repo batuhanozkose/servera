@@ -47,6 +47,10 @@ type Runtime struct {
 	// addrs are the addresses of removed workloads with a volume, by service, environment and
 	// replica: the next container of the same replica gets the address back (keepAddr).
 	addrs map[string]keptAddr
+	// rules are the targets each address holder forwards to (ADR 0028), as last applied.
+	rules map[string]appliedRules
+	// agentImage runs the address holders.
+	agentImage string
 }
 
 type keptAddr struct {
@@ -64,8 +68,11 @@ type healthState struct {
 	lastCheck time.Time
 }
 
+// SetAgentImage is the image address holders run.
+func (r *Runtime) SetAgentImage(image string) { r.agentImage = image }
+
 func NewRuntime(docker *client.Client, log *slog.Logger, systemContainers []string) *Runtime {
-	return &Runtime{docker: docker, log: log, systemContainers: systemContainers, health: map[string]*healthState{}, addrs: map[string]keptAddr{}}
+	return &Runtime{docker: docker, log: log, systemContainers: systemContainers, health: map[string]*healthState{}, addrs: map[string]keptAddr{}, rules: map[string]appliedRules{}}
 }
 
 // Apply converges the node to the desired state. It is idempotent and safe to call
@@ -93,6 +100,17 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	want := map[string]protocol.Workload{}
 	for _, w := range ds.Workloads {
 		want[w.Name] = w
+	}
+	// Addresses first point away from containers about to be removed or replaced, so a client
+	// is refused at once rather than sent to a container that is stopping (ADR 0028).
+	keep := map[string]bool{}
+	for name, cur := range existing {
+		if w, ok := want[name]; ok && cur.Labels[LabelConfigHash] == w.ConfigHash {
+			keep[name] = true
+		}
+	}
+	if err := r.applyAddresses(ctx, ds.Addresses, keep); err != nil {
+		errs = append(errs, err)
 	}
 
 	// Create or replace.
@@ -145,6 +163,15 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 			errs = append(errs, err)
 		}
 		r.dropHealth(name)
+	}
+
+	// Then to what runs now, the new containers included.
+	keep = map[string]bool{}
+	for name := range want {
+		keep[name] = true
+	}
+	if err := r.applyAddresses(ctx, ds.Addresses, keep); err != nil {
+		errs = append(errs, err)
 	}
 
 	// Make sure system containers can reach every environment network.

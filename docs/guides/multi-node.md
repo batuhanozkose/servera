@@ -30,8 +30,10 @@ If you reinstall a node's server, use **New join token** in its menu and run the
 
 Services of an environment keep finding each other by their private names
 (`postgres`, `postgres.servera.internal`, `postgres.railway.internal`) wherever they run. Between
-nodes, traffic goes through the WireGuard mesh; a small proxy on each node gives remote services their
-usual names. TCP works across nodes; UDP-only services should run next to their clients.
+nodes, traffic goes through the WireGuard mesh. On every node, each service's address holder owns its
+names and forwards to its replicas wherever they run ([ADR 0028](../adr/0028-stable-service-addresses.md)),
+so moving a service to another node changes nothing for its clients: same name, same address. TCP
+and UDP both work across nodes.
 
 Projects stay isolated across nodes too: a node accepts mesh traffic into an environment's network only
 from the same environment on other nodes.

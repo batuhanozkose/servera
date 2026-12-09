@@ -101,6 +101,15 @@ How to write an entry:
 
 ### Fixed
 
+- A service's private name could stop resolving for a moment when it was redeployed, restarted,
+  rebuilt or moved, and a client that cached that failure (Bun, Envoy, systemd-resolved, nginx's
+  `resolver`; on real servers for up to an hour) kept failing after the service was back. Every
+  service now has one stable private address per node: its names never stop resolving and never
+  change address ([ADR 0028](docs/adr/0028-stable-service-addresses.md)). Nodes whose agent is not
+  upgraded yet keep working as before.
+- The Variables tab did not recognise `${{NAME}}` references to the service's own variables (as
+  Railway's imports use, `${{RAILWAY_PRIVATE_DOMAIN}}`) and so never showed their values. It now
+  shows what every reference resolves to, and lists the variables Servera provides.
 - A database (any service with a volume) whose new deployment did not start stayed down: its
   previous deployment had been stopped first, so two processes never share its data. The previous
   deployment is now restored automatically, unchanged, and a `deployment.restored` webhook is sent.

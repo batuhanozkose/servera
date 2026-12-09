@@ -230,6 +230,8 @@ export interface ServiceVariables {
   variables: Variable[]
   resolved: Record<string, string>
   warnings: string[]
+  /** Names of the variables Servera provides (values in resolved). */
+  provided?: string[]
 }
 
 export interface SharedVariables {

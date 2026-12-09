@@ -56,7 +56,13 @@ type Hello struct {
 	// WireGuard identity for the node mesh.
 	WGPublicKey  string `json:"wgPublicKey,omitempty"`
 	MeshEndpoint string `json:"meshEndpoint,omitempty"` // host:port peers use to reach this node
+	// Features the agent supports beyond the protocol version, so a control plane newer than a
+	// node's agent plans what that agent can run (nodes of a cluster upgrade one at a time).
+	Features []string `json:"features,omitempty"`
 }
+
+// FeatureAddresses: the agent runs address holders (ADR 0028).
+const FeatureAddresses = "addresses"
 
 type Capacity struct {
 	CPUs        int    `json:"cpus"`
@@ -120,6 +126,7 @@ type Welcome struct {
 type DesiredState struct {
 	Revision  int64      `json:"revision"`
 	Networks  []Network  `json:"networks"`
+	Addresses []Address  `json:"addresses"` // nil from a control plane that predates them: holders are left alone
 	Volumes   []Volume   `json:"volumes"`
 	Workloads []Workload `json:"workloads"`
 	Routes    []Route    `json:"routes"`
@@ -127,6 +134,21 @@ type DesiredState struct {
 	Proxies []Proxy `json:"proxies,omitempty"`
 	// Mesh is the node's WireGuard mesh configuration; nil on single-node installs.
 	Mesh *Mesh `json:"mesh,omitempty"`
+}
+
+// Address is a service's stable private address on a node (ADR 0028): a small container on the
+// environment network that owns the service's names and an address pinned for its life, and
+// forwards in the kernel to whatever runs the service now. Deploys, restarts and rebuilds change
+// the targets, never the name or the address.
+type Address struct {
+	Name      string   `json:"name"` // container name
+	Network   string   `json:"network"`
+	ServiceID string   `json:"serviceId"`
+	Aliases   []string `json:"aliases"`
+	// Local are workload containers on this node (their addresses are read here); Remote are
+	// mesh addresses of replicas on other nodes.
+	Local  []string `json:"local,omitempty"`
+	Remote []string `json:"remote,omitempty"`
 }
 
 // Network is one private network per project environment.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,10 +64,11 @@ func (h *Hub) awaitingReport(nodeID uuid.UUID) bool {
 }
 
 type agentConn struct {
-	nodeID  uuid.UUID
-	conn    *wire.Conn
-	mu      sync.Mutex
-	pending map[string]*pendingRequest
+	nodeID   uuid.UUID
+	features []string
+	conn     *wire.Conn
+	mu       sync.Mutex
+	pending  map[string]*pendingRequest
 }
 
 type pendingRequest struct {
@@ -162,6 +164,14 @@ func (h *Hub) orphan(nodeID uuid.UUID, ac *agentConn) {
 	})
 }
 
+// hasFeature reports whether a node's connected agent supports a feature (protocol.Feature*).
+func (h *Hub) hasFeature(nodeID uuid.UUID, feature string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ac, ok := h.agents[nodeID]
+	return ok && slices.Contains(ac.features, feature)
+}
+
 // ErrNodeOffline is returned when a request targets a node without a live agent.
 var ErrNodeOffline = errors.New("node is offline")
 
@@ -206,7 +216,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ac := &agentConn{nodeID: node.ID, conn: conn, pending: map[string]*pendingRequest{}}
+	ac := &agentConn{nodeID: node.ID, features: hello.Features, conn: conn, pending: map[string]*pendingRequest{}}
 	h.mu.Lock()
 	if old, ok := h.agents[node.ID]; ok {
 		_ = old.conn.Close("replaced by a new connection")

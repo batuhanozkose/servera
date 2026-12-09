@@ -1214,7 +1214,25 @@ func (s *Server) getVariables(w http.ResponseWriter, r *http.Request) {
 	if warnings == nil {
 		warnings = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"variables": vars, "resolved": resolved, "warnings": warnings})
+	// What Servera provides (SERVERA_*, Railway's names for imported apps, PORT, a bucket's
+	// credentials): everything resolved that is neither the service's nor a shared variable.
+	own := map[string]bool{}
+	for _, v := range vars {
+		own[v.Key] = true
+	}
+	if shared, err := s.store.ListVariables(r.Context(), env.ID, nil, false); err == nil {
+		for _, v := range shared {
+			own[v.Key] = true
+		}
+	}
+	provided := []string{}
+	for k := range resolved {
+		if !own[k] {
+			provided = append(provided, k)
+		}
+	}
+	slices.Sort(provided)
+	writeJSON(w, http.StatusOK, map[string]any{"variables": vars, "resolved": resolved, "warnings": warnings, "provided": provided})
 }
 
 func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {

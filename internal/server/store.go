@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -735,6 +736,53 @@ func scanService(r pgx.Row) (Service, error) {
 	var sv Service
 	err := r.Scan(&sv.ID, &sv.ProjectID, &sv.Name, &sv.Slug, &sv.Kind, &sv.Template, &sv.Icon, &sv.CanvasX, &sv.CanvasY, &sv.CreatedAt)
 	return sv, mapErr(err)
+}
+
+// AddressedService is a service that has a stable private address in an environment (ADR 0028).
+type AddressedService struct {
+	Service
+	EnvironmentID uuid.UUID
+	Aliases       []string // its extra names (networking.aliases)
+}
+
+// AddressedServices are the services of the environments that have an address: every app and
+// database that is not deleted, from the moment it is created. Its name resolves before its first
+// container starts and while nothing runs (between an old container stopping and the next
+// starting, or stopped by hand): connecting is refused at once, and no resolver ever caches "no
+// such host" for it, which an app started beside a new database would otherwise do.
+func (s *Store) AddressedServices(ctx context.Context, envIDs []uuid.UUID) ([]AddressedService, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+prefixCols("s.", serviceCols)+`, i.environment_id, i.config FROM services s
+		JOIN service_instances i ON i.service_id = s.id
+		WHERE i.environment_id = ANY($1) AND s.deleted_at IS NULL AND s.kind IN ('app','database')
+		ORDER BY s.slug`, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AddressedService
+	for rows.Next() {
+		var a AddressedService
+		var raw []byte
+		if err := rows.Scan(&a.ID, &a.ProjectID, &a.Name, &a.Slug, &a.Kind, &a.Template, &a.Icon, &a.CanvasX, &a.CanvasY, &a.CreatedAt,
+			&a.EnvironmentID, &raw); err != nil {
+			return nil, err
+		}
+		var cfg model.ServiceConfig
+		if err := json.Unmarshal(raw, &cfg); err == nil {
+			a.Aliases = cfg.Networking.Aliases
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// prefixCols qualifies a column list with a table alias.
+func prefixCols(prefix, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, c := range parts {
+		parts[i] = prefix + strings.TrimSpace(c)
+	}
+	return strings.Join(parts, ",")
 }
 
 func (s *Store) ListServices(ctx context.Context, projectID uuid.UUID) ([]Service, error) {

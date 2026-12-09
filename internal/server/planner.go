@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,11 +34,45 @@ func workloadName(slug string, deploymentID uuid.UUID, replica int) string {
 	return fmt.Sprintf("srv-%s-%s-%d", strings.Trim(slug, "-"), compactID(deploymentID), replica)
 }
 
-func proxyName(slug string, envID uuid.UUID) string {
+// addressName is the container that holds a service's address on a node (ADR 0028).
+func addressName(slug string, envID uuid.UUID) string {
 	if len(slug) > 20 {
 		slug = slug[:20]
 	}
-	return fmt.Sprintf("srv-proxy-%s-%s", strings.Trim(slug, "-"), compactID(envID))
+	return fmt.Sprintf("srv-addr-%s-%s", strings.Trim(slug, "-"), compactID(envID))
+}
+
+// planProxies gives a node whose agent predates address holders the services of its environments
+// that run on other nodes, through proxies holding their names.
+func (s *Server) planProxies(ctx context.Context, ds *protocol.DesiredState, nodeID uuid.UUID, plan []planDeployment,
+	localEnvs map[uuid.UUID]bool, localServices map[string]bool, replicaIPs func(uuid.UUID) []string) error {
+	for _, d := range plan {
+		if *d.NodeID == nodeID || !localEnvs[d.EnvironmentID] || localServices[d.ServiceID.String()+"/"+d.EnvironmentID.String()] {
+			continue
+		}
+		if d.Status != "active" && d.Status != "crashed" {
+			continue
+		}
+		ips := replicaIPs(d.ID)
+		if len(ips) == 0 {
+			if s.hub.awaitingReport(*d.NodeID) {
+				return errAddressesPending
+			}
+			continue
+		}
+		slug := d.service.Slug
+		if len(slug) > 20 {
+			slug = slug[:20]
+		}
+		ds.Proxies = append(ds.Proxies, protocol.Proxy{
+			Name:    fmt.Sprintf("srv-proxy-%s-%s", strings.Trim(slug, "-"), compactID(d.EnvironmentID)),
+			Network: networkName(d.EnvironmentID),
+			Aliases: serviceAliases(d.service.Slug, d.Config.Networking.Aliases),
+			Port:    d.port,
+			Target:  ips[0] + ":" + strconv.Itoa(d.port),
+		})
+	}
+	return nil
 }
 
 // serviceAliases are the private hostnames of a service: its slug and any extra aliases (such as
@@ -159,6 +194,10 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			withDomain[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()] = true
 		}
 	}
+	// A node whose agent predates address holders keeps the names on its containers and reaches
+	// other nodes' services through proxies, as before (ADR 0028).
+	holders := s.hub.hasFeature(nodeID, protocol.FeatureAddresses)
+
 	// Workloads on this node.
 	localServices := map[string]bool{} // serviceID/envID with a local deployment
 	for _, d := range plan {
@@ -212,7 +251,14 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			if cfg.Deploy.HealthcheckPath != "" || d.service.Kind == "app" {
 				w.Healthcheck = &protocol.Healthcheck{Path: cfg.Deploy.HealthcheckPath, Timeout: cfg.Deploy.HealthcheckTimeout}
 			}
+			// The names belong to the service's address holder (ADR 0028), not its containers.
+			// The hash still covers them, so containers made before holders existed are not
+			// replaced for it: they keep their names until their next deploy, and meanwhile a
+			// name resolves to both, which reach the same container.
 			w.ConfigHash = hashWorkload(w)
+			if holders {
+				w.Aliases = nil
+			}
 			ds.Workloads = append(ds.Workloads, w)
 		}
 	}
@@ -229,28 +275,72 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		return ips
 	}
 
-	// Proxies: services of a local environment that run on another node.
+	// Addresses (ADR 0028): every service of a local environment has one on this node, whether it
+	// runs here, on another node, or nowhere right now. It forwards to the replicas that serve:
+	// the live deployment's, or a deploying one's when nothing is live (a service with a volume
+	// stops its previous deployment before the next one starts).
+	if !holders {
+		if err := s.planProxies(ctx, &ds, nodeID, plan, localEnvs, localServices, replicaIPs); err != nil {
+			return ds, err
+		}
+	}
+	envIDs := make([]uuid.UUID, 0, len(localEnvs))
+	for id := range localEnvs {
+		envIDs = append(envIDs, id)
+	}
+	if !holders {
+		envIDs = nil
+	}
+	addressed, err := s.store.AddressedServices(ctx, envIDs)
+	if err != nil {
+		return ds, err
+	}
+	serving := map[string][]planDeployment{}
 	for _, d := range plan {
-		if *d.NodeID == nodeID || !localEnvs[d.EnvironmentID] || localServices[d.ServiceID.String()+"/"+d.EnvironmentID.String()] {
-			continue
+		key := d.ServiceID.String() + "/" + d.EnvironmentID.String()
+		switch d.Status {
+		case "active", "crashed", "deploying":
+			serving[key] = append(serving[key], d)
 		}
-		if d.Status != "active" && d.Status != "crashed" {
-			continue
+	}
+	if holders {
+		ds.Addresses = []protocol.Address{}
+	}
+	for _, a := range addressed {
+		key := a.ID.String() + "/" + a.EnvironmentID.String()
+		deps := serving[key]
+		if slices.ContainsFunc(deps, func(d planDeployment) bool { return d.Status != "deploying" }) {
+			deps = slices.DeleteFunc(slices.Clone(deps), func(d planDeployment) bool { return d.Status == "deploying" })
 		}
-		ips := replicaIPs(d.ID)
-		if len(ips) == 0 {
-			if s.hub.awaitingReport(*d.NodeID) {
+		addr := protocol.Address{
+			Name:      addressName(a.Slug, a.EnvironmentID),
+			Network:   networkName(a.EnvironmentID),
+			ServiceID: a.ID.String(),
+			Aliases:   serviceAliases(a.Slug, a.Aliases),
+			Local:     []string{},
+			Remote:    []string{},
+		}
+		for _, d := range deps {
+			if *d.NodeID == nodeID {
+				n := d.Config.Defaults().Deploy.Replicas
+				if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+					n = 1
+				}
+				for i := 0; i < max(n, 1); i++ {
+					addr.Local = append(addr.Local, workloadName(d.service.Slug, d.ID, i))
+				}
+				continue
+			}
+			ips := replicaIPs(d.ID)
+			if len(ips) == 0 && s.hub.awaitingReport(*d.NodeID) {
 				return ds, errAddressesPending
 			}
-			continue
+			addr.Remote = append(addr.Remote, ips...)
 		}
-		ds.Proxies = append(ds.Proxies, protocol.Proxy{
-			Name:    proxyName(d.service.Slug, d.EnvironmentID),
-			Network: networkName(d.EnvironmentID),
-			Aliases: serviceAliases(d.service.Slug, d.Config.Networking.Aliases),
-			Port:    d.port,
-			Target:  ips[0] + ":" + strconv.Itoa(d.port),
-		})
+		if _, err := envNet(a.EnvironmentID); err != nil {
+			return ds, err
+		}
+		ds.Addresses = append(ds.Addresses, addr)
 	}
 
 	upstreams := map[string][]string{}

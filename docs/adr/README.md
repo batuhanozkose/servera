@@ -33,6 +33,7 @@ record supersedes an earlier one.
 | [0025](0025-moving-from-railway.md) | Moving from Railway: a kept move, a guided cutover, Move Back | Accepted |
 | [0026](0026-database-browser.md) | The database browser runs inside the database's container | Accepted |
 | [0027](0027-database-images.md) | Servera's database images, declared extensions, stable collation and rebuilds | Accepted |
+| [0028](0028-stable-service-addresses.md) | Every service has one stable private address | Accepted |
 
 ## Template
 

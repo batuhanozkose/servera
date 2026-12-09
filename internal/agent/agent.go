@@ -94,13 +94,15 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mesh keys: %w", err)
 	}
+	rt := NewRuntime(docker, log, cfg.SystemContainers)
+	rt.SetAgentImage(cfg.AgentImage)
 	return &Agent{
 		meshPrivate: priv,
 		meshPublic:  pub,
 		cfg:         cfg,
 		log:         log,
 		docker:      docker,
-		runtime:     NewRuntime(docker, log, cfg.SystemContainers),
+		runtime:     rt,
 		shipper:     newLogShipper(docker, cfg.DataDir, log),
 		edge:        NewEdge(cfg.EdgeAdmin, cfg.ACMEEmail, cfg.AskURL),
 		access:      NewAccessLog("", log),
@@ -166,6 +168,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Capacity:        a.capacity(ctx),
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
+		Features:        []string{protocol.FeatureAddresses},
 	}); err != nil {
 		return err
 	}

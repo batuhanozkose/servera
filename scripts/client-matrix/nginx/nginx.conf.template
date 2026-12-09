@@ -1,0 +1,8 @@
+# Proxies to the databases by their private names, resolved once when nginx starts (the default
+# for upstream names), as many apps' proxies and caches do.
+worker_processes 1;
+events { worker_connections 1024; }
+stream {
+    server { listen 5432; proxy_pass ${PG_HOST}:5432; proxy_connect_timeout 2s; }
+    server { listen 6379; proxy_pass ${REDIS_HOST}:6379; proxy_connect_timeout 2s; }
+}
