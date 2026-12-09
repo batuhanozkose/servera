@@ -310,13 +310,12 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 Adding servers should mean a lost server does not take the apps down, not only more capacity.
 
-- 🚧 **Step 1: stateless services survive the loss of a node** ([ADR 0031](adr/0031-surviving-a-node-loss.md)):
+- ✅ **Step 1: stateless services survive the loss of a node** ([ADR 0031](adr/0031-surviving-a-node-loss.md)):
   ✅ image copies between nodes over the mesh, moves and drains run the same image
   (`scripts/image-copy-test.sh`); ✅ replicas spread across nodes (`scripts/replica-spread-test.sh`);
   ✅ a silent node unrouted after 15 s and dropped after 45 s; ✅ a lost node's stateless services run
-  again elsewhere from their image copy (`scripts/node-loss-test.sh`); ○ image garbage collection
-  (images pile up on every node today, copies make it twice as fast); ○ a dashboard view of where
-  each replica runs
+  again elsewhere from their image copy (`scripts/node-loss-test.sh`); ✅ image garbage collection
+  every 6 hours (`scripts/image-gc-test.sh`); ✅ where each replica runs, in the service panel
 - ○ **Step 2: highly available Postgres**: a streaming replica on another node with automatic failover
   and fencing; the service's private address follows the primary
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets

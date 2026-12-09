@@ -1,12 +1,13 @@
 import { AttentionList } from './Attention'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronRight, Globe, Lock, Network, RotateCcw, ScrollText } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Globe, Lock, Network, RotateCcw, ScrollText, Server } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { CopyInline } from '@/components/ui/CopyField'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { deploymentNodeNames, replicasWithNodes } from '@/lib/replicas'
 import { domainState } from '@/lib/domainState'
 import { bytes, megabytes, percent, relativeTime, shortSha } from '@/lib/format'
 import { useDeploy, useDeployments, useNodes, useRedeploy, useTCPProxies } from '@/lib/queries'
@@ -115,7 +116,11 @@ function StatusHero({ ctx, onShowLogs }: { ctx: ServicePanelContext; onShowLogs:
   const facts: string[] = []
   if (d?.status === 'active') {
     facts.push(`Live for ${relativeTime(d.liveAt ?? d.startedAt ?? d.updatedAt).replace(/ ago$/, '')}`)
-    if (replicas?.length) facts.push(`${replicas.length} ${replicas.length === 1 ? 'replica' : 'replicas'}${node ? ` on ${node.name}` : ''}`)
+    if (replicas?.length) {
+      const where = deploymentNodeNames(d, nodes.data)
+      const on = where.length > 1 ? ` on ${where.slice(0, -1).join(', ')} and ${where[where.length - 1]}` : node ? ` on ${node.name}` : ''
+      facts.push(`${replicas.length} ${replicas.length === 1 ? 'replica' : 'replicas'}${on}`)
+    }
     if (restarts > 0) facts.push(`restarted ${restarts === 1 ? 'once' : `${restarts} times`}`)
     if (volume?.usedBytes) facts.push(`${bytes(volume.usedBytes)} on disk`)
   } else if (d && isInProgress(d.status)) {
@@ -380,7 +385,9 @@ const replicaTone: Record<string, string> = { healthy: 'bg-success', starting: '
 
 /** Only when there is something to say: several replicas, or one that is not healthy. */
 function Replicas({ ctx }: { ctx: ServicePanelContext }) {
-  const replicas = ctx.node.replicas ?? []
+  const nodes = useNodes(30_000)
+  const replicas = replicasWithNodes(ctx.node.deployment, ctx.node.replicas ?? [], nodes.data)
+  const spread = new Set(replicas.map((r) => r.node)).size > 1
   if (replicas.length < 2 && replicas.every((r) => r.state === 'healthy' && !r.oomKilled)) return null
   return (
     <section>
@@ -388,10 +395,22 @@ function Replicas({ ctx }: { ctx: ServicePanelContext }) {
       <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 text-[13px]">
         {replicas.map((r, i) => (
           <li key={r.name} className="flex items-center gap-3 px-4 py-2.5">
-            <span className={cn('size-2 shrink-0 rounded-full', replicaTone[r.state] ?? 'bg-fg-subtle')} aria-hidden />
-            <span className="w-24 font-medium">Replica {i + 1}</span>
+            <span
+              className={cn('size-2 shrink-0 rounded-full', replicaTone[r.state] ?? 'bg-fg-subtle')}
+              role="img"
+              aria-label={r.oomKilled ? 'Out of memory' : r.state}
+              title={r.oomKilled ? 'Out of memory' : r.state}
+            />
+            <span className="w-24 font-medium">Replica {(r.index >= 0 ? r.index : i) + 1}</span>
+            {spread && r.node && (
+              <span className="inline-flex w-28 min-w-0 items-center gap-1.5 text-fg-muted" title={`Runs on ${r.node}`}>
+                <Server className="size-3.5 shrink-0" />
+                <span className="truncate">{r.node}</span>
+              </span>
+            )}
+            {/* The dot says healthy; words only for what needs them. */}
             <span className="min-w-0 flex-1 truncate text-fg-muted">
-              {r.oomKilled ? <span className="text-danger">Out of memory</span> : r.state}
+              {r.oomKilled ? <span className="text-danger">Out of memory</span> : r.state === 'healthy' && !r.detail ? '' : r.state}
               {r.detail ? ` · ${r.detail}` : ''}
             </span>
             <span className="text-fg-muted tabular-nums">{percent(r.cpuPercent)}</span>

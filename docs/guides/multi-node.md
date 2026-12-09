@@ -27,7 +27,8 @@ If you reinstall a node's server, use **New join token** in its menu and run the
 - A **cordoned** node keeps its services but receives no new ones.
 - The **replicas** of a service without a volume go to different nodes: the second replica to the
   least loaded node that runs none yet, and so on; nodes are shared only when there are more replicas
-  than nodes. The deploy log says where each one went. A service with a volume runs one replica.
+  than nodes. The deploy log, the service's Overview (Replicas) and its Deployments tab say where
+  each one runs. A service with a volume runs one replica.
 
 ## Services on different nodes
 
@@ -54,6 +55,16 @@ survives the loss of the node that built it and a move does not need to build ag
 loads a copy only after its SHA-256 matches the sender's. The deploy log says where the copy went;
 a copy that fails is a warning and does not affect the deployment. Images from registries are not
 copied: each node pulls them by digest. Design: [ADR 0031](../adr/0031-surviving-a-node-loss.md).
+
+## Disk: old images
+
+Every deploy of a service Servera builds leaves an image, and with several servers a copy on a
+second one. Every 6 hours each server removes the built images no longer needed: it keeps those of
+deployments that run or are on their way, anything younger than 24 hours
+(`SERVERA_IMAGE_GC_MIN_AGE`), and the last three deployments of each service that went live. An
+image a container uses, even a stopped one, is never removed; images pulled from registries and
+Servera's own images are not touched. `POST /api/v1/system/image-gc` (installation owner) runs it
+now and says what each server freed.
 
 ## Moving a service
 
@@ -107,6 +118,7 @@ scripts/multinode-test.sh     # cross-node routing, private names, isolation, vo
 scripts/image-copy-test.sh    # image copies, moves and drains without rebuilding
 scripts/replica-spread-test.sh  # replicas on both nodes, by domain and private name, restart, drain
 scripts/node-loss-test.sh     # node 2 loses power under load; what keeps answering, what moves
+scripts/image-gc-test.sh      # old built images removed on both nodes; what must stay, stays
 scripts/dev-node.sh down      # removes it
 ```
 

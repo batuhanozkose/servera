@@ -76,6 +76,8 @@ type Config struct {
 	// UpdateCheck asks ReleasesURL for the newest release every 6 hours (ADR 0021).
 	UpdateCheck bool
 	ReleasesURL string
+	// ImageGCMinAge is how old a built image must be before garbage collection may remove it.
+	ImageGCMinAge time.Duration
 	// NodeLostAfter is how long a node is disconnected before its stateless services are run on
 	// other nodes (ADR 0031). Zero turns recovery off.
 	NodeLostAfter time.Duration
@@ -181,6 +183,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runLogWriter(ctx)
 	go s.runPlatformMonitor(ctx)
 	go s.runRecovery(ctx)
+	go s.runImageGCLoop(ctx)
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)
 	go s.serveStorageGateway(ctx)

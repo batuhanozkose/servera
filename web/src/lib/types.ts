@@ -179,6 +179,8 @@ export interface Deployment {
   serviceId: UUID
   environmentId: UUID
   nodeId: UUID | null
+  /** The node of each replica when they are spread across servers (ADR 0031); absent: all on nodeId. */
+  replicaNodes?: UUID[]
   status: DeploymentStatus
   statusDetail: string
   trigger: string

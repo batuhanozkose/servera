@@ -216,6 +216,7 @@ func (s *Server) routes() http.Handler {
 			r.Get("/system/upgrade", s.getUpgrade)
 			r.Post("/system/upgrade", s.startUpgrade)
 			r.Post("/system/upgrade/nodes", s.startNodeUpgrades)
+			r.Post("/system/image-gc", s.imageGCNow)
 			r.Get("/setup/checklist", s.getChecklist)
 			r.Put("/setup/checklist", s.putChecklist)
 			r.Post("/system/version/check", s.postVersionCheck)

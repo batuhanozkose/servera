@@ -142,8 +142,11 @@ services are untouched, and nothing moves back on its own.
   the tests assert.
 - With two or more nodes, every build costs one image transfer over the mesh (a few seconds per
   hundred megabytes on a server network) and the disk of one extra copy. Image garbage collection,
-  which no node does today, becomes necessary: images of deployments that are no longer running
-  are removed after a retention period.
+  which no node did, became necessary: every 6 hours the control plane sends each node the built
+  images to keep (those of deployments that run or are on their way, anything younger than
+  `SERVERA_IMAGE_GC_MIN_AGE`, 24 hours by default, and each service's last three live deployments),
+  and the node removes its other built images unless a container, even a stopped one, uses them. An
+  empty list removes nothing: a control plane that lost track must not empty a node.
 - Moving a stateless service no longer rebuilds it.
 - `scripts/node-loss-test.sh` freezes a node (`docker pause`: agent, containers and WireGuard stop,
   connections stay open) under constant load. Measured on the dev stack with a 40-second window: the

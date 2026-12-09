@@ -13,6 +13,7 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { TabsContent, TabsRoot } from '@/components/ui/Tabs'
 import { errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { deploymentNodeNames } from '@/lib/replicas'
 import { absoluteTime, duration, relativeTime, shortSha } from '@/lib/format'
 import { useDeploymentLogs } from '@/lib/logStreams'
 import { useCancelDeployment, useDeploy, useDeployments, useNodes, useRedeploy } from '@/lib/queries'
@@ -227,7 +228,7 @@ export function DeploymentsTab({ ctx, onOpen }: { ctx: ServicePanelContext; onOp
             {node && (
               <span className="inline-flex items-center gap-1.5">
                 <Server className="size-3.5" />
-                {node.name}
+                {deploymentNodeNames(deployment, nodes.data).join(', ') || node.name}
               </span>
             )}
             {replicas && replicas.length > 0 && (

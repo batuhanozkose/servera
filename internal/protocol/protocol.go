@@ -319,6 +319,8 @@ const (
 	// RequestImageReceive and RequestImageSend copy a built image between nodes (ADR 0031).
 	RequestImageReceive = "image_receive"
 	RequestImageSend    = "image_send"
+	// RequestImageGC removes the built images a node no longer needs (ADR 0031).
+	RequestImageGC      = "image_gc"
 	RequestRestoreDrill = "restore_drill" // restore a backup into a throwaway container and verify it
 	RequestHTTPLogs     = "http_logs"     // recent edge access log entries of a service
 	RequestHTTPMetrics  = "http_metrics"  // per-minute request metrics of a service
@@ -760,6 +762,20 @@ type ImageReceiveRequest struct {
 	Token  string `json:"token"`
 }
 
+// ImageGCRequest names the built images (servera/<service>:<deployment>) a node must keep; the
+// others older than MinAgeSeconds are removed, unless a container (even a stopped one) uses them.
+type ImageGCRequest struct {
+	Keep          []string `json:"keep"`
+	MinAgeSeconds int      `json:"minAgeSeconds"`
+}
+
+// ImageGCResult lists what was removed and how much space it held.
+type ImageGCResult struct {
+	Removed []string `json:"removed"`
+	Bytes   int64    `json:"bytes"`
+	Kept    int      `json:"kept"`
+}
+
 // ImageSendRequest streams an image (docker save) to a receiver over the mesh.
 type ImageSendRequest struct {
 	Image  string `json:"image"`
@@ -824,3 +840,6 @@ const FeatureUpgrader = "upgrader"
 
 // FeatureImageCopy: the agent copies images to and from other nodes (ADR 0031).
 const FeatureImageCopy = "image-copy"
+
+// FeatureImageGC: the agent removes built images the control plane no longer keeps (ADR 0031).
+const FeatureImageGC = "image-gc"

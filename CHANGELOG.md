@@ -15,6 +15,10 @@ How to write an entry:
 
 ### Added
 
+- **Old images are cleaned up.** Every 6 hours each server removes the images of old deploys it no
+  longer needs, keeping what runs, the last 24 hours and each service's last three live deploys.
+  Until now they piled up on the disk.
+- A service's Overview and Deployments tab show which server each replica runs on.
 - **The dashboard follows changes live.** What an AI agent, the CLI, a teammate or a finishing
   deploy changes appears while the page is open: new projects, services, domains, variables and
   deployments, without reloading.

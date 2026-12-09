@@ -71,6 +71,7 @@ func run(log *slog.Logger) error {
 		ReleasesURL:              env.String("SERVERA_RELEASES_URL", "https://api.github.com/repos/tayfunerbilen/servera/releases?per_page=30"),
 		CloudflareAPI:            env.String("SERVERA_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
 		NodeLostAfter:            nodeLostAfter(),
+		ImageGCMinAge:            durationEnv("SERVERA_IMAGE_GC_MIN_AGE", 24*time.Hour, time.Second),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),
@@ -112,6 +113,20 @@ func nodeLostAfter() time.Duration {
 	if err != nil || d < 30*time.Second {
 		slog.Warn("SERVERA_NODE_LOST_AFTER must be a duration of at least 30s, or off; using 3m", "value", v)
 		return 3 * time.Minute
+	}
+	return d
+}
+
+// durationEnv reads a duration of at least min, or def.
+func durationEnv(key string, def, min time.Duration) time.Duration {
+	v := env.String(key, "")
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < min {
+		slog.Warn("ignoring "+key+": want a duration of at least "+min.String(), "value", v)
+		return def
 	}
 	return d
 }
