@@ -4,7 +4,6 @@ import { Check, Keyboard, LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { ImportRailwayDialog } from '@/features/projects/ImportRailwayDialog'
-import { NewProjectDialog } from '@/features/projects/NewProjectDialog'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
@@ -22,8 +21,8 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 export function AppShell() {
   const [slots, setSlots] = useState<HeaderSlots>({ left: null, right: null })
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [newOpen, setNewOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const navigate = useNavigate()
   // Stable callback refs: inline ones would re-run on every render and loop through setState.
   const leftRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.left === el ? s : { ...s, left: el })), [])
   const rightRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.right === el ? s : { ...s, right: el })), [])
@@ -46,7 +45,6 @@ export function AppShell() {
   const dialogs = (
     <>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
       <ImportRailwayDialog open={importOpen} onOpenChange={setImportOpen} />
     </>
   )
@@ -55,7 +53,7 @@ export function AppShell() {
   if (projectId) {
     return (
       <HeaderSlotContext.Provider value={slots}>
-        <ProjectLayout projectId={projectId} onNewProject={() => setNewOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
+        <ProjectLayout projectId={projectId} onNewProject={() => void navigate({ to: '/new' })} onShortcuts={() => setShortcutsOpen(true)} />
         {dialogs}
       </HeaderSlotContext.Provider>
     )
@@ -70,7 +68,7 @@ export function AppShell() {
         >
           Skip to content
         </a>
-        <HomeBar onShortcuts={() => setShortcutsOpen(true)} onNewProject={() => setNewOpen(true)} onImport={() => setImportOpen(true)} />
+        <HomeBar onShortcuts={() => setShortcutsOpen(true)} onNewProject={() => void navigate({ to: '/new' })} onImport={() => setImportOpen(true)} />
         {/* Kept for pages that put a toolbar of their own here; it hides when empty. */}
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-border px-4 [&:not(:has(div>*))]:hidden">
           <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-1" />

@@ -35,6 +35,7 @@ record supersedes an earlier one.
 | [0027](0027-database-images.md) | Servera's database images, declared extensions, stable collation and rebuilds | Accepted |
 | [0028](0028-stable-service-addresses.md) | Every service has one stable private address | Accepted |
 | [0029](0029-pinned-images-and-version-catalog.md) | Pinned images, image updates and the version catalog | Accepted |
+| [0030](0030-stacks.md) | Stacks: ready-made projects of self-hosted apps | Accepted |
 
 ## Template
 

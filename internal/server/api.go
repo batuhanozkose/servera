@@ -250,6 +250,8 @@ func (s *Server) routes() http.Handler {
 			r.Post("/projects/{projectID}/arrange", s.arrangeCanvas)
 			r.Get("/projects/{projectID}/image-updates", s.listImageUpdates)
 			r.Get("/projects/{projectID}/references", s.listReferences)
+			r.Get("/stacks", s.listStacks)
+			r.Post("/projects/{projectID}/stacks/{key}", s.createStack)
 			r.Get("/projects/{projectID}/migration", s.getMigration)
 			r.Get("/projects/{projectID}/migration/cutover", s.getCutoverPlan)
 			r.Post("/projects/{projectID}/migration/cutover", s.postCutover)

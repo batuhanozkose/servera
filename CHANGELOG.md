@@ -15,6 +15,14 @@ How to write an entry:
 
 ### Added
 
+- **A new way to start a project.** New opens one palette over the Servera mark: a GitHub repository
+  (your repositories, or a pasted URL), a database, a template, a Docker image (with examples), a
+  bucket, an import from Railway, or an empty project. Paste a repository or an image and it is
+  offered right away; describe what you want and the palette copies a prompt for your AI agent.
+  Every choice creates the project, deploys it and opens it.
+- **Templates**: n8n, Uptime Kuma, Umami, Metabase, Gitea, Ghost and Directus, each with the
+  database it needs, wired by references, with new secrets and a domain, in the new-project palette
+  and a project's Add palette.
 - **References as you type.** Typing `$` in a variable's value lists every variable it can reference
   (the service's own, shared ones, other services' and the ones Servera provides), matched as you
   type (`pgs` finds Postgres), picked with the arrow keys and Enter. References are highlighted in

@@ -80,7 +80,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo, VersionInfo, CloudflareStatus, CloudflarePlan, SetupChecklist } from './types'
+  BucketInfo, VersionInfo, Stack, CloudflareStatus, CloudflarePlan, SetupChecklist } from './types'
 
 export const API_BASE = '/api/v1'
 
@@ -413,6 +413,8 @@ export const api = {
     request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '', returnTo } }),
   githubDisconnect: () => request<void>('DELETE', '/github'),
   githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
+  stacks: () => request<Stack[]>('GET', '/stacks'),
+  createStack: (projectId: UUID, key: string) => request<Service[]>('POST', `/projects/${projectId}/stacks/${key}`),
 
   // The database browser (ADR 0026).
   dbTables: (id: UUID, environmentId: UUID) =>

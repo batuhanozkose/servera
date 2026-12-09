@@ -14,6 +14,7 @@ import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
 import { keys, useTemplates } from '@/lib/queries'
 import type { CanvasService, CreateServiceInput, GitHubRepo, Service, Template } from '@/lib/types'
+import { StackMark } from '../new/StackMark'
 import { nextFreePosition } from './canvasLayout'
 
 type Mode = 'root' | 'repo' | 'image'
@@ -79,6 +80,19 @@ export function CommandPalette({
     if (create.isPending) return
     create.mutate({ input: { template: 'bucket' }, deploy: false }) // the server creates the bucket
   }
+
+  const stacks = useQuery({ queryKey: ['stacks'], queryFn: api.stacks, staleTime: Infinity, enabled: open })
+  const stack = useMutation({
+    meta: { silent: true },
+    mutationFn: (key: string) => api.createStack(projectId, key),
+    onSuccess: (svcs) => {
+      void qc.invalidateQueries({ queryKey: ['canvas', projectId] })
+      toast.success(`${svcs.map((s) => s.name).join(' and ')} created`)
+      close()
+      if (svcs[0]) onCreated(svcs[0].id, svcs[0].kind)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
 
   const createTemplate = (t: Template, version?: string) => {
     if (create.isPending) return
@@ -158,6 +172,20 @@ export function CommandPalette({
                         ))
                       : []),
                   ])}
+                </Group>
+                <Group heading="Templates">
+                  {stacks.data?.map((st) => (
+                    <Item key={st.key} value={`template stack ${st.name} ${st.category}`} onSelect={() => !stack.isPending && stack.mutate(st.key)}>
+                      <span className="inline-flex size-7 items-center justify-center rounded-[8px] bg-surface-3">
+                        <StackMark icon={st.icon} className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{st.name}</span>
+                        <span className="block truncate text-xs text-fg-subtle">{st.services.map((s) => s.name).join(' + ')} · {st.description}</span>
+                      </span>
+                      {stack.isPending && stack.variables === st.key && <span className="text-xs text-fg-muted">Creating…</span>}
+                    </Item>
+                  ))}
                 </Group>
                 <Group heading="Storage">
                   <Item value="bucket s3 object storage files uploads" onSelect={createBucket}>

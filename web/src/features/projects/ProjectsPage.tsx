@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowUpDown, Check, ChevronDown, Download, LayoutGrid, List, Plus, Search, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
@@ -17,7 +17,6 @@ import { isTypingTarget } from '@/lib/platform'
 import { useProjects } from '@/lib/queries'
 import type { EnvironmentSummary, ProjectListItem, SourceConfig } from '@/lib/types'
 import { ImportRailwayDialog } from './ImportRailwayDialog'
-import { NewProjectDialog } from './NewProjectDialog'
 
 type Sort = 'activity' | 'name' | 'created'
 type View = 'grid' | 'list'
@@ -41,8 +40,9 @@ function lastActivity(p: ProjectListItem): number {
 export function ProjectsPage() {
   const projects = useProjects()
   const toggleFavorite = useToggleFavorite()
-  const [newOpen, setNewOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const navigate = useNavigate()
+  const newProject = () => void navigate({ to: '/new' })
   const [query, setQuery] = useState('')
   const [onlyFailing, setOnlyFailing] = useState(false)
   const [sort, setSort] = usePref<Sort>('servera.projects.sort', 'activity')
@@ -51,9 +51,9 @@ export function ProjectsPage() {
 
   // The last welcome step links here with #import or #new to open that dialog.
   useEffect(() => {
-    const open = { '#import': setImportOpen, '#new': setNewOpen }[window.location.hash]
+    const open = { '#import': () => setImportOpen(true), '#new': newProject }[window.location.hash]
     if (open) {
-      open(true)
+      open()
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
   }, [])
@@ -163,21 +163,9 @@ export function ProjectsPage() {
                   </button>
                 ))}
               </div>
-              <MenuRoot>
-                <MenuTrigger asChild>
-                  <Button variant="primary" icon={<Plus className="size-4" />}>
-                    New
-                  </Button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  <MenuItem icon={<Plus />} onSelect={() => setNewOpen(true)}>
-                    New Project…
-                  </MenuItem>
-                  <MenuItem icon={<Download />} onSelect={() => setImportOpen(true)}>
-                    Import from Railway…
-                  </MenuItem>
-                </MenuContent>
-              </MenuRoot>
+              <Button variant="primary" icon={<Plus className="size-4" />} onClick={newProject}>
+                New
+              </Button>
             </div>
           </div>
         )}
@@ -191,7 +179,7 @@ export function ProjectsPage() {
         ) : projects.isError ? (
           <ErrorState message={errorMessage(projects.error)} onRetry={() => void projects.refetch()} />
         ) : all.length === 0 ? (
-          <FirstRun onNew={() => setNewOpen(true)} onImport={() => setImportOpen(true)} />
+          <FirstRun onNew={newProject} onImport={() => setImportOpen(true)} />
         ) : list.length === 0 ? (
           <p className="py-20 text-center text-[14px] text-fg-muted">No projects match “{query}”.</p>
         ) : (
@@ -205,7 +193,6 @@ export function ProjectsPage() {
           </div>
         )}
       </div>
-      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
       <ImportRailwayDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   )

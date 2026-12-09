@@ -906,6 +906,18 @@ export interface GitHubManifest {
   webhooks: boolean
 }
 
+/** A ready-made project: a self-hosted app and the database it needs (internal/server/stacks.go). */
+export interface Stack {
+  key: string
+  name: string
+  description: string
+  icon: string
+  category: string
+  website: string
+  license: string
+  services: Array<{ ref: string; name: string; image?: string; database?: string; version?: string }>
+}
+
 export interface GitHubRepo {
   fullName: string
   private: boolean

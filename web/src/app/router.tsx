@@ -131,6 +131,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 })
 
+const newProjectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/new',
+  component: lazyRouteComponent(() => import('@/features/new/NewProjectPage'), 'NewProjectPage'),
+})
+
 const agentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/agents',
@@ -218,6 +224,7 @@ const routeTree = rootRoute.addChildren([
   welcomeRoute,
   appRoute.addChildren([
     projectsRoute,
+    newProjectRoute,
     nodesRoute,
     agentsRoute,
     settingsRoute,
