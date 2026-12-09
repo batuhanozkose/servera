@@ -13,12 +13,21 @@ How to write an entry:
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.1.0-rc.6 (2026-12-09)
+
 ### Fixed
 
 - An AI agent that deployed a directory and asked to wait for the result (`deploy-directory` with
   `wait`) waited forever, even after the deployment was live, and the agent's next steps (such as
   generating a domain) never ran. It now returns as soon as the deployment ends, and after 20
-  minutes at most. Update the CLI with the install command on your installation's Agents page.
+  minutes at most.
+
+### Upgrade notes
+
+- From v0.1.0-rc.5, upgrade with Settings → Updates → Upgrade. Then update the CLI with the
+  install command on your installation's Agents page so AI agents get the fix.
 
 ## v0.1.0-rc.5 (2026-12-09)
 
