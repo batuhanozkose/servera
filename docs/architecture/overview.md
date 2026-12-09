@@ -95,6 +95,11 @@ queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ activ
   Services of different projects/environments cannot reach each other.
 - Private DNS names on that network: `<service>`, `<service>.servera.internal` and
   `<service>.railway.internal` (so apps imported from Railway keep working).
+- A service with a volume keeps its address on that network across deployments, restarts and
+  rebuilds: its previous container stops before the next one starts, and the agent hands the
+  address over. Clients that cache a name's address for the life of the process (Bun, the JVM,
+  nginx upstreams, connection pools) keep reaching the database. If another container took the
+  address in between, the new one starts with a fresh address and the agent logs it.
 - The edge proxy and the agent join every environment network on their node to route and
   health-check. The proxy's admin API listens on a **unix socket**, never on a network, so
   workloads cannot reconfigure it.

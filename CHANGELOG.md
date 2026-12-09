@@ -91,6 +91,14 @@ How to write an entry:
 
 ### Fixed
 
+- A database keeps its private address when it is redeployed, restarted or rebuilt. Apps that
+  cache a name's address (Bun, Java, nginx) used to keep connecting to the old container and fail
+  until they were restarted.
+- Redeploying a service with a volume could start the new container a moment before the old one
+  stopped, so two database processes could briefly open the same data directory. The new container
+  now starts only after the old one is gone.
+- A database rebuild started in the first minute after Servera started was stopped as if it had
+  been interrupted by the restart.
 - Copying a MongoDB database (from Railway or a URL) failed at once: the copy ran under a shell
   without `pipefail`. Note that a MongoDB copy brings the source's users too, so the copy answers to
   the source's credentials (the same ones after a Railway import).

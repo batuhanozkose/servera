@@ -155,6 +155,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runAutoDeploy(ctx)
 	go s.runDomainChecks(ctx)
 	s.recoverMigrations(ctx)
+	started := time.Now()
 	go func() {
 		// The agents reconnect first: the recovery runs commands in the databases.
 		select {
@@ -162,7 +163,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return
 		case <-time.After(45 * time.Second):
 		}
-		s.recoverRebuilds(ctx)
+		s.recoverRebuilds(ctx, started)
 	}()
 	go s.runUpdateChecks(ctx)
 	go s.runMonitors(ctx)

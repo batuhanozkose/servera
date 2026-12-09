@@ -664,13 +664,17 @@ func (s *Server) dbUpdateImage(w http.ResponseWriter, r *http.Request, t *dbTarg
 }
 
 // recoverRebuilds runs at start: a rebuild that was copying when the server stopped did not
-// switch, so its database is made writable again and the half-written directory removed.
-func (s *Server) recoverRebuilds(ctx context.Context) {
+// switch, so its database is made writable again and the half-written directory removed. A
+// rebuild started by this process (after started) is running and is left alone.
+func (s *Server) recoverRebuilds(ctx context.Context, started time.Time) {
 	rbs, err := s.store.RebuildsByStatus(ctx, "running")
 	if err != nil {
 		return
 	}
 	for _, rb := range rbs {
+		if !rb.CreatedAt.Before(started) {
+			continue
+		}
 		sv, err := s.store.GetService(ctx, rb.ServiceID)
 		if err != nil {
 			continue

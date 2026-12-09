@@ -5,7 +5,8 @@
 #      every table counted on both sides, the code-point collation, roles, databases, settings and
 #      extensions all there, the sequence continues, writes work
 #   2. a rebuild is refused while one is open, and a major cannot go down
-#   3. Roll Back returns to the previous image and data, writable again
+#   3. Roll Back returns to the previous image and data, writable again; the database keeps its
+#      address on the network through every switch
 #   4. rebuilt again and finished: the previous directory and its WAL are removed
 #   5. PostgreSQL 16 is upgraded to 18 the same way
 #
@@ -37,6 +38,10 @@ wait_active() { # and accepting queries
     sleep 2
   done
   fail "the database did not become active"
+}
+addr() { # the database container's address on its environment network
+  docker ps -q --filter "label=dev.servera.service=$1" | head -n 1 | xargs docker inspect |
+    python3 -c "import sys,json; print(''.join(v['IPAddress'] for k, v in json.load(sys.stdin)[0]['NetworkSettings']['Networks'].items() if k.startswith('servera-env-')))"
 }
 version() { api GET "/services/$1/database/version?environment=$ENV" | json "$2"; }
 wait_rebuild() { # service id, wanted status
@@ -83,6 +88,8 @@ expect "it runs postgres:18-alpine" "$(version "$PG" 'd["image"]')" "postgres:18
 expect "initialised by it, with musl's en_US.utf8" "$(version "$PG" 'd["collation"]')" "en_US.utf8"
 expect "which sorts by code point (musl)" "$(version "$PG" '(d["codePoint"], d["keepLocale"], d["serveraImage"])')" "(True, '', False)"
 expect "and can be rebuilt onto 18" "$(version "$PG" 'd["targets"]')" "['18']"
+ADDR=$(addr "$PG")
+[ -n "$ADDR" ] || fail "the database container has no address"
 
 step "Rebuilt onto Servera's image"
 expect "a major cannot go down" "$(code POST "/services/$PG/database/rebuild?environment=$ENV" '{"version":"16"}')" "422"
@@ -90,6 +97,7 @@ api POST "/services/$PG/database/rebuild?environment=$ENV" '{"version":"18"}' >/
 expect "a second rebuild is refused while one runs" "$(code POST "/services/$PG/database/rebuild?environment=$ENV" '{"version":"18"}')" "409"
 wait_rebuild "$PG" switched
 expect "it runs Servera's image" "$(version "$PG" 'd["image"]')" "servera/postgres:18-dev"
+expect "at the same address (clients that cache it keep working)" "$(addr "$PG")" "$ADDR"
 expect "in a new directory" "$(sql "$PG" "select current_setting('data_directory') like '/var/lib/postgresql/18/rebuild-%'")" "t"
 expect "with the builtin C.UTF-8 collation" "$(sql "$PG" "select datlocprovider::text || ':' || datlocale from pg_database where datname = current_database()")" "b:C.UTF-8"
 expect "every table was counted on both sides" "$(version "$PG" '(d["rebuild"]["doc"]["tables"], d["rebuild"]["doc"]["rows"])')" "(3, 1805)"
@@ -115,6 +123,7 @@ api POST "/services/$PG/database/rebuild/rollback?environment=$ENV" >/dev/null
 wait_rebuild "$PG" rolled-back
 expect "it runs the previous image again" "$(version "$PG" 'd["image"]')" "postgres:18-alpine"
 expect "on its own data" "$(sql "$PG" "select current_setting('data_directory')")" "/var/lib/postgresql/data"
+expect "still at the same address" "$(addr "$PG")" "$ADDR"
 expect "without what was written after the switch" "$(sql "$PG" "select count(*) from items")" "1500"
 write "$PG" "insert into items (name) values ('after roll back')"
 expect "and writable again" "$(sql "$PG" "select count(*) from items")" "1501"

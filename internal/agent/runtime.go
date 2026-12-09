@@ -44,6 +44,14 @@ type Runtime struct {
 
 	mu     sync.Mutex
 	health map[string]*healthState // container name → health tracking
+	// addrs are the addresses of removed workloads with a volume, by service, environment and
+	// replica: the next container of the same replica gets the address back (keepAddr).
+	addrs map[string]keptAddr
+}
+
+type keptAddr struct {
+	network string
+	ip      netip.Addr
 }
 
 type healthState struct {
@@ -57,7 +65,7 @@ type healthState struct {
 }
 
 func NewRuntime(docker *client.Client, log *slog.Logger, systemContainers []string) *Runtime {
-	return &Runtime{docker: docker, log: log, systemContainers: systemContainers, health: map[string]*healthState{}}
+	return &Runtime{docker: docker, log: log, systemContainers: systemContainers, health: map[string]*healthState{}, addrs: map[string]keptAddr{}}
 }
 
 // Apply converges the node to the desired state. It is idempotent and safe to call
@@ -79,6 +87,9 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
+	for _, c := range existing {
+		r.keepAddr(c) // also after the agent restarted, before anything is removed
+	}
 	want := map[string]protocol.Workload{}
 	for _, w := range ds.Workloads {
 		want[w.Name] = w
@@ -97,10 +108,25 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 		}
 		if ok {
 			r.log.Info("replacing workload, config changed", "name", w.Name)
+			r.keepAddr(cur)
 			if err := r.removeContainer(ctx, cur.ID, 10); err != nil {
 				errs = append(errs, err)
 				continue
 			}
+		}
+		// A container that is no longer desired and mounts one of this workload's volumes stops
+		// first: two database processes must never open the same data directory.
+		for name, other := range existing {
+			if _, ok := want[name]; ok || !sharesVolume(other, w) {
+				continue
+			}
+			r.log.Info("removing workload before its volume is reused", "name", name, "for", w.Name)
+			if err := r.removeContainer(ctx, other.ID, stopTimeout(other)); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			delete(existing, name)
+			r.dropHealth(name)
 		}
 		if err := r.createWorkload(ctx, w); err != nil {
 			errs = append(errs, fmt.Errorf("create %s: %w", w.Name, err))
@@ -113,12 +139,9 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 		if _, ok := want[name]; ok {
 			continue
 		}
-		timeout := 10
-		if t, err := strconv.Atoi(cur.Labels["dev.servera.stop-timeout"]); err == nil {
-			timeout = t
-		}
 		r.log.Info("removing workload", "name", name)
-		if err := r.removeContainer(ctx, cur.ID, timeout); err != nil {
+		r.keepAddr(cur)
+		if err := r.removeContainer(ctx, cur.ID, stopTimeout(cur)); err != nil {
 			errs = append(errs, err)
 		}
 		r.dropHealth(name)
@@ -319,20 +342,82 @@ func (r *Runtime) createWorkload(ctx context.Context, w protocol.Workload) error
 	for _, m := range w.Mounts {
 		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
 	}
-	netCfg := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
-		w.Network: {Aliases: w.Aliases},
-	}}
-	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Name: w.Name, Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Image: w.Image,
-	})
-	if err != nil {
-		return err
+	start := func(ep *network.EndpointSettings) error {
+		netCfg := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{w.Network: ep}}
+		created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Name: w.Name, Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Image: w.Image,
+		})
+		if err != nil {
+			return err
+		}
+		r.setHealth(w.Name, w.ConfigHash, false, false, "starting")
+		if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+			_, _ = r.docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true})
+			return err
+		}
+		return nil
 	}
-	r.setHealth(w.Name, w.ConfigHash, false, false, "starting")
-	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-		return err
+	ep := &network.EndpointSettings{Aliases: w.Aliases}
+	if ip, ok := r.keptAddr(w); ok {
+		// A database keeps its address across deployments: clients that cache the name's address
+		// (Bun, the JVM, nginx) would otherwise keep connecting to the old container's address.
+		pinned := *ep
+		pinned.IPAMConfig = &network.EndpointIPAMConfig{IPv4Address: ip}
+		err := start(&pinned)
+		if err == nil {
+			return nil
+		}
+		r.log.Warn("could not keep the workload's address; starting with a new one", "name", w.Name, "address", ip, "err", err)
 	}
-	return nil
+	return start(ep)
+}
+
+// stopTimeout is the seconds a workload gets to stop.
+func stopTimeout(c container.Summary) int {
+	if t, err := strconv.Atoi(c.Labels["dev.servera.stop-timeout"]); err == nil {
+		return t
+	}
+	return 10
+}
+
+// sharesVolume reports whether a container mounts a volume the workload mounts.
+func sharesVolume(c container.Summary, w protocol.Workload) bool {
+	for _, m := range c.Mounts {
+		for _, wm := range w.Mounts {
+			if m.Type == mount.TypeVolume && m.Name == wm.Volume {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func addrKey(service, env, replica string) string { return service + "/" + env + "/" + replica }
+
+// keepAddr remembers the address of a workload with a volume that is being removed. Such a
+// workload stops before its next deployment starts, so the address is free to hand over.
+func (r *Runtime) keepAddr(c container.Summary) {
+	if len(c.Mounts) == 0 || c.NetworkSettings == nil {
+		return
+	}
+	for name, ep := range c.NetworkSettings.Networks {
+		if strings.HasPrefix(name, "servera-env-") && ep != nil && ep.IPAddress.IsValid() {
+			r.mu.Lock()
+			r.addrs[addrKey(c.Labels[LabelService], c.Labels[LabelEnvironment], c.Labels[LabelReplica])] = keptAddr{network: name, ip: ep.IPAddress}
+			r.mu.Unlock()
+		}
+	}
+}
+
+// keptAddr is the address the workload's previous container had, for a workload with a volume.
+func (r *Runtime) keptAddr(w protocol.Workload) (netip.Addr, bool) {
+	if len(w.Mounts) == 0 {
+		return netip.Addr{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.addrs[addrKey(w.ServiceID, w.EnvironmentID, strconv.Itoa(w.Replica))]
+	return k.ip, ok && k.network == w.Network
 }
 
 func restartPolicy(policy string, maxRetries int) container.RestartPolicy {

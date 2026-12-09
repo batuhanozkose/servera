@@ -369,19 +369,20 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	for _, id := range overtaken {
 		d.logf(id, "deploy", "Superseded by a newer deployment")
 	}
-	if err := d.srv.store.SetDeploymentStatus(ctx, dep.ID, "deploying", "starting containers"); err != nil {
-		d.fail(dep, err)
-		return
-	}
-	d.logf(dep.ID, "deploy", "Starting %d container(s)", max(cfg.Deploy.Replicas, 1))
-	// The old deployment of a service with a volume must stop before the new one starts:
-	// two database processes must never open the same data directory.
+	// The old deployment of a service with a volume must stop before the new one starts: two
+	// database processes must never open the same data directory. The new deployment is not
+	// "deploying" (and so not in any node's desired state) until the old one is gone.
 	if vols, _ := d.srv.store.ServiceVolumes(ctx, dep.ServiceID, dep.EnvironmentID); len(vols) > 0 {
 		if err := d.stopPrevious(ctx, dep, overtaken); err != nil {
 			d.fail(dep, err)
 			return
 		}
 	}
+	if err := d.srv.store.SetDeploymentStatus(ctx, dep.ID, "deploying", "starting containers"); err != nil {
+		d.fail(dep, err)
+		return
+	}
+	d.logf(dep.ID, "deploy", "Starting %d container(s)", max(cfg.Deploy.Replicas, 1))
 	d.srv.hub.Push(ctx, nodeID)
 	dep.Status = "deploying"
 	d.watch(parent, dep)
