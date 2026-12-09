@@ -236,7 +236,16 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	if dep.Source.Upload != "" {
 		sourceType = "upload"
 	}
+	if dep.Source.ReuseOf != "" {
+		// A move runs the image of the deployment it moves, copied to this node (ADR 0031). When no
+		// node can give the image, it is built again from that deployment's exact source.
+		if d.reuseImage(ctx, &dep, nodeID) {
+			sourceType = "reuse"
+		}
+	}
 	switch sourceType {
+	case "reuse":
+		// The image is on this node; nothing to build.
 	case "upload":
 		image := fmt.Sprintf("servera/%s:%s", dep.ServiceID, dep.ID)
 		req := protocol.BuildRequest{
@@ -356,6 +365,14 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	if err := d.srv.store.SetDeploymentBuilt(ctx, dep.ID, dep.Image, dep.Source); err != nil {
 		d.fail(dep, err)
 		return
+	}
+	if builtImage(dep.Image) {
+		// The node that built (or received) the image holds it; a second node keeps a copy so it
+		// survives the loss of this one (ADR 0031).
+		if err := d.srv.store.RecordImage(ctx, dep.ID, nodeID, 0); err != nil {
+			d.logf(dep.ID, "build", "warning: could not record where the image is: %v", err)
+		}
+		go d.srv.keepSpareImage(dep)
 	}
 	if err := d.srv.store.SetDeploymentEnv(ctx, dep.ID, env); err != nil {
 		d.fail(dep, err)

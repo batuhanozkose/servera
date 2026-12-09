@@ -316,14 +316,17 @@ const (
 	RequestExecTTY       = "exec_tty" // interactive command in a running container (ssh, connect)
 	RequestRestart       = "restart"  // restart a deployment's containers without rebuilding
 	RequestVolumeSend    = "volume_send"
-	RequestRestoreDrill  = "restore_drill" // restore a backup into a throwaway container and verify it
-	RequestHTTPLogs      = "http_logs"     // recent edge access log entries of a service
-	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
-	RequestExecCapture   = "exec_capture"  // a command in a running container, its output captured (database browser)
-	RequestPGRebuild     = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
-	RequestPGProbe       = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
-	RequestRedisProbe    = "redis_probe"   // read a Redis/Valkey image and check a volume's data with it (ADR 0027)
-	RequestMySQLProbe    = "mysql_probe"   // read a MySQL/MariaDB image and the server that wrote a volume's data (ADR 0027)
+	// RequestImageReceive and RequestImageSend copy a built image between nodes (ADR 0031).
+	RequestImageReceive = "image_receive"
+	RequestImageSend    = "image_send"
+	RequestRestoreDrill = "restore_drill" // restore a backup into a throwaway container and verify it
+	RequestHTTPLogs     = "http_logs"     // recent edge access log entries of a service
+	RequestHTTPMetrics  = "http_metrics"  // per-minute request metrics of a service
+	RequestExecCapture  = "exec_capture"  // a command in a running container, its output captured (database browser)
+	RequestPGRebuild    = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
+	RequestPGProbe      = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
+	RequestRedisProbe   = "redis_probe"   // read a Redis/Valkey image and check a volume's data with it (ADR 0027)
+	RequestMySQLProbe   = "mysql_probe"   // read a MySQL/MariaDB image and the server that wrote a volume's data (ADR 0027)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -749,6 +752,21 @@ type VolumeSendRequest struct {
 	Token  string `json:"token"`
 }
 
+// ImageReceiveRequest starts a receiver for one image copy on the node's mesh address. The stream
+// is written to disk and loaded into Docker only when its SHA-256 matches the sender's.
+type ImageReceiveRequest struct {
+	Image  string `json:"image"` // the name the image must have once loaded
+	Listen string `json:"listen"`
+	Token  string `json:"token"`
+}
+
+// ImageSendRequest streams an image (docker save) to a receiver over the mesh.
+type ImageSendRequest struct {
+	Image  string `json:"image"`
+	Target string `json:"target"` // receiver ip:port
+	Token  string `json:"token"`
+}
+
 type VolumeTransferResult struct {
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
@@ -803,3 +821,6 @@ type UpgradeStatus struct {
 
 // FeatureUpgrader: the agent can start the upgrader (ADR 0022).
 const FeatureUpgrader = "upgrader"
+
+// FeatureImageCopy: the agent copies images to and from other nodes (ADR 0031).
+const FeatureImageCopy = "image-copy"

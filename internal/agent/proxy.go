@@ -170,6 +170,12 @@ func (r *Runtime) applyProxies(ctx context.Context, image string, proxies []prot
 // runHostOneOff runs the agent image with the host network and a volume mounted at /data,
 // waits for it to exit and returns its output (the JSON result on the last line).
 func (r *Runtime) runHostOneOff(ctx context.Context, image, name, volume string, args []string, timeout time.Duration) (string, error) {
+	return r.runHostOneOffBinds(ctx, image, name, []string{volume + ":/data"}, args, timeout)
+}
+
+// runHostOneOffBinds runs the agent image once on the host network with the given binds and returns
+// its output.
+func (r *Runtime) runHostOneOffBinds(ctx context.Context, image, name string, binds, args []string, timeout time.Duration) (string, error) {
 	if err := r.ensureImage(ctx, image); err != nil {
 		return "", err
 	}
@@ -183,7 +189,7 @@ func (r *Runtime) runHostOneOff(ctx context.Context, image, name, volume string,
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode: "host",
-			Binds:       []string{volume + ":/data"},
+			Binds:       binds,
 		},
 	})
 	if err != nil {

@@ -13,7 +13,23 @@ How to write an entry:
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- **Images on two servers.** With more than one server, a service's built image is copied to a
+  second server over the encrypted mesh and checked before it is used, so it survives the loss of
+  the server that built it.
+
+### Changed
+
+- Moving a service without a volume, or draining a server, runs the live deployment again on the
+  other server with the same image and settings, copied over instead of rebuilt: it is faster, and
+  the code that runs does not change. Settings you had not deployed stay pending.
+
+### Fixed
+
+- Moving a service that was never deployed and has no source failed; the service now starts on that
+  server when it is first deployed.
+
 
 ## v0.1.0-rc.6 (2026-12-09)
 

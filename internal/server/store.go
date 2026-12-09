@@ -141,6 +141,9 @@ type DeploymentSource struct {
 	// Upload is a source archive sent with `servera up`.
 	Upload       string `json:"upload,omitempty"`
 	UploadSHA256 string `json:"uploadSha256,omitempty"`
+	// ReuseOf is the deployment whose built image this one runs unchanged (a move, ADR 0031):
+	// nothing is built when the image can be copied to the node.
+	ReuseOf string `json:"reuseOf,omitempty"`
 }
 
 type Variable struct {

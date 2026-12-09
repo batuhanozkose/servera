@@ -43,11 +43,22 @@ from the same environment on other nodes.
 Every node's edge proxy serves every domain and forwards to the node running the service. Point DNS at
 any node, or at several for redundancy.
 
+## Images on several nodes
+
+A service built on one node has its image copied to a second node over the mesh, so the image
+survives the loss of the node that built it and a move does not need to build again. The receiver
+loads a copy only after its SHA-256 matches the sender's. The deploy log says where the copy went;
+a copy that fails is a warning and does not affect the deployment. Images from registries are not
+copied: each node pulls them by digest. Design: [ADR 0031](../adr/0031-surviving-a-node-loss.md).
+
 ## Moving a service
 
 Service → Settings → **Node → Move to…**
 
-- **Without a volume:** the service is deployed on the target node; traffic switches without downtime.
+- **Without a volume:** the live deployment runs again on the target node, unchanged: its image is
+  copied there over the mesh (nothing is rebuilt) and settings you have not deployed yet stay
+  pending. Traffic switches without downtime. If no online node holds the image, the same commit or
+  upload is built again on the target.
 - **With a volume:** a backup is taken (databases), the service stops, the volume is streamed directly to
   the target node over the mesh, checked with SHA-256, and the service starts there. If anything fails,
   the service restarts on its old node with its untouched volume. The old copy stays on the previous

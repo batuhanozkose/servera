@@ -1,0 +1,254 @@
+package server
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/protocol"
+)
+
+// Image copies between nodes (ADR 0031). Builds run on the node a service is placed on and
+// there is no registry between nodes, so a built image exists only where it was built until it
+// is copied. A copy goes over the mesh, agent to agent, and is loaded only once verified.
+
+// builtImage reports whether an image was built by Servera (and so exists only on nodes that
+// hold a copy). Images from registries are pulled by every node instead.
+func builtImage(image string) bool {
+	name, digest := splitImage(image)
+	rest, ok := strings.CutPrefix(name, "servera/")
+	if digest != "" || !ok {
+		return false
+	}
+	svc, dep, ok := strings.Cut(rest, ":")
+	if !ok {
+		return false
+	}
+	_, err1 := uuid.Parse(svc)
+	_, err2 := uuid.Parse(dep)
+	return err1 == nil && err2 == nil
+}
+
+// RecordImage notes that a node holds a deployment's built image.
+func (s *Store) RecordImage(ctx context.Context, deploymentID, nodeID uuid.UUID, bytes int64) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO deployment_images (deployment_id, node_id, bytes) VALUES ($1, $2, $3)
+		ON CONFLICT (deployment_id, node_id) DO UPDATE SET bytes=GREATEST(deployment_images.bytes, EXCLUDED.bytes)`, deploymentID, nodeID, bytes)
+	return err
+}
+
+// ImageHolders are the nodes that hold a deployment's built image.
+func (s *Store) ImageHolders(ctx context.Context, deploymentID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.db.Query(ctx, `SELECT node_id FROM deployment_images WHERE deployment_id=$1 ORDER BY created_at`, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// copyableNodes are the online nodes that can send or receive an image: on the mesh, with an
+// agent that copies images.
+func (s *Server) copyableNode(ctx context.Context, id uuid.UUID) (Node, bool) {
+	if !s.hub.Online(id) || !s.hub.hasFeature(id, protocol.FeatureImageCopy) {
+		return Node{}, false
+	}
+	n, err := s.store.GetNode(ctx, id)
+	if err != nil || n.MeshIndex == nil {
+		return Node{}, false
+	}
+	return n, true
+}
+
+// copyImage copies a deployment's built image from one node to another and records it.
+func (s *Server) copyImage(ctx context.Context, dep Deployment, from, to uuid.UUID) (protocol.VolumeTransferResult, error) {
+	var res protocol.VolumeTransferResult
+	src, ok := s.copyableNode(ctx, from)
+	if !ok {
+		return res, errors.New("the node holding the image is offline or cannot copy images")
+	}
+	dst, ok := s.copyableNode(ctx, to)
+	if !ok {
+		return res, errors.New("the target node is offline or cannot copy images")
+	}
+	token := hex.EncodeToString(randomBytes(24))
+	listen := fmt.Sprintf("10.127.0.%d:%d", *dst.MeshIndex, 52000+int(randomBytes(1)[0]))
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+	defer cancel()
+	recvDone := make(chan error, 1)
+	var recvRes protocol.VolumeTransferResult
+	go func() {
+		recvDone <- s.hub.RequestOK(cctx, dst.ID, protocol.RequestImageReceive,
+			protocol.ImageReceiveRequest{Image: dep.Image, Listen: listen, Token: token}, nil, &recvRes)
+	}()
+	sendErr := s.hub.RequestOK(cctx, src.ID, protocol.RequestImageSend,
+		protocol.ImageSendRequest{Image: dep.Image, Target: listen, Token: token}, nil, &res)
+	if sendErr != nil {
+		cancel() // the receiver would otherwise wait for a sender that will not come
+	}
+	recvErr := <-recvDone
+	switch {
+	case sendErr != nil:
+		return res, fmt.Errorf("send from %s: %w", src.Name, sendErr)
+	case recvErr != nil:
+		return res, fmt.Errorf("receive on %s: %w", dst.Name, recvErr)
+	case res.SHA256 != recvRes.SHA256 || res.Bytes != recvRes.Bytes:
+		return res, errors.New("the two nodes saw different bytes")
+	}
+	if err := s.store.RecordImage(context.WithoutCancel(ctx), dep.ID, dst.ID, res.Bytes); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// ensureImageOn makes sure a node can run a deployment's image: registry images are pulled by the
+// node itself; a built image is copied there from a node that holds it.
+func (s *Server) ensureImageOn(ctx context.Context, dep Deployment, node uuid.UUID) error {
+	if !builtImage(dep.Image) {
+		return nil
+	}
+	holders, err := s.store.ImageHolders(ctx, dep.ID)
+	if err != nil {
+		return err
+	}
+	for _, h := range holders {
+		if h == node {
+			return nil
+		}
+	}
+	var errs []error
+	for _, h := range holders {
+		if _, ok := s.copyableNode(ctx, h); !ok {
+			continue
+		}
+		start := time.Now()
+		res, err := s.copyImage(ctx, dep, h, node)
+		if err == nil {
+			s.log.Info("image copied", "deployment", dep.ID, "bytes", res.Bytes, "took", time.Since(start).Round(time.Millisecond))
+			return nil
+		}
+		errs = append(errs, err)
+	}
+	if len(errs) == 0 {
+		return errors.New("no online node holds the image")
+	}
+	return errors.Join(errs...)
+}
+
+// keepSpareImage copies a deployment's built image to a second node when only one holds it, so the
+// image survives the loss of that node (ADR 0031). With one node, or none that can take a copy, it
+// does nothing. Failures are logged on the deployment and do not affect it.
+func (s *Server) keepSpareImage(dep Deployment) {
+	if !builtImage(dep.Image) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	defer cancel()
+	holders, err := s.store.ImageHolders(ctx, dep.ID)
+	if err != nil || len(holders) != 1 {
+		return // none recorded (nothing to copy from) or already two
+	}
+	from := holders[0]
+	if _, ok := s.copyableNode(ctx, from); !ok {
+		return
+	}
+	var candidates []uuid.UUID
+	for _, id := range s.hub.OnlineNodes() {
+		if id == from {
+			continue
+		}
+		if n, ok := s.copyableNode(ctx, id); ok && n.Schedulable {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	target := s.leastLoaded(candidates)
+	name := target.String()
+	if n, err := s.store.GetNode(ctx, target); err == nil {
+		name = n.Name
+	}
+	start := time.Now()
+	res, err := s.copyImage(ctx, dep, from, target)
+	if err != nil {
+		s.log.Warn("spare image copy failed", "deployment", dep.ID, "node", name, "err", err)
+		s.deployer.logf(dep.ID, "deploy", "warning: could not keep a copy of the image on %s: %v", name, err)
+		return
+	}
+	s.deployer.logf(dep.ID, "deploy", "Kept a copy of the image on %s (%d MB in %s), so it survives the loss of this server",
+		name, max(res.Bytes>>20, 1), time.Since(start).Round(100*time.Millisecond))
+}
+
+// reuseImage prepares a deployment that runs the image of the deployment it moves (Source.ReuseOf)
+// on node: the image is copied there when the node lacks it. It reports false when the image
+// cannot be had, and the deployment is then built from the same source instead.
+func (d *deployer) reuseImage(ctx context.Context, dep *Deployment, node uuid.UUID) bool {
+	prevID, err := uuid.Parse(dep.Source.ReuseOf)
+	if err != nil {
+		return false
+	}
+	prev, err := d.srv.store.GetDeployment(ctx, prevID)
+	if err != nil || !builtImage(prev.Image) {
+		d.logf(dep.ID, "build", "The image of the deployment being moved is gone; building it again from the same source")
+		return false
+	}
+	// The image keeps its name: the nodes that hold it for that deployment hold it for this one.
+	holders, err := d.srv.store.ImageHolders(ctx, prev.ID)
+	if err != nil {
+		return false
+	}
+	for _, h := range holders {
+		_ = d.srv.store.RecordImage(ctx, dep.ID, h, 0)
+	}
+	dep.Image = prev.Image
+	if err := d.srv.ensureImageOn(ctx, *dep, node); err != nil {
+		dep.Image = ""
+		d.logf(dep.ID, "build", "Could not copy the image to this server (%v); building it again from the same source", err)
+		return false
+	}
+	d.logf(dep.ID, "build", "Running the same image as deployment %s, copied to this server; nothing to build", compactID(prev.ID)[:8])
+	return true
+}
+
+// moveStateless deploys a service without a volume on another node. It runs the live deployment's
+// image and settings unchanged (the image copied over, nothing rebuilt; pending changes stay
+// pending); without a live deployment, it deploys the service's settings as a redeploy would.
+func (s *Server) moveStateless(ctx context.Context, serviceID, envID uuid.UUID, target uuid.UUID, by *uuid.UUID) error {
+	if err := s.store.SetInstanceNode(ctx, serviceID, envID, target); err != nil {
+		return err
+	}
+	prev, err := s.store.ActiveDeployment(ctx, serviceID, envID)
+	if err != nil || prev.Image == "" {
+		_, err := s.enqueueDeployment(ctx, serviceID, envID, "move", by)
+		var ve validationError
+		if errors.As(err, &ve) {
+			return nil // nothing to deploy yet: the service starts on the target when it is deployed
+		}
+		return err
+	}
+	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: "move", TriggeredBy: by, Config: prev.Config,
+		Source: repeatSource(prev), NodeID: &target}
+	if builtImage(prev.Image) {
+		d.Source.ReuseOf = prev.ID.String()
+		d.Source.Repo, d.Source.Branch = prev.Source.Repo, prev.Source.Branch
+	}
+	if err := s.store.CreateDeployment(ctx, &d); err != nil {
+		return err
+	}
+	_ = s.store.SetDeploymentSettings(ctx, d.ID, prev.Settings)
+	s.deployer.kick()
+	return nil
+}

@@ -80,6 +80,19 @@ func subcommand(ctx context.Context, log *slog.Logger, name string, args []strin
 		replace := fs.Bool("replace", false, "overwrite a stale copy")
 		_ = fs.Parse(args)
 		return agent.VolumeReceiveMain(ctx, *listen, *token, *dir, *replace)
+	case "image-receive":
+		listen := fs.String("listen", "", "mesh address to listen on")
+		token := fs.String("token", "", "one-time transfer token")
+		image := fs.String("image", "", "name the image has once loaded")
+		dir := fs.String("dir", "/var/lib/servera/image-copies", "where the stream waits until it is verified")
+		_ = fs.Parse(args)
+		return agent.ImageReceiveMain(ctx, *listen, *token, *image, *dir)
+	case "image-send":
+		to := fs.String("to", "", "receiver address")
+		token := fs.String("token", "", "one-time transfer token")
+		image := fs.String("image", "", "image to send")
+		_ = fs.Parse(args)
+		return agent.ImageSendMain(ctx, *to, *token, *image)
 	case "volume-send":
 		to := fs.String("to", "", "receiver address")
 		token := fs.String("token", "", "one-time transfer token")

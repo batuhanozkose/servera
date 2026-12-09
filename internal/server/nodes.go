@@ -136,10 +136,12 @@ func (s *Server) drainNode(w http.ResponseWriter, r *http.Request) {
 	}
 	moved, stateful := []string{}, []string{}
 	uid := principal(r.Context()).UserID
+	seen := map[[2]uuid.UUID]bool{} // a service live and deploying at once moves once
 	for _, d := range deps {
-		if d.NodeID == nil || *d.NodeID != n.ID {
+		if d.NodeID == nil || *d.NodeID != n.ID || seen[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] {
 			continue
 		}
+		seen[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] = true
 		sv, err := s.store.GetService(r.Context(), d.ServiceID)
 		if err != nil {
 			continue
@@ -153,12 +155,8 @@ func (s *Server) drainNode(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		if err := s.store.SetInstanceNode(r.Context(), d.ServiceID, d.EnvironmentID, target); err != nil {
-			s.fail(w, err)
-			return
-		}
-		if _, err := s.enqueueDeployment(r.Context(), d.ServiceID, d.EnvironmentID, "move", &uid); err != nil {
-			s.log.Warn("drain: redeploy", "service", sv.Name, "err", err)
+		if err := s.moveStateless(r.Context(), d.ServiceID, d.EnvironmentID, target, &uid); err != nil {
+			s.log.Warn("drain: move", "service", sv.Name, "err", err)
 			continue
 		}
 		moved = append(moved, sv.Name)
@@ -262,11 +260,7 @@ func (s *Server) doMoveService(ctx context.Context, sv Service, envID uuid.UUID,
 		return err
 	}
 	if len(vols) == 0 {
-		if err := s.store.SetInstanceNode(ctx, sv.ID, envID, target.ID); err != nil {
-			return err
-		}
-		_, err := s.enqueueDeployment(ctx, sv.ID, envID, "move", by)
-		return err
+		return s.moveStateless(ctx, sv.ID, envID, target.ID, by)
 	}
 	if len(vols) > 1 {
 		return errors.New("services with more than one volume cannot be moved yet")

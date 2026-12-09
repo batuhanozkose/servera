@@ -168,7 +168,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Capacity:        a.capacity(ctx),
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
-		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader},
+		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy},
 	}); err != nil {
 		return err
 	}
@@ -451,6 +451,16 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.VolumeSendRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.VolumeSend(ctx, a.cfg.AgentImage, p)
+		}
+	case protocol.RequestImageReceive:
+		var p protocol.ImageReceiveRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ImageReceive(ctx, a.cfg.AgentImage, p)
+		}
+	case protocol.RequestImageSend:
+		var p protocol.ImageSendRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ImageSend(ctx, a.cfg.AgentImage, p)
 		}
 	case protocol.RequestDeleteBackup:
 		var p protocol.DeleteBackupRequest
