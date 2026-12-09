@@ -15,6 +15,12 @@ How to write an entry:
 
 ### Added
 
+- **High availability for Postgres.** With a second server, a database can have a standby that
+  follows it, in sync: every commit waits for it, and stops waiting within about 10 seconds if the
+  standby's server goes away. If the database's server is lost, one confirmed click makes the
+  standby the database under the same name, address and variables, with no acknowledged commit lost;
+  the lost server never starts the old database again, and its data is kept. Settings → Database →
+  High availability.
 - **Backup schedules in words.** A database's backups can run every day (default), every 6 hours or
   every hour, or on a cron expression as before; the Backups tab says plainly how much losing the
   server could cost. Frequent backups are thinned after two days to one a day, and Postgres still
@@ -53,6 +59,9 @@ How to write an entry:
 
 ### Fixed
 
+- A server could run out of networks: every environment ever deployed on it kept one of its 256
+  subnets, even after being deleted, so after enough preview environments new deployments failed.
+  Servers now remove the networks of deleted environments, and their subnets are used again.
 - A server that lost power looked online for up to about 15 minutes (until its connection timed
   out), so the "node offline" alert came late. The control plane now drops an agent silent for 45
   seconds.

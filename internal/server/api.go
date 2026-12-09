@@ -217,6 +217,10 @@ func (s *Server) routes() http.Handler {
 			r.Post("/system/upgrade", s.startUpgrade)
 			r.Post("/system/upgrade/nodes", s.startNodeUpgrades)
 			r.Post("/system/image-gc", s.imageGCNow)
+			r.Get("/services/{serviceID}/standby", s.getStandby)
+			r.Post("/services/{serviceID}/standby", s.addStandby)
+			r.Delete("/services/{serviceID}/standby", s.removeStandby)
+			r.Post("/services/{serviceID}/standby/promote", s.promoteStandby)
 			r.Get("/setup/checklist", s.getChecklist)
 			r.Put("/setup/checklist", s.putChecklist)
 			r.Post("/system/version/check", s.postVersionCheck)
@@ -1165,7 +1169,7 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "type the service name to confirm deletion")
 		return
 	}
-	if engineOf(sv.Template) != "" {
+	if engineOf(sv.Template) != "" && sv.StandbyOf == nil { // a standby is a copy: no final backup
 		envs, _ := s.store.ListEnvironments(r.Context(), sv.ProjectID)
 		for _, e := range envs {
 			if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, e.ID); err != nil {
@@ -1175,6 +1179,16 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusConflict, "final backup failed, nothing was deleted: "+err.Error())
 				return
 			}
+		}
+	}
+	// A database's standbys go with it, first, so nothing follows a database that is gone (ADR 0032).
+	if standbys, err := s.store.StandbysOf(r.Context(), sv.ID); err == nil {
+		for _, sb := range standbys {
+			if err := s.store.SoftDeleteService(r.Context(), sb.ID); err != nil {
+				s.fail(w, err)
+				return
+			}
+			s.audit(r, &sv.ProjectID, "service.delete", "service", &sb.ID, map[string]string{"name": sb.Name, "with": sv.Name})
 		}
 	}
 	if err := s.store.SoftDeleteService(r.Context(), sv.ID); err != nil {

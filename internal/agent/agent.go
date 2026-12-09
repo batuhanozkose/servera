@@ -45,6 +45,9 @@ type Config struct {
 	AgentImage string
 	// MeshEndpoint is how other nodes reach this node's WireGuard port (host:port).
 	MeshEndpoint string
+	// NetworkGrace is how old a network of a gone environment must be before it is removed
+	// (DefaultNetworkGrace if zero).
+	NetworkGrace time.Duration
 }
 
 type Agent struct {
@@ -96,6 +99,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 	}
 	rt := NewRuntime(docker, log, cfg.SystemContainers)
 	rt.SetAgentImage(cfg.AgentImage)
+	rt.networkGrace = cfg.NetworkGrace
 	return &Agent{
 		meshPrivate: priv,
 		meshPublic:  pub,
@@ -127,6 +131,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}()
 	}
 	go a.reconcileLoop(ctx)
+	go a.syncGuardLoop(ctx)
 	go a.runtime.RunVolumeMeter(ctx)
 	go a.shipper.Run(ctx)
 	backoff := time.Second
@@ -168,7 +173,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Capacity:        a.capacity(ctx),
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
-		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC},
+		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune},
 	}); err != nil {
 		return err
 	}
@@ -310,10 +315,16 @@ func (a *Agent) statusLoop(ctx context.Context, conn *wire.Conn) {
 		ws, err := a.runtime.Status(ctx)
 		if err == nil {
 			a.desiredMu.Lock()
-			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes()}
+			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes(), EnvNetworks: a.runtime.EnvNetworks()}
 			a.desiredMu.Unlock()
 			if err := conn.Send(ctx, protocol.TypeNodeStatus, "", st); err != nil {
 				return
+			}
+			if a.runtime.SupervisedDown(ws) {
+				select { // start it now rather than at the next reconcile
+				case a.kick <- struct{}{}:
+				default:
+				}
 			}
 		}
 		select {

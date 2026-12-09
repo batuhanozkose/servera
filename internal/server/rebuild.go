@@ -314,6 +314,13 @@ func (s *Server) dbRebuild(w http.ResponseWriter, r *http.Request, t *dbTarget) 
 }
 
 func (s *Server) startRebuild(ctx context.Context, t *dbTarget, in rebuildInput, by *uuid.UUID) (Rebuild, error) {
+	if t.sv.StandbyOf != nil {
+		return Rebuild{}, conflictError{errors.New("a standby is rebuilt from its database, not on its own")}
+	}
+	if _, err := s.store.StandbyOf(ctx, t.sv.ID, t.env.ID); err == nil {
+		// A rebuild makes a new data directory; the standby follows the old one (ADR 0032).
+		return Rebuild{}, conflictError{errors.New("this database has a standby: remove it, rebuild, then add a standby again")}
+	}
 	info, err := s.pgVersionInfo(ctx, t)
 	if err != nil {
 		return Rebuild{}, err

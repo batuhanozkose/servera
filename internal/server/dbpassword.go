@@ -178,6 +178,10 @@ func (s *Server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if sv.StandbyOf != nil {
+		writeError(w, http.StatusConflict, "a standby has the database's passwords: change it on the database, and the standby follows")
+		return
+	}
 	engine := engineOf(sv.Template)
 	key := passwordVariable(engine)
 	if key == "" {

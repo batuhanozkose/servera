@@ -111,8 +111,37 @@ func (s *Server) envSubnet(ctx context.Context, nodeID, envID uuid.UUID) string 
 	if err != nil || n.MeshIndex == nil {
 		return ""
 	}
-	sn, _ := s.store.EnsureNodeNetwork(ctx, nodeID, *n.MeshIndex, envID)
+	sn, _ := s.store.EnsureNodeNetwork(ctx, nodeID, *n.MeshIndex, envID, s.envNetworksOn(nodeID))
 	return sn
+}
+
+// envNetworksOn returns the environments whose network a node last reported, or nil when it
+// cannot tell: an agent before network cleanup, or one that has not reported since this
+// control plane started.
+func (s *Server) envNetworksOn(nodeID uuid.UUID) []uuid.UUID {
+	if !s.hub.hasFeature(nodeID, protocol.FeatureNetworkPrune) {
+		return nil
+	}
+	st, ok := s.hub.NodeStatus(nodeID)
+	if !ok || st.EnvNetworks == nil {
+		return nil
+	}
+	return envIDsOfNetworks(st.EnvNetworks)
+}
+
+// envIDsOfNetworks maps network names (see networkName) to their environments, never nil.
+func envIDsOfNetworks(names []string) []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, n := range names {
+		id, ok := strings.CutPrefix(n, "servera-env-")
+		if !ok {
+			continue
+		}
+		if u, err := uuid.Parse(id); err == nil {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // applyCodeConfig merges the deploy settings of the source's railway.json/railway.toml into

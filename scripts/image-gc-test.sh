@@ -82,6 +82,8 @@ for _ in $(seq 1 60); do curl -sf "$URL/healthz" >/dev/null 2>&1 && break; sleep
 api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
 for _ in $(seq 1 60); do [ "$(api GET /nodes | json "sum(1 for n in d if n['online'])")" = 2 ] && break; sleep 1; done
 N1=$(api GET /nodes | json "[n['id'] for n in d if n['name']=='local'][0]")
+# Both nodes may still be reconnecting (a test before this one restarted the control plane).
+for _ in $(seq 1 60); do [ "$(api GET /nodes | json "sum(1 for n in d if n['name'] in ('local','node2') and n['online'])")" = 2 ] && break; sleep 1; done
 N2=$(api GET /nodes | json "[n['id'] for n in d if n['name']=='node2' and n['online']][0]")
 api PATCH "/nodes/$N2" '{"schedulable":true}' >/dev/null
 ok "both nodes online"

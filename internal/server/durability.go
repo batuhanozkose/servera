@@ -336,8 +336,8 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 			continue
 		}
 		sv, err := s.store.GetService(ctx, d.ServiceID)
-		if err != nil || engineOf(sv.Template) != "postgres" || !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") {
-			continue
+		if err != nil || engineOf(sv.Template) != "postgres" || !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") || sv.StandbyOf != nil {
+			continue // a standby archives nothing: the primary does (ADR 0032)
 		}
 		wg.Add(1)
 		slots <- struct{}{}

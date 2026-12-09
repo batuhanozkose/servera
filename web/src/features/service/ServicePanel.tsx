@@ -34,7 +34,7 @@ export interface ServicePanelContext {
 }
 
 /** The sections a service shows, in order: the first one always answers "is it OK?". */
-function sectionsFor(kind: string): Array<{ id: ServiceTab; label: string }> {
+function sectionsFor(kind: string, standby = false): Array<{ id: ServiceTab; label: string }> {
   if (kind === 'bucket') {
     return [
       { id: 'overview', label: 'Overview' },
@@ -45,7 +45,8 @@ function sectionsFor(kind: string): Array<{ id: ServiceTab; label: string }> {
     return [
       { id: 'overview', label: 'Overview' },
       { id: 'database', label: 'Database' },
-      { id: 'backups', label: 'Backups' },
+      // A standby's backups are its database's (ADR 0032).
+      ...(standby ? [] : [{ id: 'backups' as ServiceTab, label: 'Backups' }]),
       { id: 'logs', label: 'Logs' },
       { id: 'variables', label: 'Variables' },
       { id: 'settings', label: 'Settings' },
@@ -96,7 +97,7 @@ export function ServicePanel({
   const changes = pendingChanges(node)
   const pending = edited || changes.any
   const deploy = useDeploy(projectId, environment.id)
-  const tabs = sectionsFor(service.kind)
+  const tabs = sectionsFor(service.kind, !!service.standbyOf)
   const wanted = aliases[tab] ?? tab
   const activeTab = tabs.some((t) => t.id === wanted) ? wanted : tabs[0].id
   const ctx: ServicePanelContext = {

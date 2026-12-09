@@ -72,6 +72,7 @@ func run(log *slog.Logger) error {
 		CloudflareAPI:            env.String("SERVERA_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
 		NodeLostAfter:            nodeLostAfter(),
 		ImageGCMinAge:            durationEnv("SERVERA_IMAGE_GC_MIN_AGE", 24*time.Hour, time.Second),
+		SubnetReuseAfter:         durationEnv("SERVERA_SUBNET_REUSE_AFTER", 10*time.Minute, 10*time.Second),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),

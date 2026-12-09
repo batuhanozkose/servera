@@ -29,6 +29,8 @@ var ErrConflict = errors.New("already exists")
 type Store struct {
 	db  *pgxpool.Pool
 	box *secretbox.Box
+	// subnetReuseAfter is how long a deleted environment keeps its subnets (10 minutes if unset).
+	subnetReuseAfter time.Duration
 }
 
 func NewStore(db *pgxpool.Pool, box *secretbox.Box) *Store { return &Store{db: db, box: box} }
@@ -95,6 +97,8 @@ type Service struct {
 	CanvasX   float64   `json:"canvasX"`
 	CanvasY   float64   `json:"canvasY"`
 	CreatedAt time.Time `json:"createdAt"`
+	// StandbyOf is the database this service is the standby of (ADR 0032).
+	StandbyOf *uuid.UUID `json:"standbyOf,omitempty"`
 }
 
 type ServiceInstance struct {
@@ -657,17 +661,19 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 			// Every service exists in every environment; without a source environment it
 			// starts unconfigured (no source), like a new service.
 			_, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
-				SELECT gen_random_uuid(), id, $2, '{}'::jsonb FROM services WHERE project_id=$1 AND deleted_at IS NULL`, projectID, env.ID)
+				SELECT gen_random_uuid(), id, $2, '{}'::jsonb FROM services WHERE project_id=$1 AND deleted_at IS NULL AND standby_of IS NULL`, projectID, env.ID)
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
 			SELECT gen_random_uuid(), si.service_id, $2, si.config FROM service_instances si
-			JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL WHERE si.environment_id=$1`, *from, env.ID); err != nil {
+			JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL AND s.standby_of IS NULL WHERE si.environment_id=$1`, *from, env.ID); err != nil {
 			return err
 		}
 		// Values are encrypted bound to their row id: re-encrypt each copy for its new id (a
 		// plain copy of the ciphertext could never be decrypted).
-		rows, err := tx.Query(ctx, `SELECT id, project_id, service_id, key, value_enc FROM variables WHERE environment_id=$1`, *from)
+		// A standby belongs to its environment only (ADR 0032): neither it nor its variables are copied.
+		rows, err := tx.Query(ctx, `SELECT id, project_id, service_id, key, value_enc FROM variables WHERE environment_id=$1
+			AND (service_id IS NULL OR service_id NOT IN (SELECT id FROM services WHERE standby_of IS NOT NULL))`, *from)
 		if err != nil {
 			return err
 		}
@@ -706,7 +712,8 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 			}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path)
-			SELECT gen_random_uuid(), project_id, $2, service_id, name, mount_path FROM volumes WHERE environment_id=$1 AND deleted_at IS NULL`, *from, env.ID)
+			SELECT gen_random_uuid(), project_id, $2, service_id, name, mount_path FROM volumes WHERE environment_id=$1 AND deleted_at IS NULL
+			AND (service_id IS NULL OR service_id NOT IN (SELECT id FROM services WHERE standby_of IS NOT NULL))`, *from, env.ID)
 		return err
 	})
 	return env, mapErr(err)
@@ -765,11 +772,11 @@ func (s *Store) RemoveInstance(ctx context.Context, serviceID, envID uuid.UUID) 
 
 // ---- services -----------------------------------------------------------------------
 
-const serviceCols = `id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y,created_at`
+const serviceCols = `id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y,created_at,standby_of`
 
 func scanService(r pgx.Row) (Service, error) {
 	var sv Service
-	err := r.Scan(&sv.ID, &sv.ProjectID, &sv.Name, &sv.Slug, &sv.Kind, &sv.Template, &sv.Icon, &sv.CanvasX, &sv.CanvasY, &sv.CreatedAt)
+	err := r.Scan(&sv.ID, &sv.ProjectID, &sv.Name, &sv.Slug, &sv.Kind, &sv.Template, &sv.Icon, &sv.CanvasX, &sv.CanvasY, &sv.CreatedAt, &sv.StandbyOf)
 	return sv, mapErr(err)
 }
 
@@ -799,7 +806,7 @@ func (s *Store) AddressedServices(ctx context.Context, envIDs []uuid.UUID) ([]Ad
 		var a AddressedService
 		var raw []byte
 		if err := rows.Scan(&a.ID, &a.ProjectID, &a.Name, &a.Slug, &a.Kind, &a.Template, &a.Icon, &a.CanvasX, &a.CanvasY, &a.CreatedAt,
-			&a.EnvironmentID, &raw); err != nil {
+			&a.StandbyOf, &a.EnvironmentID, &raw); err != nil {
 			return nil, err
 		}
 		var cfg model.ServiceConfig
@@ -846,12 +853,14 @@ type NewService struct {
 	Variables map[string]string
 	// Volume is created in every environment when set.
 	VolumeMount string
+	// StandbyOf makes the service a standby of that database (ADR 0032).
+	StandbyOf *uuid.UUID
 }
 
 // CreateService creates the service, an instance per environment, its variables and volume.
 func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, error) {
 	sv := Service{ID: ids.New(), ProjectID: ns.ProjectID, Name: ns.Name, Slug: model.Slugify(ns.Name),
-		Kind: ns.Kind, Template: ns.Template, Icon: ns.Icon, CanvasX: ns.CanvasX, CanvasY: ns.CanvasY}
+		Kind: ns.Kind, Template: ns.Template, Icon: ns.Icon, CanvasX: ns.CanvasX, CanvasY: ns.CanvasY, StandbyOf: ns.StandbyOf}
 	cfg, err := json.Marshal(ns.Config)
 	if err != nil {
 		return sv, err
@@ -873,6 +882,9 @@ func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, erro
 		if err := tx.QueryRow(ctx, `INSERT INTO services (id,project_id,name,slug,kind,template,icon,canvas_x,canvas_y)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at`,
 			sv.ID, sv.ProjectID, sv.Name, sv.Slug, sv.Kind, sv.Template, sv.Icon, sv.CanvasX, sv.CanvasY).Scan(&sv.CreatedAt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE services SET standby_of=$2 WHERE id=$1`, sv.ID, ns.StandbyOf); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM environments WHERE project_id=$1 AND deleted_at IS NULL`, ns.ProjectID)
@@ -1578,8 +1590,11 @@ func (s *Store) DeleteNode(ctx context.Context, id uuid.UUID) error {
 }
 
 // EnsureNodeNetwork returns the routable subnet of an environment's network on a node,
-// allocating the next free /24 in 10.(128+index).0.0/16 on first use.
-func (s *Store) EnsureNodeNetwork(ctx context.Context, nodeID uuid.UUID, meshIndex int, envID uuid.UUID) (string, error) {
+// allocating the next free /24 in 10.(128+index).0.0/16 on first use. Given what the node
+// last reported (reuse true), the subnets of environments deleted a while ago whose network is
+// gone from the node are handed out again; nil means the node cannot tell (an older agent that
+// keeps its networks), and nothing is reused.
+func (s *Store) EnsureNodeNetwork(ctx context.Context, nodeID uuid.UUID, meshIndex int, envID uuid.UUID, present []uuid.UUID) (string, error) {
 	var subnet string
 	err := s.db.QueryRow(ctx, `SELECT subnet::text FROM node_networks WHERE node_id=$1 AND environment_id=$2`, nodeID, envID).Scan(&subnet)
 	if err == nil {
@@ -1595,12 +1610,31 @@ func (s *Store) EnsureNodeNetwork(ctx context.Context, nodeID uuid.UUID, meshInd
 		if err := tx.QueryRow(ctx, `SELECT subnet::text FROM node_networks WHERE node_id=$1 AND environment_id=$2`, nodeID, envID).Scan(&subnet); err == nil {
 			return nil
 		}
-		var k int
+		// A node has 256 subnets and preview environments come and go: a deleted environment's
+		// subnet is free again once the node no longer has its network (agents remove networks
+		// nothing uses, see Runtime.pruneNetworks). One Docker cannot remove keeps its subnet,
+		// which a new network would collide with.
+		if present != nil {
+			after := s.subnetReuseAfter
+			if after <= 0 {
+				after = 10 * time.Minute
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM node_networks nn USING environments e JOIN projects p ON p.id=e.project_id
+				WHERE nn.environment_id=e.id AND nn.node_id=$1 AND NOT (nn.environment_id = ANY($3))
+				  AND least(coalesce(e.deleted_at,'infinity'), coalesce(p.deleted_at,'infinity')) < now() - $2 * interval '1 second'`,
+				nodeID, int(after.Seconds()), present); err != nil {
+				return err
+			}
+		}
+		var k *int
 		if err := tx.QueryRow(ctx, `SELECT min(k) FROM generate_series(0,255) k WHERE NOT EXISTS (
 			SELECT 1 FROM node_networks WHERE node_id=$1 AND subnet = format('10.%s.%s.0/24', 128+$2::int, k)::cidr)`, nodeID, meshIndex).Scan(&k); err != nil {
-			return fmt.Errorf("no free subnet on node: %w", err)
+			return err
 		}
-		subnet = fmt.Sprintf("10.%d.%d.0/24", 128+meshIndex, k)
+		if k == nil {
+			return errors.New("all 256 environment subnets of this server are taken")
+		}
+		subnet = fmt.Sprintf("10.%d.%d.0/24", 128+meshIndex, *k)
 		_, err := tx.Exec(ctx, `INSERT INTO node_networks (node_id, environment_id, subnet) VALUES ($1,$2,$3)`, nodeID, envID, subnet)
 		return err
 	})
@@ -1795,4 +1829,83 @@ func (s *Store) Audit(ctx context.Context, workspaceID *uuid.UUID, actorID *uuid
 	}
 	_, _ = s.db.Exec(ctx, `INSERT INTO audit_log (id,workspace_id,actor_id,actor_kind,action,target_kind,target_id,data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		ids.New(), workspaceID, actorID, actorKind, action, targetKind, targetID, raw)
+}
+
+// StandbyPrimaries are the databases (service, environment) that have a standby (ADR 0032).
+func (s *Store) StandbyPrimaries(ctx context.Context) (map[[2]uuid.UUID]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT s.standby_of, i.environment_id FROM services s
+		JOIN service_instances i ON i.service_id = s.id
+		WHERE s.standby_of IS NOT NULL AND s.deleted_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[[2]uuid.UUID]bool{}
+	for rows.Next() {
+		var p, e uuid.UUID
+		if err := rows.Scan(&p, &e); err != nil {
+			return nil, err
+		}
+		out[[2]uuid.UUID{p, e}] = true
+	}
+	return out, rows.Err()
+}
+
+// StandbyOf returns the standby of a database in an environment, if it has one.
+func (s *Store) StandbyOf(ctx context.Context, primaryID, envID uuid.UUID) (Service, error) {
+	return scanService(s.db.QueryRow(ctx, `SELECT `+prefixCols("s.", serviceCols)+` FROM services s
+		JOIN service_instances i ON i.service_id = s.id
+		WHERE s.standby_of = $1 AND i.environment_id = $2 AND s.deleted_at IS NULL`, primaryID, envID))
+}
+
+// StandbysOf returns every standby of a database, in any environment.
+func (s *Store) StandbysOf(ctx context.Context, primaryID uuid.UUID) ([]Service, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+serviceCols+` FROM services WHERE standby_of = $1 AND deleted_at IS NULL`, primaryID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scanService(r) })
+}
+
+// HandOverStandby gives a promoted standby's volume to its database (ADR 0032), in one transaction:
+// the database's old deployment is retired at once (no drain) and its volume, on the lost server,
+// detached and kept under a name that says what it is; the standby's volume becomes the database's,
+// the database is placed on the standby's server, and the standby service is deleted. It returns the
+// previous volume's name.
+func (s *Store) HandOverStandby(ctx context.Context, db, standby Service, envID, node, oldDeployment uuid.UUID) (string, error) {
+	previous := db.Slug + "-previous-" + time.Now().UTC().Format("20060102-1504")
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', status_detail='replaced by its standby after its server was lost',
+			finished_at=now() - interval '1 hour', updated_at=now()
+			WHERE service_id=$1 AND environment_id=$2 AND status IN ('queued','building','deploying','active','crashed')`, db.ID, envID); err != nil {
+			return err
+		}
+		var dbVol, sbVol uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM volumes WHERE service_id=$1 AND environment_id=$2 AND deleted_at IS NULL`, db.ID, envID).Scan(&dbVol); err != nil {
+			return fmt.Errorf("the database's volume: %w", err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM volumes WHERE service_id=$1 AND environment_id=$2 AND deleted_at IS NULL`, standby.ID, envID).Scan(&sbVol); err != nil {
+			return fmt.Errorf("the standby's volume: %w", err)
+		}
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT name FROM volumes WHERE id=$1`, dbVol).Scan(&name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE volumes SET service_id=NULL, name=$2, updated_at=now() WHERE id=$1`, dbVol, previous); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE volumes SET service_id=$2, name=$3, node_id=$4, updated_at=now() WHERE id=$1`, sbVol, db.ID, name, node); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE service_instances SET node_id=$3 WHERE service_id=$1 AND environment_id=$2`, db.ID, envID, node); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', status_detail='promoted to be its database', finished_at=now() - interval '1 hour', updated_at=now()
+			WHERE service_id=$1 AND status IN ('queued','building','deploying','active','crashed')`, standby.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE services SET deleted_at=now() WHERE id=$1`, standby.ID)
+		return err
+	})
+	return previous, err
 }

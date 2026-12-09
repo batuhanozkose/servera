@@ -257,8 +257,8 @@ func (s *Server) ensureExtensions(dep Deployment) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	sv, err := s.store.GetService(ctx, dep.ServiceID)
-	if err != nil || engineOf(sv.Template) != "postgres" {
-		return
+	if err != nil || engineOf(sv.Template) != "postgres" || sv.StandbyOf != nil {
+		return // a standby is read-only: its extensions come from the primary (ADR 0032)
 	}
 	env, err := s.store.GetEnvironment(ctx, dep.EnvironmentID)
 	if err != nil {

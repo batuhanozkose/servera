@@ -27,6 +27,15 @@ unprivileged on its bridge network.
 the control plane and stored (`node_networks`), so container addresses are routable across the mesh
 without NAT. Routes to every peer's `/16` point at `servera0`.
 
+*Amended:* a node has 256 such subnets, and preview environments come and go, so they are handed
+out again. The agent removes the network of an environment gone from its node once it is ten
+minutes old (`SERVERA_NETWORK_GRACE`; a one-off may have created it before the desired state
+lists it) and nothing but the edge and the agent is attached, ten per pass, and reports the
+environment networks it still has. The control plane frees a deleted environment's subnet ten minutes after
+the deletion (`SERVERA_SUBNET_REUSE_AFTER`) and only once the node's report no longer lists its
+network: a network Docker cannot remove keeps its subnet, which a new network would collide with.
+A node whose agent does not report its networks reuses nothing.
+
 **Isolation.** Firewall rules (chain `SERVERA-MESH`, hooked into `DOCKER-USER`) accept mesh traffic
 into an environment network only from the *same environment's* subnets on other nodes, accept traffic
 from peer node addresses only to ports of workloads that have public routes (edge-to-edge forwarding),

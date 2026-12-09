@@ -51,6 +51,15 @@ type Runtime struct {
 	rules map[string]appliedRules
 	// agentImage runs the address holders.
 	agentImage string
+	// supervised are the workloads Docker must not restart on its own (ADR 0032): the agent starts
+	// them while the desired state has them, and never after a reboot before it says so.
+	supervised map[string]bool
+	// envNets are the environment networks the node has (EnvNetworks); stuckNets the ones Docker
+	// refused to remove, reported once each.
+	envNets   []string
+	stuckNets map[string]bool
+	// networkGrace is how old a network nothing wants must be before it is removed.
+	networkGrace time.Duration
 }
 
 type keptAddr struct {
@@ -79,6 +88,15 @@ func NewRuntime(docker *client.Client, log *slog.Logger, systemContainers []stri
 // repeatedly; every step checks current state first.
 func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	var errs []error
+	// Networks of environments that left this node go first: their subnet may be handed to a
+	// new environment below. One still in use waits for its containers to go (a later pass).
+	desiredNets := make([]string, 0, len(ds.Networks))
+	for _, n := range ds.Networks {
+		desiredNets = append(desiredNets, n.Name)
+	}
+	if err := r.pruneNetworks(ctx, desiredNets); err != nil {
+		errs = append(errs, err)
+	}
 	for _, n := range ds.Networks {
 		if err := r.ensureNetwork(ctx, n.Name, n.Subnet); err != nil {
 			errs = append(errs, fmt.Errorf("network %s: %w", n.Name, err))
@@ -114,10 +132,24 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	}
 
 	// Create or replace.
+	supervised := map[string]bool{}
+	for _, w := range ds.Workloads {
+		if w.Restart == "supervised" {
+			supervised[w.Name] = true
+		}
+	}
+	r.mu.Lock()
+	r.supervised = supervised
+	r.mu.Unlock()
 	for _, w := range ds.Workloads {
 		cur, ok := existing[w.Name]
 		if ok && cur.Labels[LabelConfigHash] == w.ConfigHash {
-			if cur.State != container.StateRunning && cur.State != container.StateRestarting && w.Restart == "always" {
+			// The restart policy changes in place: turning a database's standby on or off must not
+			// restart it (the hash leaves "supervised" and "on-failure" alike for this reason).
+			if err := r.syncRestartPolicy(ctx, cur.ID, w); err != nil {
+				errs = append(errs, fmt.Errorf("restart policy of %s: %w", w.Name, err))
+			}
+			if cur.State != container.StateRunning && cur.State != container.StateRestarting && (w.Restart == "always" || w.Restart == "supervised") {
 				if _, err := r.docker.ContainerStart(ctx, cur.ID, client.ContainerStartOptions{}); err != nil {
 					errs = append(errs, fmt.Errorf("start %s: %w", w.Name, err))
 				}
@@ -451,7 +483,7 @@ func restartPolicy(policy string, maxRetries int) container.RestartPolicy {
 	switch policy {
 	case "always":
 		return container.RestartPolicy{Name: container.RestartPolicyAlways}
-	case "never":
+	case "never", "supervised":
 		return container.RestartPolicy{Name: container.RestartPolicyDisabled}
 	default:
 		return container.RestartPolicy{Name: container.RestartPolicyOnFailure, MaximumRetryCount: maxRetries}
@@ -671,4 +703,36 @@ func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error)
 		out = append(out, ws)
 	}
 	return out, nil
+}
+
+// syncRestartPolicy gives a container the restart policy its workload wants, without recreating it.
+func (r *Runtime) syncRestartPolicy(ctx context.Context, id string, w protocol.Workload) error {
+	want := restartPolicy(w.Restart, w.MaxRestarts)
+	insp, err := r.docker.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return err
+	}
+	if insp.Container.HostConfig == nil {
+		return nil
+	}
+	have := insp.Container.HostConfig.RestartPolicy
+	if have.Name == want.Name && (want.Name != container.RestartPolicyOnFailure || have.MaximumRetryCount == want.MaximumRetryCount) {
+		return nil
+	}
+	r.log.Info("restart policy changed", "name", w.Name, "from", have.Name, "to", want.Name)
+	_, err = r.docker.ContainerUpdate(ctx, id, client.ContainerUpdateOptions{RestartPolicy: &want})
+	return err
+}
+
+// SupervisedDown reports whether a workload the agent restarts itself has stopped, so the agent
+// can start it without waiting for its next reconcile.
+func (r *Runtime) SupervisedDown(ws []protocol.WorkloadStatus) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, w := range ws {
+		if r.supervised[w.Name] && (w.State == protocol.StateExited || w.State == protocol.StateFailed) {
+			return true
+		}
+	}
+	return false
 }

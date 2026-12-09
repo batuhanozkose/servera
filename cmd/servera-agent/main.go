@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/tayfunerbilen/servera/internal/agent"
 	"github.com/tayfunerbilen/servera/internal/env"
@@ -48,6 +49,7 @@ func main() {
 		SystemContainers: env.List("SERVERA_SYSTEM_CONTAINERS", []string{"servera-edge", "servera-agent"}),
 		AgentImage:       env.String("SERVERA_AGENT_IMAGE", "servera/agent:dev"),
 		MeshEndpoint:     env.String("SERVERA_MESH_ENDPOINT", ""),
+		NetworkGrace:     networkGrace(),
 	}
 	a, err := agent.New(cfg, log)
 	if err != nil {
@@ -101,4 +103,19 @@ func subcommand(ctx context.Context, log *slog.Logger, name string, args []strin
 		return agent.VolumeSendMain(ctx, *to, *token, *dir)
 	}
 	return fmt.Errorf("unknown command %q", name)
+}
+
+// networkGrace reads SERVERA_NETWORK_GRACE: how old an unused environment network must be
+// before the agent removes it, at least 10s (tests shorten it); 10 minutes by default.
+func networkGrace() time.Duration {
+	v := env.String("SERVERA_NETWORK_GRACE", "")
+	if v == "" {
+		return agent.DefaultNetworkGrace
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 10*time.Second {
+		slog.Warn("ignoring SERVERA_NETWORK_GRACE: want a duration of at least 10s", "value", v)
+		return agent.DefaultNetworkGrace
+	}
+	return d
 }

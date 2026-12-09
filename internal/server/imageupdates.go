@@ -41,7 +41,7 @@ type imagedDeployment struct {
 func (s *Store) ImagedDeployments(ctx context.Context) ([]imagedDeployment, error) {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (d.service_id, d.environment_id) d.service_id, d.environment_id, d.node_id, d.image
 		FROM deployments d
-		JOIN services sv ON sv.id = d.service_id AND sv.deleted_at IS NULL
+		JOIN services sv ON sv.id = d.service_id AND sv.deleted_at IS NULL AND sv.standby_of IS NULL
 		JOIN environments e ON e.id = d.environment_id AND e.deleted_at IS NULL
 		WHERE d.status IN ('active', 'crashed') AND coalesce(d.source->>'image', '') <> '' AND d.image <> ''
 		ORDER BY d.service_id, d.environment_id, d.created_at DESC`)

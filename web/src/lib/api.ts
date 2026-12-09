@@ -80,7 +80,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo, VersionInfo, UpgradeInfo, Stack, CloudflareStatus, CloudflarePlan, SetupChecklist } from './types'
+  BucketInfo, VersionInfo, UpgradeInfo, Stack, CloudflareStatus, CloudflarePlan, SetupChecklist, StandbyStatus } from './types'
 
 export const API_BASE = '/api/v1'
 
@@ -304,6 +304,12 @@ export const api = {
   upgradeNodes: (password: string) => request<void>('POST', '/system/upgrade/nodes', { body: { password } }),
   checklist: () => request<SetupChecklist>('GET', '/setup/checklist'),
   setChecklistDismissed: (dismissed: boolean) => request<SetupChecklist>('PUT', '/setup/checklist', { body: { dismissed } }),
+  standby: (id: UUID, environmentId: UUID) => request<StandbyStatus>('GET', `/services/${id}/standby`, { query: env(environmentId) }),
+  addStandby: (id: UUID, environmentId: UUID, nodeId?: UUID) =>
+    request<StandbyStatus>('POST', `/services/${id}/standby`, { query: env(environmentId), body: nodeId ? { nodeId } : {} }),
+  removeStandby: (id: UUID, environmentId: UUID) => request<StandbyStatus>('DELETE', `/services/${id}/standby`, { query: env(environmentId) }),
+  promoteStandby: (id: UUID, environmentId: UUID, confirmName: string) =>
+    request<{ node: string; previousVolume: string }>('POST', `/services/${id}/standby/promote`, { query: env(environmentId), body: { confirmName } }),
   setOffsiteNoticeDismissed: (dismissed: boolean) =>
     request<SetupChecklist>('PUT', '/setup/checklist', { body: { offsiteNoticeDismissed: dismissed } }),
   cloudflare: () => request<CloudflareStatus>('GET', '/settings/cloudflare'),

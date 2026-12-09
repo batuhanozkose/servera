@@ -41,6 +41,7 @@ services:
       # instead of asking Let's Encrypt (which cannot reach this machine) for them.
       SERVERA_TLS_MODE: ${SERVERA_TLS_MODE:-internal}
       SERVERA_NODE_LOST_AFTER: ${SERVERA_NODE_LOST_AFTER:-3m}
+      SERVERA_SUBNET_REUSE_AFTER: ${SERVERA_SUBNET_REUSE_AFTER:-10m}
       SERVERA_IMAGE_GC_MIN_AGE: ${SERVERA_IMAGE_GC_MIN_AGE:-24h}
       SERVERA_PANEL_UPSTREAM: servera-server:8080
       SERVERA_DEV_ORIGIN: http://localhost:5173
@@ -79,6 +80,7 @@ services:
       SERVERA_ASK_URL: http://servera-agent:9090/ask
       SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:-servera/agent:dev}
       SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:-}
+      SERVERA_NETWORK_GRACE: ${SERVERA_NETWORK_GRACE:-10m}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - servera-data:/var/lib/servera

@@ -316,8 +316,13 @@ Adding servers should mean a lost server does not take the apps down, not only m
   ✅ a silent node unrouted after 15 s and dropped after 45 s; ✅ a lost node's stateless services run
   again elsewhere from their image copy (`scripts/node-loss-test.sh`); ✅ image garbage collection
   every 6 hours (`scripts/image-gc-test.sh`); ✅ where each replica runs, in the service panel
-- ○ **Step 2: highly available Postgres**: a streaming replica on another node with automatic failover
-  and fencing; the service's private address follows the primary
+- 🚧 **Step 2: highly available Postgres** ([ADR 0032](adr/0032-postgres-high-availability.md),
+  [guide](guides/high-availability.md)): ✅ a standby on another node, synchronous with a fallback
+  that never blocks the database (`scripts/standby-test.sh`); ✅ confirmed takeover when the
+  database's server is lost, no acknowledged commit lost, fenced when the server returns
+  (`scripts/failover-test.sh`); ○ point-in-time recovery across a takeover's new timeline, tested;
+  ○ the standby following the database's image updates; ○ automatic takeover with three or more
+  nodes (a majority lease)
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
 
 **Exit:** killing any node other than the control plane's leaves stateless services answering (with

@@ -86,7 +86,7 @@ and a small witness), it can.
   the control plane's desired state says they run there. A node that comes back after a promotion
   starts nothing of the old primary: its desired state no longer has it, and the agent removes it.
   The cost: after a reboot of the whole installation, such a database waits for the control plane.
-  Databases without a standby keep `on-failure`.
+  Databases without a standby keep `always`, which Docker starts after a reboot too.
 
 ### Alternatives
 
@@ -108,3 +108,21 @@ and a small witness), it can.
 - Tests: a database under write load from long-running clients (scripts/client-matrix), a node
   frozen as in scripts/node-loss-test.sh, promotion, the old node returning and being turned into
   a standby, PITR across the new timeline, and that a returning old primary never accepts a write.
+
+## Measured (step 2a)
+
+On the dev stack, with node 2 frozen by `docker pause` (its processes, containers and WireGuard
+stop; its connections stay open, as when a server loses power):
+
+- `scripts/standby-test.sh`: enabling a standby left the database's container in place; 1000 rows
+  copied, 500 new ones on the standby within a second; read-only; following again after the
+  database restarted; with the standby's server frozen, a commit waited 8 s and then completed
+  asynchronously, and commits waited for the standby again once it was back; a standby volume
+  without `standby.signal` refused to start; a cloned environment had no standby; removing it
+  dropped the slot and gave the database its restart policy back without recreating it.
+- `scripts/failover-test.sh`: with the database on node 2 and a client on node 1 writing a row every
+  100 ms through the database's name, promotion was refused while node 2 was connected, allowed 73 s
+  after the power cut, and every one of the client's acknowledged commits was in the promoted
+  database; the client wrote again 80 s after the power cut without restarting; node 2, back, did
+  not start the old primary and kept its data as a detached volume; a new standby on node 2 followed
+  the promoted database.

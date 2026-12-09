@@ -221,9 +221,13 @@ type Workload struct {
 	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
 	Restart     string       `json:"restart"`
 	MaxRestarts int          `json:"maxRestarts,omitempty"`
-	CPUs        float64      `json:"cpus,omitempty"`
-	MemoryMB    int          `json:"memoryMB,omitempty"`
-	StopTimeout int          `json:"stopTimeout,omitempty"`
+	// SyncStandby, on a Postgres primary with a standby, is the standby's application name: the agent
+	// makes commits wait for it while it streams, and stops waiting the moment it does not (ADR 0032).
+	// Not part of the hash: it changes without restarting the database.
+	SyncStandby string  `json:"syncStandby,omitempty"`
+	CPUs        float64 `json:"cpus,omitempty"`
+	MemoryMB    int     `json:"memoryMB,omitempty"`
+	StopTimeout int     `json:"stopTimeout,omitempty"`
 	// ConfigHash changes whenever anything above changes; the agent recreates the
 	// container when the hash differs from the running container's label.
 	ConfigHash string `json:"configHash"`
@@ -257,6 +261,9 @@ type NodeStatus struct {
 	Workloads  []WorkloadStatus `json:"workloads"`
 	VolumeSize map[string]int64 `json:"volumeSize,omitempty"` // Docker volume name → bytes used
 	Error      string           `json:"error,omitempty"`
+	// EnvNetworks are the environment networks on the node (FeatureNetworkPrune); null until
+	// the agent has listed them, so the control plane keeps their subnets.
+	EnvNetworks []string `json:"envNetworks"`
 }
 
 // Workload states.
@@ -840,6 +847,14 @@ const FeatureUpgrader = "upgrader"
 
 // FeatureImageCopy: the agent copies images to and from other nodes (ADR 0031).
 const FeatureImageCopy = "image-copy"
+
+// FeatureSupervised: the agent knows the restart policy "supervised" (Docker's "no", restarted by
+// the agent while desired), which a database with a standby needs (ADR 0032).
+const FeatureSupervised = "supervised"
+
+// FeatureNetworkPrune: the agent removes the networks of environments gone from its node and
+// reports the ones it has (NodeStatus.EnvNetworks), so their subnets can be handed out again.
+const FeatureNetworkPrune = "network-prune"
 
 // FeatureImageGC: the agent removes built images the control plane no longer keeps (ADR 0031).
 const FeatureImageGC = "image-gc"

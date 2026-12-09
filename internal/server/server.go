@@ -78,6 +78,8 @@ type Config struct {
 	ReleasesURL string
 	// ImageGCMinAge is how old a built image must be before garbage collection may remove it.
 	ImageGCMinAge time.Duration
+	// SubnetReuseAfter is how long a deleted environment keeps its subnets on its nodes.
+	SubnetReuseAfter time.Duration
 	// NodeLostAfter is how long a node is disconnected before its stateless services are run on
 	// other nodes (ADR 0031). Zero turns recovery off.
 	NodeLostAfter time.Duration
@@ -123,6 +125,7 @@ type Server struct {
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
 	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute),
 		logQueue: make(chan []protocol.ShippedLog, 1000)}
+	s.store.subnetReuseAfter = cfg.SubnetReuseAfter
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
 	s.github = newGHClient(s)

@@ -42,6 +42,7 @@ import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxi
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { DomainRow } from './DomainRow'
 import { ConnectionSetting, ExtensionsSetting } from '../database/DatabaseSection'
+import { HighAvailabilitySetting } from '../database/HighAvailability'
 import { MySQLVersionSetting } from '../database/MySQLVersionSetting'
 import { RedisVersionSetting } from '../database/RedisVersionSetting'
 import { VersionSetting } from '../database/VersionSetting'
@@ -298,11 +299,19 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
             id: 'database',
             title: 'Database',
             icon: <DatabaseIcon />,
-            body: (
+            body: ctx.node.service.standbyOf ? (
+              // A standby is the database's copy (ADR 0032): its version, extensions, password and
+              // backups are the database's, changed there.
+              <>
+                <ConnectionSetting ctx={ctx} />
+                <HighAvailabilitySetting ctx={ctx} />
+              </>
+            ) : (
               <>
                 <ConnectionSetting ctx={ctx} />
                 <PasswordSetting ctx={ctx} />
                 {ctx.node.service.template === 'postgres' && <VersionSetting ctx={ctx} />}
+                {ctx.node.service.template === 'postgres' && <HighAvailabilitySetting ctx={ctx} />}
                 {(ctx.node.service.template === 'valkey' || ctx.node.service.template === 'redis') && <RedisVersionSetting ctx={ctx} />}
                 {(ctx.node.service.template === 'mysql' || ctx.node.service.template === 'mariadb') && <MySQLVersionSetting ctx={ctx} />}
                 <ImageUpdate ctx={ctx} />
@@ -310,7 +319,7 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
               </>
             ),
           },
-          { id: 'backups', title: 'Backups', icon: <Archive />, body: <DatabaseSettings draft={draft} /> },
+          ...(ctx.node.service.standbyOf ? [] : [{ id: 'backups', title: 'Backups', icon: <Archive />, body: <DatabaseSettings draft={draft} /> }]),
         ]
       : []),
     { id: 'alerts', title: 'Alerts', icon: <BellRing />, body: <MonitorsSection ctx={ctx} /> },

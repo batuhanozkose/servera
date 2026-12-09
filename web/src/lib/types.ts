@@ -92,6 +92,8 @@ export interface Service {
   canvasX: number
   canvasY: number
   createdAt: ISODate
+  /** The database this service is the standby of (ADR 0032). */
+  standbyOf?: UUID
 }
 
 // ---- service config (model.ServiceConfig) ----
@@ -1350,4 +1352,22 @@ export interface ImageUpdate {
 export interface DBActionResult {
   pendingDeploy: boolean
   message: string
+}
+
+// ---- high availability (ADR 0032) ----------------------------------------------------------------
+
+/** GET /services/{id}/standby: a Postgres database's standby and how it follows. */
+export interface StandbyStatus {
+  standby?: Service
+  node?: string
+  state: 'none' | 'copying' | 'streaming' | 'catching-up' | 'disconnected' | 'needs-copy' | string
+  sync?: 'sync' | 'async'
+  lagBytes: number
+  lagSeconds: number
+  primaryNode?: string
+  canAdd: boolean
+  reason?: string
+  primaryLost: boolean
+  /** Data volumes failovers left on lost servers, kept until removed by hand. */
+  previous: Array<{ name: string; node: string; docker: string }>
 }

@@ -167,7 +167,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		}
 		n := protocol.Network{Name: name}
 		if self.MeshIndex != nil {
-			sn, err := s.store.EnsureNodeNetwork(ctx, nodeID, *self.MeshIndex, envID)
+			sn, err := s.store.EnsureNodeNetwork(ctx, nodeID, *self.MeshIndex, envID, s.envNetworksOn(nodeID))
 			if err != nil {
 				return n, err
 			}
@@ -197,6 +197,12 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	// A node whose agent predates address holders keeps the names on its containers and reaches
 	// other nodes' services through proxies, as before (ADR 0028).
 	holders := s.hub.hasFeature(nodeID, protocol.FeatureAddresses)
+
+	// Databases with a standby, and standbys, are restarted by the agent only (ADR 0032).
+	haPrimaries, err := s.store.StandbyPrimaries(ctx)
+	if err != nil {
+		return ds, err
+	}
 
 	// Workloads on this node.
 	localServices := map[string]bool{} // serviceID/envID with a local deployment
@@ -266,6 +272,12 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			// replaced for it: they keep their names until their next deploy, and meanwhile a
 			// name resolves to both, which reach the same container.
 			w.ConfigHash = hashWorkload(w)
+			// The hash is of the service's own policy: supervision (ADR 0032) is applied in place by
+			// the agent, so a database gaining or losing its standby keeps running.
+			w.Restart = restartFor(w.Restart, d.service, d.EnvironmentID, haPrimaries)
+			if haPrimaries[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] {
+				w.SyncStandby = standbySlot
+			}
 			if holders {
 				w.Aliases = nil
 			}
@@ -578,9 +590,20 @@ func (s *Server) tlsMode(host string) string {
 // settings are applied by the agent and must not restart running containers.
 func hashWorkload(w protocol.Workload) string {
 	w.ConfigHash = ""
+	w.SyncStandby = ""
 	w.Healthcheck = nil
 	w.WaitForPort = false
+
 	raw, _ := json.Marshal(w) // map keys are sorted by encoding/json, so this is stable
 	sum := sha256.Sum256(raw)
 	return fmt.Sprintf("%x", sum[:12])
+}
+
+// restartFor is the restart policy of a workload: "supervised" for a database that has a standby
+// and for a standby (ADR 0032), so Docker never starts either on its own after a power cut.
+func restartFor(policy string, sv Service, envID uuid.UUID, haPrimaries map[[2]uuid.UUID]bool) string {
+	if sv.StandbyOf != nil || haPrimaries[[2]uuid.UUID{sv.ID, envID}] {
+		return "supervised"
+	}
+	return policy
 }
