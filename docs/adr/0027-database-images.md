@@ -60,6 +60,13 @@ needs are different; the platform cannot be the reason one is not met.
    ParadeDB, PGroonga, a team's own build) as long as it uses the official entrypoint, variables and
    layout. Servera reads the image's major version before deploying it and refuses one that does not
    match the data directory, offering a rebuild instead.
+   In practice: the image runs once without a network, with the volume read-only, before the
+   database stops. That run reports the image's major (`postgres --version`, `PG_MAJOR` as a fallback),
+   its libc, the extensions it ships, the libraries it preloads, and the clusters on the volume
+   (directories with both `PG_VERSION` and `global/pg_control`). A deployment is refused for:
+   another major; a `PGDATA` beside the volume's cluster; a libc change under a libc-locale
+   collation; an extension in use the image lacks. The start command keeps the image's own preloads
+   first (Citus requires it). A rebuild can target a custom image the same way.
 7. **The other engines.** Redis uses Valkey's bundle image (JSON, Bloom, Search, LDAP modules); MySQL
    offers 8.4 LTS and MariaDB; MongoDB offers its supported majors.
 

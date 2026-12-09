@@ -439,7 +439,7 @@ export const api = {
   dbSetExtension: (id: UUID, environmentId: UUID, name: string, install: boolean) =>
     request<DBActionResult>('POST', `/services/${id}/database/extensions`, { query: env(environmentId), body: { name, install } }),
   dbVersion: (id: UUID, environmentId: UUID) => request<PGVersionInfo>('GET', `/services/${id}/database/version`, { query: env(environmentId) }),
-  dbRebuild: (id: UUID, environmentId: UUID, body: { version: string; collation: 'codepoint' | 'keep' }) =>
+  dbRebuild: (id: UUID, environmentId: UUID, body: { version?: string; image?: string; collation: 'codepoint' | 'keep' }) =>
     request<DBRebuild>('POST', `/services/${id}/database/rebuild`, { query: env(environmentId), body }),
   dbRebuildRollback: (id: UUID, environmentId: UUID) =>
     request<DBRebuild>('POST', `/services/${id}/database/rebuild/rollback`, { query: env(environmentId) }),

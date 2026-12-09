@@ -320,6 +320,10 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.fail(dep, errors.New("the service has no source; connect a repository or an image"))
 		return
 	}
+	if err := d.checkPostgresImage(ctx, &dep, &cfg, sv, env, nodeID); err != nil {
+		d.fail(dep, err)
+		return
+	}
 	if err := d.srv.store.SetDeploymentBuilt(ctx, dep.ID, dep.Image, dep.Source); err != nil {
 		d.fail(dep, err)
 		return

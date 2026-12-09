@@ -294,6 +294,7 @@ const (
 	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
 	RequestExecCapture   = "exec_capture"  // a command in a running container, its output captured (database browser)
 	RequestPGRebuild     = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
+	RequestPGProbe       = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -400,6 +401,34 @@ type PGRebuildRequest struct {
 
 type PGRebuildResult struct {
 	Counts []ImportCount `json:"counts"`
+}
+
+// PGProbeRequest asks what a Postgres image is and, with a volume, which clusters the volume holds
+// and which directory the image would open. The volume is mounted read-only.
+type PGProbeRequest struct {
+	Image     string `json:"image"`
+	Volume    string `json:"volume,omitempty"`
+	MountPath string `json:"mountPath,omitempty"`
+	PGData    string `json:"pgdata,omitempty"` // the deployment's PGDATA; empty keeps the image's
+}
+
+type PGProbeResult struct {
+	Major      string   `json:"major"`   // PG_MAJOR, or read from postgres --version
+	Version    string   `json:"version"` // postgres --version
+	Musl       bool     `json:"musl"`
+	Bash       bool     `json:"bash"`
+	PGData     string   `json:"pgdata"` // the directory the image would open
+	Extensions []string `json:"extensions"`
+	// Preload are the libraries the image itself loads at start (its postgresql.conf.sample or
+	// its command), which a start command must keep: Citus, for one, does not start without.
+	Preload  []string    `json:"preload"`
+	Clusters []PGCluster `json:"clusters"`
+}
+
+// PGCluster is a data directory found on a volume.
+type PGCluster struct {
+	Dir   string `json:"dir"`
+	Major string `json:"major"`
 }
 
 type ImportDBResult struct {

@@ -15,6 +15,11 @@ How to write an entry:
 
 ### Added
 
+- PostgreSQL databases can run custom images built on the official one (Citus, ParadeDB, PGroonga,
+  your own). Before a deployment stops the database, Servera checks the image can open its data:
+  the same major, an existing data directory, a compatible libc for the database's sorting, and
+  every extension in use. If not, the database keeps running and the deployment says why. Rebuild
+  can also move a database onto a custom image, and the image's own start libraries are kept.
 - A new mark: a circle split by an S-shaped road. It opens on the sign-in page and once in the
   dashboard's bar, and is the loader while a page loads. New favicon and home screen icons.
 - Welcome steps after creating the owner: backups and the recovery key, notifications, Cloudflare,
@@ -97,6 +102,10 @@ How to write an entry:
 - Redeploying a service with a volume could start the new container a moment before the old one
   stopped, so two database processes could briefly open the same data directory. The new container
   now starts only after the old one is gone.
+- Every redeploy of a service whose image declares a `VOLUME` (PostgreSQL 17 and older, many
+  others) left an unnamed Docker volume behind, slowly filling the disk. They are now removed with
+  their container; the service's own volumes are never touched. Old ones can be removed with
+  `docker volume prune`: without `-a` it removes only unnamed volumes no container uses.
 - A database rebuild started in the first minute after Servera started was stopped as if it had
   been interrupted by the restart.
 - Copying a MongoDB database (from Railway or a URL) failed at once: the copy ran under a shell

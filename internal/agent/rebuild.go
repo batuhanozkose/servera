@@ -108,7 +108,7 @@ func (r *Runtime) PGRebuild(ctx context.Context, req protocol.PGRebuildRequest, 
 		return nil, err
 	}
 	name := req.Container + "-rebuild"
-	_, _ = r.docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+	_, _ = r.docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	start := "exec docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1"
 	for _, a := range req.Args {
 		start += " -c " + a
@@ -137,7 +137,7 @@ func (r *Runtime) PGRebuild(ctx context.Context, req protocol.PGRebuildRequest, 
 			timeout := 300
 			_, _ = r.docker.ContainerStop(cctx, created.ID, client.ContainerStopOptions{Timeout: &timeout})
 		}
-		_, _ = r.docker.ContainerRemove(cctx, created.ID, client.ContainerRemoveOptions{Force: true})
+		_, _ = r.docker.ContainerRemove(cctx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		if !ok {
 			removeDir()
 		}

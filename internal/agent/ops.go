@@ -134,7 +134,7 @@ func (r *Runtime) Exec(ctx context.Context, req protocol.ExecRequest, send func(
 		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path})
 	}
 	netCfg := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{req.Network: {}}}
-	_, _ = r.docker.ContainerRemove(ctx, req.Name, client.ContainerRemoveOptions{Force: true})
+	_, _ = r.docker.ContainerRemove(ctx, req.Name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: req.Name, Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Image: req.Image,
 	})
@@ -142,7 +142,7 @@ func (r *Runtime) Exec(ctx context.Context, req protocol.ExecRequest, send func(
 		return -1, err
 	}
 	defer func() {
-		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true})
+		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}()
 	timeout := time.Duration(max(req.Timeout, 1)) * time.Second
 	ctx, cancel := context.WithTimeout(ctx, timeout)

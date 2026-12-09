@@ -232,11 +232,28 @@ from pg_database d where d.datname = current_database();`, 30*time.Second)
 
 func mustAtoi(s string) int { n, _ := strconv.Atoi(s); return n }
 
+var pgReleaseRe = regexp.MustCompile(`(\d+)\.(\d+)`)
+
+// olderMinor reports whether an image's PostgreSQL (postgres --version) is an older release of the
+// same major than the database's (server_version), and the image's release. A dump can carry
+// what only the newer release knows (17.12's pg_attver column options, for one).
+func olderMinor(imageVersion, dbVersion string) (bool, string) {
+	img := pgReleaseRe.FindStringSubmatch(strings.TrimPrefix(imageVersion, "postgres (PostgreSQL) "))
+	db := pgReleaseRe.FindStringSubmatch(dbVersion)
+	if img == nil || db == nil || img[1] != db[1] {
+		return false, ""
+	}
+	return mustAtoi(img[2]) < mustAtoi(db[2]), img[1] + "." + img[2]
+}
+
 // ---- starting a rebuild ----------------------------------------------------------------------
 
 type rebuildInput struct {
 	Version   string `json:"version"`   // the major to run, e.g. "18"
 	Collation string `json:"collation"` // "codepoint" (default) or "keep"
+	// Image is a custom image to rebuild onto instead of Servera's (ADR 0027): its own major
+	// decides, and Version, when given, must match it.
+	Image string `json:"image"`
 }
 
 // GET /services/{id}/database/version
@@ -282,10 +299,49 @@ func (s *Server) startRebuild(ctx context.Context, t *dbTarget, in rebuildInput,
 	if info.Rebuild != nil && (info.Rebuild.Status == "running" || info.Rebuild.Status == "switched") {
 		return Rebuild{}, conflictError{errors.New("this database already has a rebuild in progress: finish or roll it back first")}
 	}
+	in.Image = strings.TrimSpace(in.Image)
+	var custom *protocol.PGProbeResult
+	if in.Image != "" {
+		if strings.ContainsAny(in.Image, " \t\n") {
+			return Rebuild{}, validationError{errors.New("the image is a reference such as ghcr.io/acme/postgres:18")}
+		}
+		probe, err := s.pgProbe(ctx, *t.dep.NodeID, protocol.PGProbeRequest{Image: in.Image})
+		if err != nil {
+			return Rebuild{}, validationError{fmt.Errorf("check %s: %w", in.Image, err)}
+		}
+		if in.Version != "" && in.Version != probe.Major {
+			return Rebuild{}, validationError{fmt.Errorf("%s runs PostgreSQL %s, not %s", in.Image, probe.Major, in.Version)}
+		}
+		if !probe.Bash || probe.PGData == "" {
+			return Rebuild{}, validationError{fmt.Errorf("%s does not keep the official PostgreSQL image's contract (bash, its entrypoint and PGDATA)", in.Image)}
+		}
+		if facts := s.pgDataFactsOf(ctx, t, protocol.PGProbeResult{}); facts != nil && len(probe.Extensions) > 0 {
+			var missing []string
+			for _, e := range facts.Extensions {
+				if !slices.Contains(probe.Extensions, e) {
+					missing = append(missing, e)
+				}
+			}
+			if len(missing) > 0 {
+				return Rebuild{}, validationError{fmt.Errorf("the database uses %s, which %s does not include", strings.Join(missing, ", "), in.Image)}
+			}
+		}
+		if older, has := olderMinor(probe.Version, info.Version); older {
+			return Rebuild{}, validationError{fmt.Errorf("%s ships PostgreSQL %s, older than the database's %s: a copy only loads into the same or a newer release. Use a newer tag of the image",
+				in.Image, has, info.Version)}
+		}
+		custom = &probe
+		in.Version = probe.Major
+	}
 	if in.Version == "" {
 		in.Version = info.Major
 	}
-	if !slices.Contains(info.Targets, in.Version) {
+	switch {
+	case custom != nil:
+		if pgMajorAtLeast(info.Major, mustAtoi(in.Version)+1) {
+			return Rebuild{}, validationError{fmt.Errorf("%s runs PostgreSQL %s, and PostgreSQL %s cannot move back: a dump only loads into the same or a newer major", in.Image, in.Version, info.Major)}
+		}
+	case !slices.Contains(info.Targets, in.Version):
 		if in.Version == info.Major {
 			return Rebuild{}, validationError{errors.New("the database already runs that image, major and collation: nothing to rebuild")}
 		}
@@ -323,6 +379,9 @@ func (s *Server) startRebuild(ctx context.Context, t *dbTarget, in rebuildInput,
 		}
 	}
 	toImage := s.postgresImage(in.Version)
+	if custom != nil {
+		toImage = in.Image
+	}
 	// A directory of its own, never the image's default: the official 18+ entrypoint refuses to
 	// initialise its default directory while another cluster's data is on the volume, and the
 	// current cluster is always there during a rebuild.
@@ -382,10 +441,16 @@ func (s *Server) runRebuild(rb Rebuild, t dbTarget, by *uuid.UUID) {
 	if inst, err := s.store.GetInstance(ctx, t.sv.ID, t.env.ID); err == nil && inst.Config.Database != nil {
 		exts = inst.Config.Database.Extensions
 	}
+	var probe *protocol.PGProbeResult
+	if !serveraPostgres(rb.Doc.ToImage) { // a custom image: keep the libraries it loads itself
+		if p, err := s.pgProbe(ctx, *t.dep.NodeID, protocol.PGProbeRequest{Image: rb.Doc.ToImage}); err == nil {
+			probe = &p
+		}
+	}
 	var res protocol.PGRebuildResult
 	err := s.hub.RequestOK(ctx, *t.dep.NodeID, protocol.RequestPGRebuild, protocol.PGRebuildRequest{
 		Container: workloadName(t.sv.Slug, t.dep.ID, 0), Image: rb.Doc.ToImage, PGData: rb.Doc.ToPGData,
-		InitDBArgs: rb.Doc.ToInitDB, Args: pgStartArgs(rb.Doc.ToImage, exts),
+		InitDBArgs: rb.Doc.ToInitDB, Args: pgStartArgsWith(rb.Doc.ToImage, exts, probe),
 	}, nil, &res)
 	if err != nil {
 		if strings.Contains(err.Error(), "unknown request kind") {

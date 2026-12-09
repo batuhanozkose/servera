@@ -18,6 +18,29 @@ same major, Settings → Database → **Version** offers **Update**: a change to
 data. Databases created before Servera shipped its own image keep running `postgres:18-alpine` until
 they are rebuilt.
 
+### Custom images
+
+A database can run any image built on the official PostgreSQL image, keeping its entrypoint,
+variables and data directory: Citus, ParadeDB, PGroonga, `timescale/timescaledb-ha`, or a team's
+own build. Set it in Settings → Source → Image, or rebuild onto it (below).
+
+Before a deployment stops the database for a new image, Servera runs the image once, without a
+network and with the volume read-only, and refuses it when it cannot open the data. The database
+keeps running as it was, and the deployment's detail says why:
+
+| Refused when | Why |
+| --- | --- |
+| The image's major differs from the data directory's | PostgreSQL cannot open another major's files. Rebuild instead, which copies the data. An older major is refused outright. |
+| The image would start in an empty directory while the volume holds a cluster elsewhere | Its `PGDATA` differs from the database's: the app would see an empty database. |
+| The image is built on another libc (Alpine's musl or glibc) and the database sorts by a libc locale such as `en_US.utf8` | The two sort text differently, so text indexes would no longer match their data. A code-point collation (`C`, `C.UTF-8`, builtin) is safe on both. |
+| A database uses an extension the image does not ship | Queries using it would fail after the switch. |
+| The image does not set `PGDATA` | It does not keep the official image's contract. |
+
+The start command is fitted to the image too. The libraries the image loads itself (from its
+`postgresql.conf.sample` or its command, such as Citus's `citus`) stay first in
+`shared_preload_libraries`. A declared extension's library is loaded when the image ships the
+extension. A node running an older agent skips the check and says so in the build log.
+
 ## Rebuilds: another image, major or sorting
 
 Settings → Database → **Version** shows what the database runs (version, image, sorting, size and
@@ -39,6 +62,12 @@ the free space on its volume) and **Rebuild…** moves it to Servera's image, to
 
 The volume needs about the size of the data free (the Rebuild dialog says how much, and refuses when
 there is not enough). A major can only go up: a dump loads into the same or a newer PostgreSQL.
+
+**Onto a custom image.** Choose **Custom image** and give its reference (API: `{"image":
+"citusdata/citus:14.2.0-pg17"}`). Servera pulls it and reads its major, which decides the version,
+and refuses it before anything is copied when it is not a PostgreSQL image keeping the official
+contract, is an older major or an older release of the same major (a dump can carry what only the
+newer release knows, such as 17.12's column options), or lacks an extension a database uses.
 
 **Sorting.** A rebuild sorts by code point (builtin `C.UTF-8`) unless the database sorts by a
 language's rules (a glibc locale such as `en_US.UTF-8`, as Railway imports do), in which case you

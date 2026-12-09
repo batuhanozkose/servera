@@ -1,10 +1,12 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
 const tplCmd = `mkdir -p /a && exec docker-entrypoint.sh postgres -c wal_level=replica -c archive_mode=on`
@@ -80,5 +82,19 @@ func TestInstantiatePostgres(t *testing.T) {
 	}
 	if strings.Contains(cfg.Deploy.StartCommand, "shared_preload_libraries") {
 		t.Error("the libraries are added at deploy, not stored")
+	}
+}
+
+func TestPGStartArgsCustomImage(t *testing.T) {
+	citus := &protocol.PGProbeResult{Preload: []string{"citus"}, Extensions: []string{"citus", "pg_cron"}}
+	got := pgStartArgsWith("citusdata/citus:13", []string{"pg_cron", "timescaledb"}, citus)
+	if got[0] != "shared_preload_libraries=citus,pg_stat_statements,pg_cron" {
+		t.Fatalf("the image's own library first, then the shipped extension's: %v", got)
+	}
+	if slices.Contains(got, "timescaledb.telemetry_level=off") {
+		t.Fatalf("an extension the image does not ship is not loaded: %v", got)
+	}
+	if again := pgStartArgsWith("citusdata/citus:13", nil, &protocol.PGProbeResult{Preload: []string{"pg_stat_statements", "citus"}}); again[0] != "shared_preload_libraries=pg_stat_statements,citus" {
+		t.Fatalf("pg_stat_statements is not repeated: %v", again)
 	}
 }

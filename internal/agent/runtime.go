@@ -352,7 +352,7 @@ func (r *Runtime) createWorkload(ctx context.Context, w protocol.Workload) error
 		}
 		r.setHealth(w.Name, w.ConfigHash, false, false, "starting")
 		if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-			_, _ = r.docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true})
+			_, _ = r.docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 			return err
 		}
 		return nil
@@ -449,7 +449,7 @@ func (r *Runtime) ensureImage(ctx context.Context, ref string) error {
 
 func (r *Runtime) removeContainer(ctx context.Context, id string, timeout int) error {
 	_, _ = r.docker.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
-	_, err := r.docker.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
+	_, err := r.docker.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil && !strings.Contains(err.Error(), "No such container") {
 		return err
 	}

@@ -175,7 +175,7 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 		return nil, err
 	}
 	name := "srv-pitr-" + strings.TrimPrefix(req.Volume, "servera-vol-")
-	_, _ = r.docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+	_, _ = r.docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name:  name,
 		Image: req.Image,
@@ -192,7 +192,7 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 		return nil, err
 	}
 	defer func() {
-		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true})
+		_, _ = r.docker.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}()
 	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return nil, err

@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, RefreshCw, Undo2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { Choice } from '@/components/ui/Choice'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
 import { ErrorState } from '@/components/ui/EmptyState'
+import { Input } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { Spinner } from '@/components/ui/Spinner'
 import { api, errorMessage } from '@/lib/api'
@@ -89,7 +90,6 @@ export function VersionSetting({ ctx }: { ctx: ServicePanelContext }) {
       action={
         isOwner &&
         d &&
-        d.targets.length > 0 &&
         !busy &&
         !switched && (
           <Button size="sm" variant="outline" icon={<RefreshCw className="size-3.5" />} onClick={() => setOpen(true)}>
@@ -257,17 +257,29 @@ function RebuildDialog({
   const qc = useQueryClient()
   const [version, setVersion] = useState<string>()
   const [keep, setKeep] = useState(false)
-  const target = version ?? info.targets[0]
+  const [image, setImage] = useState('')
+  // "custom" is a custom image; with no Servera version to move to, it is the only choice.
+  const target = version ?? info.targets[0] ?? 'custom'
+  const custom = target === 'custom'
   const short = info.freeBytes > 0 && info.freeBytes < info.needBytes
+  const errorRef = useRef<HTMLDivElement>(null)
   const start = useMutation({
-    mutationFn: () => api.dbRebuild(serviceId, envId, { version: target, collation: keep ? 'keep' : 'codepoint' }),
+    mutationFn: () =>
+      api.dbRebuild(serviceId, envId, {
+        ...(custom ? { image: image.trim() } : { version: target }),
+        collation: keep ? 'keep' : 'codepoint',
+      }),
     meta: { silent: true },
     onSuccess: () => {
-      toast.success(`Rebuilding onto PostgreSQL ${target}`)
+      toast.success(custom ? `Rebuilding onto ${image.trim()}` : `Rebuilding onto PostgreSQL ${target}`)
       onOpenChange(false)
       void qc.invalidateQueries({ queryKey })
     },
   })
+  // A refusal is read where it is said: the list above it is long.
+  useEffect(() => {
+    if (start.error) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [start.error])
   const steps = [
     { title: 'Writes pause', detail: 'Reads keep working. Sessions in the middle of a write are ended, so nothing is lost after the copy starts.' },
     {
@@ -285,6 +297,7 @@ function RebuildDialog({
         if (!o) {
           setVersion(undefined)
           setKeep(false)
+          setImage('')
           start.reset()
         }
         onOpenChange(o)
@@ -293,7 +306,7 @@ function RebuildDialog({
       <DialogContent
         size="lg"
         title="Rebuild the database"
-        description={`It runs PostgreSQL ${info.version}. The rebuild copies it onto Servera's image, verified, and keeps the previous data for Roll Back.`}
+        description={`It runs PostgreSQL ${info.version}. The rebuild copies it onto a new image, verified, and keeps the previous data for Roll Back.`}
       >
         <div className="flex max-h-[58vh] flex-col gap-6 overflow-y-auto pr-1">
           <section>
@@ -315,7 +328,30 @@ function RebuildDialog({
                   }
                 />
               ))}
+              <Choice
+                on={custom}
+                onSelect={() => setVersion('custom')}
+                title="Custom image"
+                text="Citus, ParadeDB, PGroonga or your own build, on its own version."
+              />
             </div>
+            {custom && (
+              <div className="mt-3 px-1">
+                <Input
+                  autoFocus
+                  value={image}
+                  onChange={(e) => setImage(e.target.value)}
+                  placeholder="ghcr.io/acme/postgres:18"
+                  spellCheck={false}
+                  aria-label="Image"
+                  className="font-mono text-[13px]"
+                />
+                <p className="mt-2 text-[12.5px] leading-snug text-fg-muted">
+                  An image built on the official PostgreSQL image, with its entrypoint, variables and data directory. Servera reads its
+                  version and checks it has every extension the database uses before anything is copied.
+                </p>
+              </div>
+            )}
           </section>
 
           <section>
@@ -370,13 +406,17 @@ function RebuildDialog({
               </p>
             )
           )}
-          {start.error && <ErrorState message={errorMessage(start.error)} />}
+          {start.error && (
+            <div ref={errorRef}>
+              <ErrorState message={errorMessage(start.error)} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" loading={start.isPending} disabled={short || !target} onClick={() => start.mutate()}>
+          <Button variant="primary" loading={start.isPending} disabled={short || (custom && !image.trim())} onClick={() => start.mutate()}>
             Rebuild
           </Button>
         </DialogFooter>

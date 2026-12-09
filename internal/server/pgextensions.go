@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
 // Declared PostgreSQL extensions (ADR 0027). A Postgres service lists the extensions it must
@@ -105,12 +106,17 @@ var (
 // need at start, and pg_stat_statements for Health. A command that does not start PostgreSQL
 // through the official entrypoint is the person's own and is left alone.
 func pgStartCommand(cmd, image string, extensions []string) string {
+	return pgStartCommandWith(cmd, image, extensions, nil)
+}
+
+// pgStartCommandWith is pgStartCommand knowing what the image is (a probe), for custom images.
+func pgStartCommandWith(cmd, image string, extensions []string, probe *protocol.PGProbeResult) string {
 	if !strings.Contains(cmd, startEntrypoint) {
 		return cmd
 	}
 	cmd = startManaged.ReplaceAllString(cmd, "")
 	flags := ""
-	for _, a := range pgStartArgs(image, extensions) {
+	for _, a := range pgStartArgsWith(image, extensions, probe) {
 		flags += " -c " + a
 	}
 	return strings.Replace(cmd, startEntrypoint, startEntrypoint+flags, 1)
@@ -119,11 +125,25 @@ func pgStartCommand(cmd, image string, extensions []string) string {
 // pgStartArgs are the start options the declared extensions need on an image: the libraries to
 // load (pg_stat_statements always) and the extensions' own settings.
 func pgStartArgs(image string, extensions []string) []string {
-	libs := []string{"pg_stat_statements"}
+	return pgStartArgsWith(image, extensions, nil)
+}
+
+// pgStartArgsWith are the start options knowing what the image is: the libraries the image loads
+// itself come first (Citus must be first), and a declared extension's library is loaded on a
+// custom image that ships the extension.
+func pgStartArgsWith(image string, extensions []string, probe *protocol.PGProbeResult) []string {
+	var libs []string
+	if probe != nil {
+		libs = append(libs, probe.Preload...)
+	}
+	if !slices.Contains(libs, "pg_stat_statements") {
+		libs = append(libs, "pg_stat_statements")
+	}
 	var settings []string
 	for _, e := range extensions {
 		info := pgCatalog[e]
-		if info.Preload == "" || (!contribPreload[info.Preload] && !serveraPostgres(image)) {
+		ships := serveraPostgres(image) || contribPreload[info.Preload] || (probe != nil && slices.Contains(probe.Extensions, e))
+		if info.Preload == "" || !ships {
 			continue
 		}
 		if !slices.Contains(libs, info.Preload) {
