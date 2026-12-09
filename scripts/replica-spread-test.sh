@@ -75,8 +75,7 @@ import sys,json; c=json.load(sys.stdin); c=c.get('config',c); c.setdefault('depl
   api PUT "/services/$1/config?environment=$2" "$(cat "$WORK/cfg.json")" >/dev/null
 }
 answers() { # host count → the distinct hostnames that answered
-  local i
-  for i in $(seq 1 "$2"); do curl -s -m 3 "http://$1/" | sed -n 's/^Hostname: //p'; done | sort -u
+  for _ in $(seq 1 "$2"); do curl -s -m 3 "http://$1/" | sed -n 's/^Hostname: //p'; done | sort -u
 }
 
 api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
