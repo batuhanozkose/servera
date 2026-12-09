@@ -206,7 +206,7 @@ if [ -s "$WORK/fails" ]; then
   done <"$WORK/fails"
 fi
 [ "$LATE" = 0 ] || fail "$LATE requests to whoami failed after node 2 was unrouted"
-ok "$GOOD of $((GOOD+BAD)) requests answered; $EARLY failed in the first ${WINDOW}s while node 2 was still routed, none after"
+ok "$GOOD of $((GOOD+BAD)) requests answered; $EARLY failed in the first ${WINDOW}s while node 2 was still routed, none after; $SLOW took over a second"
 
 step "4. Postgres on node 2 is reported, not moved"
 MSG=$(psql_cp "select message from platform_alerts where key='node:$N2:lost' and state='alerting'")

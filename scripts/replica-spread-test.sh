@@ -119,7 +119,7 @@ api POST "/services/$CLI/move?environment=$ENV" "{\"nodeId\":\"$N1\"}" >/dev/nul
 api POST "/services/$CLI/deployments?environment=$ENV" >/dev/null
 wait_active "$CLI" "$ENV" >/dev/null
 CCT=$(dexec local ps --filter "label=dev.servera.service=$CLI" --format '{{.Names}}' | head -1)
-PRIV=$(for i in $(seq 1 40); do docker exec "$CCT" curl -s -m 3 http://who.servera.internal/ | sed -n 's/^Hostname: //p'; done | sort -u)
+PRIV=$(for _ in $(seq 1 40); do docker exec "$CCT" curl -s -m 3 http://who.servera.internal/ | sed -n 's/^Hostname: //p'; done | sort -u)
 echo "$PRIV" | grep -qxF -f <(echo "$H2") || fail "the private name never reached node 2's replicas: $PRIV"
 echo "$PRIV" | grep -qxF -f <(echo "$H1") || fail "the private name never reached node 1's replicas: $PRIV"
 ok "who.servera.internal reached $(echo "$PRIV" | grep -c .) replicas on both nodes"
