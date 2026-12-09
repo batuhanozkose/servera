@@ -157,7 +157,8 @@ func (s *Server) checkImages(ctx context.Context) (int, error) {
 			cancel()
 			latest[tag] = a
 			if a.err != nil {
-				s.log.Info("image updates: could not ask the registry", "image", tag, "err", a.err)
+				// Usually an image in no registry (built from source, loaded offline) or a private one.
+				s.log.Debug("image updates: could not ask the registry", "image", tag, "err", a.err)
 			}
 		}
 		if a.err != nil {
