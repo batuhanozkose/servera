@@ -57,3 +57,9 @@ func TestRepoDigest(t *testing.T) {
 		}
 	}
 }
+
+func TestStripANSI(t *testing.T) {
+	if got := stripANSI("\x1b[1;36m==>\x1b[0m Pulling x\n\x1b[1;31merror:\x1b[0m bad"); got != "==> Pulling x\nerror: bad" {
+		t.Errorf("got %q", got)
+	}
+}

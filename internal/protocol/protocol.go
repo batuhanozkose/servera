@@ -303,6 +303,11 @@ const (
 	RequestImportDB = "import_db"
 	// RequestInspectImage pulls an image if needed and reports its exposed ports.
 	RequestInspectImage  = "inspect_image"
+	// RequestStartUpgrade starts the upgrader (ADR 0022): a one-off container of the new release's
+	// agent image that runs upgrade.sh and survives the restart of the control plane and the agent.
+	RequestStartUpgrade = "start_upgrade"
+	// RequestUpgradeStatus reads the upgrader's status and the end of its log.
+	RequestUpgradeStatus = "upgrade_status"
 	RequestOffsiteUpload = "offsite_upload"
 	RequestDeleteBackup  = "delete_backup"
 	RequestShipWAL       = "ship_wal"
@@ -771,3 +776,31 @@ type Input struct {
 type RestartRequest struct {
 	DeploymentID string `json:"deploymentId"`
 }
+
+// StartUpgradeRequest starts the upgrader on a node. Images are pinned by digest; AgentOnly
+// upgrades a node without a control plane.
+type StartUpgradeRequest struct {
+	Version     string `json:"version"`
+	ServerImage string `json:"serverImage,omitempty"`
+	AgentImage  string `json:"agentImage"`
+	AgentOnly   bool   `json:"agentOnly,omitempty"`
+}
+
+// UpgradeStatus is the upgrader's status file, the end of its log, and whether it still runs.
+type UpgradeStatus struct {
+	State     string `json:"state"` // running, succeeded, rolled-back, failed; "" when none ran
+	Step      string `json:"step"`
+	Detail    string `json:"detail"`
+	Version   string `json:"version"`
+	From      string `json:"from"`
+	StartedAt string `json:"startedAt"`
+	UpdatedAt string `json:"updatedAt"`
+	// Running: the upgrader's container still runs. A "running" state without it stopped without
+	// a result.
+	Running bool   `json:"running"`
+	Log     string `json:"log"`
+}
+
+// FeatureUpgrader: the agent can start the upgrader (ADR 0022).
+const FeatureUpgrader = "upgrader"
+

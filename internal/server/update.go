@@ -28,6 +28,10 @@ type Release struct {
 	URL         string    `json:"url"`
 	PublishedAt time.Time `json:"publishedAt"`
 	Notes       string    `json:"notes"`
+	Prerelease  bool      `json:"prerelease"`
+	// ImagesURL is the release's images.txt: its server and agent images by digest, for the
+	// Upgrade button (ADR 0022).
+	ImagesURL string `json:"-"`
 }
 
 // VersionInfo is what GET /system/version returns.
@@ -80,10 +84,8 @@ func releasesListURL(feed string) string {
 	return feed
 }
 
-// fetchLatestRelease is the newest release this installation can move to: final releases, and
-// pre-releases too when it runs one (a release candidate is offered the next candidate). nil when
-// none is published yet.
-func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
+// fetchReleases reads the release feed: every published, non-draft release with a release version.
+func (s *Server) fetchReleases(ctx context.Context) ([]Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesListURL(s.cfg.ReleasesURL), nil)
@@ -107,6 +109,10 @@ func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
 		PublishedAt time.Time `json:"published_at"`
 		Draft       bool      `json:"draft"`
 		Prerelease  bool      `json:"prerelease"`
+		Assets      []struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
 	if err != nil {
@@ -121,25 +127,47 @@ func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
 		}
 		list = []ghRelease{one}
 	}
-	pre := semver.Prerelease(canonicalVersion(s.cfg.Version)) != ""
-	var best *ghRelease
-	for i := range list {
-		r := &list[i]
-		if r.Draft || (r.Prerelease && !pre) || !releaseCheckable(r.TagName) {
+	out := []Release{}
+	for _, r := range list {
+		if r.Draft || !releaseCheckable(r.TagName) {
 			continue
 		}
-		if best == nil || newer(r.TagName, best.TagName) {
+		notes := r.Body
+		if len(notes) > maxReleaseNotes {
+			notes = notes[:maxReleaseNotes] + "\n\n…"
+		}
+		rel := Release{Version: r.TagName, URL: r.HTMLURL, PublishedAt: r.PublishedAt, Notes: notes, Prerelease: r.Prerelease}
+		for _, a := range r.Assets {
+			// Over HTTPS, as the feed itself; a plain-HTTP feed (a test's) may link plain HTTP.
+			if a.Name == "images.txt" && (strings.HasPrefix(a.URL, "https://") || (strings.HasPrefix(s.cfg.ReleasesURL, "http://") && strings.HasPrefix(a.URL, "http://"))) {
+				rel.ImagesURL = a.URL
+			}
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+// fetchLatestRelease is the newest release this installation can move to: final releases, and
+// pre-releases too when it runs one (a release candidate is offered the next candidate). nil when
+// none is published yet.
+func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
+	rels, err := s.fetchReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pre := semver.Prerelease(canonicalVersion(s.cfg.Version)) != ""
+	var best *Release
+	for i := range rels {
+		r := &rels[i]
+		if r.Prerelease && !pre {
+			continue
+		}
+		if best == nil || newer(r.Version, best.Version) {
 			best = r
 		}
 	}
-	if best == nil {
-		return nil, nil
-	}
-	notes := best.Body
-	if len(notes) > maxReleaseNotes {
-		notes = notes[:maxReleaseNotes] + "\n\n…"
-	}
-	return &Release{Version: best.TagName, URL: best.HTMLURL, PublishedAt: best.PublishedAt, Notes: notes}, nil
+	return best, nil
 }
 
 func (s *Server) checkForUpdate(ctx context.Context) {

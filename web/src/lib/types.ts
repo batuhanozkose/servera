@@ -1041,6 +1041,33 @@ export interface Release {
 }
 
 /** GET /system/version: the running version and, for instance admins, the newest release. */
+/** The upgrader's progress (ADR 0022), read from the server it runs on. */
+export interface UpgradeStatus {
+  state: 'running' | 'succeeded' | 'rolled-back' | 'failed'
+  step: string
+  detail: string
+  version: string
+  from: string
+  startedAt: string
+  updatedAt: string
+  running: boolean
+  log: string
+}
+
+export interface UpgradeInfo {
+  /** The button can upgrade to the newest release; else reason says why not. */
+  available: boolean
+  reason?: string
+  status?: UpgradeStatus
+  /** A running upgrade that stopped saying anything. */
+  stale: boolean
+  runningDeploys: number
+  nodes: { name: string; version: string; online: boolean; controlPlane: boolean; canUpgrade: boolean }[]
+  nodesRunning: boolean
+  nodesCurrent?: string
+  nodesDone: { node: string; ok: boolean; detail?: string }[]
+}
+
 export interface VersionInfo {
   current: string
   latest?: Release

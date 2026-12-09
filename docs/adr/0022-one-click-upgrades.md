@@ -1,6 +1,6 @@
 # 0022. One-click upgrades from the dashboard
 
-- **Status:** Accepted (to be built after the first production install, M12)
+- **Status:** Accepted, built 2026-12-09 (brought forward from M12 when the repository opened)
 - **Date:** 2026-12-08
 
 ## Context
@@ -63,3 +63,23 @@ button that never finishes, with nothing on screen saying why.
 - The progress screen is the hard part, and the part to test: a failed upgrade, a rollback, a
   browser closed mid-way, two owners pressing at once.
 - `scripts/upgrade-path-test.sh` gains a run started from the API instead of the shell.
+
+## Amendment (2026-12-09): how the images are trusted
+
+Point 3 asked the upgrader to check the cosign signature. cosign in the agent image would add a
+large tool to every node for one check, so the trust runs the other way: the release workflow
+verifies the signatures of the images it built, then publishes them **by digest** in the release's
+`images.txt`. The control plane reads that file from the configured release feed (GitHub, over
+HTTPS), accepts only lines that name Servera's server and agent images pinned by `sha256` digest,
+and the upgrader pulls exactly those digests. A changed image cannot match a digest; a release can
+only be published by the repository's workflow. Upgrades of releases without `images.txt` stay
+command-line upgrades.
+
+In practice: the upgrader finds the installation directory from the compose project label of the
+agent's own container, mounts it and `/var/lib/servera` at their host paths, and runs on the host's
+network, where `upgrade.sh` checks the control plane at `127.0.0.1:8080`. The agent image gained
+bash, curl and the Docker CLI with compose for it. Worker nodes are upgraded by the control plane
+in the background, one at a time, each waited for until its agent reports the new version.
+`scripts/upgrade-path-test.sh` upgrades a VM with the button through the API, to a release served
+from a registry and a release feed in the VM, and to a broken one that must go back.
+

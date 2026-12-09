@@ -27,6 +27,12 @@ How to write an entry:
   (the service's own, shared ones, other services' and the ones Servera provides), matched as you
   type (`pgs` finds Postgres), picked with the arrow keys and Enter. References are highlighted in
   values, in amber when they point at nothing.
+- **Upgrade from the dashboard.** Settings → Updates → Upgrade, confirmed with your password,
+  upgrades Servera the way `upgrade.sh` does: backup first, and back to the previous version on its
+  own if the new one does not start. The page follows each step, reconnects after Servera restarts
+  and says how it ended, with the log. Then **Upgrade Servers** upgrades the other servers' agents
+  one at a time. It works for releases that publish their images by digest, from the next release
+  on.
 
 ### Changed
 
@@ -36,6 +42,19 @@ How to write an entry:
 - The Agents page is calmer: the agents' own marks, one prompt to copy, the steps for the agent you
   pick with highlighted commands, and the details in tooltips. The AI colour is now a light in the
   background and a line on the prompt's edge, not a fill.
+- Releases publish `images.txt`: their server and agent images by digest.
+- `SERVERA_RELEASES_URL` in `/opt/servera/.env` points the update check at another release feed
+  (a mirror's).
+
+### Fixed
+
+- An upgrade that failed half way through switching (for example a step that failed in the
+  upgrader's own tools) stopped without going back; any failure once the switch has begun now
+  restores the previous stack, images and database.
+
+### Upgrade notes
+
+- Upgrade to this release with the command once; from it on, the dashboard's button can upgrade.
 
 ## v0.1.0-rc.4 (2026-12-09)
 

@@ -83,3 +83,30 @@ func TestUpdateCheck(t *testing.T) {
 		t.Error("development builds have nothing to compare with")
 	}
 }
+
+func TestReleaseImages(t *testing.T) {
+	d := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	list := "server ghcr.io/acme/servera-server@sha256:" + d + "\nagent ghcr.io/acme/servera-agent@sha256:" + d + "\n" +
+		"agent evil.example.com/x@sha256:" + d + "\nserver ghcr.io/acme/servera-agent@sha256:" + d + "\nagent ghcr.io/acme/servera-agent:latest\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases":
+			_, _ = io.WriteString(w, `[{"tag_name":"v0.3.0","assets":[{"name":"images.txt","browser_download_url":"https://example.com/images.txt"}]},{"tag_name":"v0.2.0"}]`)
+		default:
+			_, _ = io.WriteString(w, list)
+		}
+	}))
+	defer srv.Close()
+	s := &Server{cfg: Config{Version: "v0.2.0", ReleasesURL: srv.URL + "/releases"}, gitHTTP: srv.Client(), log: slog.New(slog.DiscardHandler)}
+	rels, err := s.fetchReleases(context.Background())
+	if err != nil || len(rels) != 2 || rels[0].ImagesURL != "https://example.com/images.txt" || rels[1].ImagesURL != "" {
+		t.Fatalf("releases: %+v %v", rels, err)
+	}
+	server, agent, err := s.releaseImages(context.Background(), &Release{Version: "v0.3.0", ImagesURL: srv.URL + "/images.txt"})
+	if err != nil || server != "ghcr.io/acme/servera-server@sha256:"+d || agent != "ghcr.io/acme/servera-agent@sha256:"+d {
+		t.Errorf("images: %q %q %v", server, agent, err)
+	}
+	if _, _, err := s.releaseImages(context.Background(), &Release{Version: "v0.2.0"}); err == nil {
+		t.Error("a release without images.txt must not be upgraded to from the dashboard")
+	}
+}

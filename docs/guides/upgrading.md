@@ -7,9 +7,10 @@ directly to the newest one ([ADR 0021](../adr/0021-upgrade-compatibility.md)).
 
 ## Is there a new version?
 
-**Settings → Updates** shows the installed version, the newest release with its notes, and the
-command to run; the Settings tab shows a dot when a newer release exists. The control plane asks
-GitHub every 6 hours (a plain request that reveals only that an installation of your version
+**Settings → Updates** shows the installed version, the newest release with its notes, the
+**Upgrade** button and the command that does the same; the Settings tab shows a dot when a newer
+release exists. An installation on a final release is offered final releases; one on a release
+candidate is offered the next candidate too. The control plane asks GitHub every 6 hours (a plain request that reveals only that an installation of your version
 exists). Turn it off with `SERVERA_UPDATE_CHECK=off` in `/opt/servera/.env`.
 
 On the server:
@@ -18,7 +19,30 @@ On the server:
 sudo /opt/servera/upgrade.sh --check
 ```
 
-## Upgrade the control-plane server
+## Upgrade from the dashboard
+
+**Settings → Updates → Upgrade** ([ADR 0022](../adr/0022-one-click-upgrades.md)): confirm with your
+password, and Servera upgrades itself the way the command below does, backup and automatic
+rollback included.
+
+- The button starts the **upgrader** on the control plane's server: a one-off container of the new
+  release's agent image (`servera-upgrader`) that runs that release's `upgrade.sh`. It is neither
+  the control plane nor the agent, so it keeps going while both restart.
+- The images are the release's own, by digest: its `images.txt`, published with the release by the
+  workflow that verified their signatures. The API takes only the newest release's version, never
+  an image name, and only from an owner's dashboard session with the password.
+- The page shows each step, loses the connection while Servera restarts (about a minute), and
+  reconnects on its own to show how it ended: **Now on vX**, or **Went back to vY** with the reason
+  and the log. You can close the page meanwhile; the result is kept in
+  `/var/lib/servera/upgrade/status.json`, the log beside it.
+- A deploy running at the time is restarted: the page says so first.
+- Then, with several servers, **Upgrade Servers** upgrades each other server's agent the same way,
+  one at a time, stopping at the first that does not come back.
+
+The button needs a release that publishes `images.txt` (from v0.1.0-rc.5 on) and an agent that can
+start the upgrader: an installation older than that upgrades with the command once.
+
+## Upgrade the control-plane server from the terminal
 
 ```bash
 sudo /opt/servera/upgrade.sh
@@ -64,15 +88,15 @@ control plane, so nodes can be upgraded one at a time.
 
 ## Private images
 
-While the repository is private, its images are private too. Create a GitHub token with only the
-`read:packages` permission and log in once on every server:
+The release images are public. For a private mirror, create a token that can read it and log in
+once on every server:
 
 ```bash
-echo <token> | sudo docker login ghcr.io -u <github-user> --password-stdin
+echo <token> | sudo docker login <registry> -u <user> --password-stdin
 ```
 
-(or pass `--registry-user` and `--registry-token` to the installer). The update notice needs the
-repository to be public; until then Settings → Updates says the last check failed.
+(or pass `--registry-user` and `--registry-token` to the installer), and point
+`SERVERA_RELEASES_URL` in `/opt/servera/.env` at the mirror's release feed.
 
 ## Verifying images
 

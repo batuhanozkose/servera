@@ -163,6 +163,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -178,6 +183,14 @@ jobs:
             if [ "$os" = windows ]; then (cd build && zip -qr "../dist/$name.zip" "$name"); else tar -C build -czf "dist/$name.tar.gz" "$name"; fi
           done
           cp scripts/install.sh scripts/install-cli.sh scripts/upgrade.sh dist/
+          # The images of this release by digest, for the dashboard's Upgrade button (ADR 0022): it
+          # runs exactly these, the ones the verify job checked the signatures of.
+          for t in server agent; do
+            d=$(docker buildx imagetools inspect "$REGISTRY/servera-$t:$GITHUB_REF_NAME" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            case "$d" in sha256:*) ;; *) echo "::error::no digest for servera-$t"; exit 1 ;; esac
+            echo "$t $REGISTRY/servera-$t@$d"
+          done > dist/images.txt
+          cat dist/images.txt
           (cd dist && sha256sum * > checksums.txt)
       - name: Publish the GitHub release
         env:

@@ -96,7 +96,7 @@ env_get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
 env_set() { # key value
   if grep -q "^$1=" "$ENV_FILE"; then
     local tmp
-    tmp=$(mktemp "$ENV_FILE.XXXX")
+    tmp=$(mktemp "$ENV_FILE.XXXXXX") # six X: busybox's mktemp (the upgrader's) wants them
     awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k {print k"="v; next} {print}' "$ENV_FILE" >"$tmp"
     chmod --reference="$ENV_FILE" "$tmp" 2>/dev/null || chmod 600 "$tmp"
     mv "$tmp" "$ENV_FILE"
@@ -105,6 +105,28 @@ env_set() { # key value
   fi
 }
 image_version() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1" 2>/dev/null || true; }
+
+# on_exit runs however the script ends. Once the switch has begun (SWITCHING=1), an unexpected
+# failure (a command that fails under set -e) must not leave the stack half switched: the previous
+# stack files, images and database come back, as when the new version does not become healthy.
+CLEANUP_STACK=0
+SWITCHING=0
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ] && [ "$SWITCHING" = 1 ]; then
+    SWITCHING=0
+    warn "the upgrade stopped half way (exit $rc); going back to the previous version"
+    if roll_back; then
+      printf '\033[1;31merror:\033[0m %s\n' "the upgrade stopped half way and was rolled back to ${OLD_SERVER:-$OLD_AGENT}" >&2
+    else
+      printf '\033[1;31merror:\033[0m %s\n' "the upgrade stopped half way and going back did not become healthy; see docker logs servera-server" >&2
+    fi
+  fi
+  [ "$CLEANUP_STACK" = 0 ] || rm -rf "$STACK_NEW"
+  exit "$rc"
+}
+trap on_exit EXIT
 
 OLD_SERVER=$(env_get SERVERA_SERVER_IMAGE)
 OLD_AGENT=$(env_get SERVERA_AGENT_IMAGE)
@@ -188,10 +210,10 @@ STACK_NEW=""
 if [ "$KEEP_STACK" -eq 0 ]; then
   if [ -n "${SERVERA_UPGRADE_STACK:-}" ]; then
     STACK_NEW=$SERVERA_UPGRADE_STACK # handed over: the caller already took it from the image
-    [ -z "${SERVERA_UPGRADE_STACK_TEMP:-}" ] || trap 'rm -rf "$STACK_NEW"' EXIT
+    [ -z "${SERVERA_UPGRADE_STACK_TEMP:-}" ] || CLEANUP_STACK=1
   else
     STACK_NEW=$(mktemp -d)
-    trap 'rm -rf "$STACK_NEW"' EXIT
+    CLEANUP_STACK=1
     cid=$(docker create "$NEW_AGENT")
     docker cp -q "$cid:/usr/local/share/servera/." "$STACK_NEW/" || { docker rm -f "$cid" >/dev/null; die "cannot read the stack definition from $NEW_AGENT"; }
     docker rm -f "$cid" >/dev/null
@@ -248,20 +270,53 @@ announce_edge() {
 
 # ---- agent-only (worker nodes) ------------------------------------------------------------------
 
+STARTED=0 # the new control plane ran, so it may have written to the database
+# roll_back puts the previous stack files, images and (when the new control plane ran) database
+# back, and waits for them; it fails when they do not become healthy.
+roll_back() {
+  set +e
+  if [ "$AGENT_ONLY" -eq 1 ]; then
+    restore_stack
+    env_set SERVERA_AGENT_IMAGE "$OLD_AGENT"
+    up --remove-orphans
+    return
+  fi
+  if [ "$STARTED" = 1 ]; then
+    docker logs --tail 30 servera-server >&2 2>&1
+    compose stop servera-server >/dev/null 2>&1
+    log "Restoring the control-plane database from $DUMP"
+    docker exec servera-db psql -U servera -d postgres -qc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='servera' AND pid <> pg_backend_pid()" >/dev/null
+    docker exec servera-db dropdb -U servera servera
+    docker exec servera-db createdb -U servera servera
+    if ! docker exec -i servera-db pg_restore -U servera -d servera --no-owner --exit-on-error <"$DUMP"; then
+      warn "restoring $DUMP failed: restore it by hand before starting Servera again"
+      return 1
+    fi
+  fi
+  restore_stack
+  env_set SERVERA_SERVER_IMAGE "$OLD_SERVER"
+  env_set SERVERA_AGENT_IMAGE "$OLD_AGENT"
+  local at
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  up --remove-orphans
+  wait_healthy "" "$at"
+}
+
 if [ "$AGENT_ONLY" -eq 1 ]; then
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  SWITCHING=1
   install_stack
   announce_edge
   env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
   up --remove-orphans
   if wait_healthy "" "$since"; then
+    SWITCHING=0
     log "Agent upgraded to $NEW_AGENT"
     exit 0
   fi
+  SWITCHING=0
   warn "the agent did not reconnect; rolling back to $OLD_AGENT"
-  restore_stack
-  env_set SERVERA_AGENT_IMAGE "$OLD_AGENT"
-  up --remove-orphans
+  roll_back
   die "upgrade failed and was rolled back"
 fi
 
@@ -284,35 +339,27 @@ done
 EXPECTED=$(image_version "$NEW_SERVER")
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "Switching to $NEW_SERVER${EXPECTED:+ ($EXPECTED)}"
+SWITCHING=1
 install_stack
 announce_edge
 env_set SERVERA_SERVER_IMAGE "$NEW_SERVER"
 env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
+STARTED=1
 up --remove-orphans
 
 # ---- 5. verify ------------------------------------------------------------------------------------
 
 if wait_healthy "$EXPECTED" "$since"; then
+  SWITCHING=0
   log "Servera is healthy on ${EXPECTED:-$NEW_SERVER}; the pre-upgrade backup is $DUMP"
   exit 0
 fi
+SWITCHING=0
 
 # ---- 6. roll back ----------------------------------------------------------------------------------
 
 warn "the new version did not become healthy within ${TIMEOUT}s; rolling back"
-docker logs --tail 30 servera-server >&2 2>&1 || true
-compose stop servera-server >/dev/null 2>&1 || true
-log "Restoring the control-plane database from $DUMP"
-docker exec servera-db psql -U servera -d postgres -qc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='servera' AND pid <> pg_backend_pid()" >/dev/null
-docker exec servera-db dropdb -U servera servera
-docker exec servera-db createdb -U servera servera
-docker exec -i servera-db pg_restore -U servera -d servera --no-owner --exit-on-error <"$DUMP" || die "restoring $DUMP failed: restore it by hand before starting Servera again"
-restore_stack
-env_set SERVERA_SERVER_IMAGE "$OLD_SERVER"
-env_set SERVERA_AGENT_IMAGE "$OLD_AGENT"
-since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-up --remove-orphans
-if wait_healthy "" "$since"; then
+if roll_back; then
   die "upgrade to $NEW_SERVER failed and was rolled back to $OLD_SERVER; the database is as it was before the upgrade"
 fi
 die "rollback did not become healthy either; see docker logs servera-server. The pre-upgrade backup is $DUMP"

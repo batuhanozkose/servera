@@ -9,14 +9,14 @@ import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { relativeTime } from '@/lib/format'
 import { useFlash } from '@/lib/motion'
+import { UpgradePanel } from './UpgradePanel'
 import { keys, useNodes, versionQuery } from '@/lib/queries'
 
 const card = 'rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]'
 
 /**
- * The installed version, the newest release with its notes, and the command that installs it
- * (ADR 0021). Upgrading runs on the server, where it can back up and roll back; the dashboard
- * never restarts its own control plane.
+ * The installed version, the newest release with its notes, the Upgrade button (ADR 0022) and the
+ * command that does the same from the server (ADR 0021).
  */
 export function UpdatesSection() {
   const qc = useQueryClient()
@@ -95,6 +95,8 @@ export function UpdatesSection() {
         </div>
       </div>
 
+      <UpgradePanel v={v} />
+
       {v.updateAvailable && latest && v.command && (
         <>
           <div className={cn(card, 'flex flex-col gap-4')}>
@@ -117,10 +119,11 @@ export function UpdatesSection() {
 
           <div className={cn(card, 'flex flex-col gap-4')}>
             <div>
-              <h3 className="text-[14px] font-semibold">Install</h3>
+              <h3 className="text-[14px] font-semibold">Or from the server&apos;s terminal</h3>
               <p className="mt-0.5 text-[13px] text-fg-muted">
-                Run this on the server that runs Servera&apos;s control plane. It backs up Servera&apos;s database first,
-                keeps your apps running, and goes back to {v.current} on its own if the new version does not start.
+                The same upgrade the button runs. Run this on the server that runs Servera&apos;s control plane. It backs up
+                Servera&apos;s database first, keeps your apps running, and goes back to {v.current} on its own if the new
+                version does not start.
               </p>
             </div>
             <CodeBlock title="Control-plane server" code={v.command} />

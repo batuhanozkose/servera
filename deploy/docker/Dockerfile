@@ -48,10 +48,13 @@ LABEL org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.source=https://github.com/tayfunerbilen/servera
 # wireguard-tools, iproute2 and iptables are used by the mesh helper (same image); iptables and
 # conntrack also by the address holders (ADR 0028), which run this image too.
-RUN apk add --no-cache ca-certificates tzdata git openssh-client wireguard-tools iproute2 iptables ip6tables conntrack-tools
+# bash, curl and the Docker CLI with compose run upgrade.sh in the upgrader (ADR 0022), a one-off
+# container of this image that the dashboard's Upgrade button starts.
+RUN apk add --no-cache ca-certificates tzdata git openssh-client wireguard-tools iproute2 iptables ip6tables conntrack-tools \
+    bash curl docker-cli docker-cli-compose
 COPY --from=build /out/servera-agent /usr/local/bin/servera-agent
 # The installer takes the stack definition and the upgrade script from this image, so servers
 # never need access to the source repository.
 COPY --from=build /src/deploy/production/ /usr/local/share/servera/
-COPY --from=build /src/scripts/upgrade.sh /usr/local/share/servera/upgrade.sh
+COPY --from=build /src/scripts/upgrade.sh /src/scripts/upgrader.sh /usr/local/share/servera/
 ENTRYPOINT ["/usr/local/bin/servera-agent"]

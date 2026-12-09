@@ -45,6 +45,8 @@ services:
       SERVERA_SETUP_TOKEN: ${SERVERA_SETUP_TOKEN:-}
       SERVERA_STORAGE_ADMIN_TOKEN: ${SERVERA_STORAGE_ADMIN_TOKEN:?set by the installer}
       SERVERA_ALLOW_PRIVATE_DESTINATIONS: ${SERVERA_ALLOW_PRIVATE_DESTINATIONS:-false}
+      # Where new releases are looked up (Settings → Updates, ADR 0021 and 0022): a mirror's feed.
+      SERVERA_RELEASES_URL: ${SERVERA_RELEASES_URL:-https://api.github.com/repos/tayfunerbilen/servera/releases?per_page=30}
       SERVERA_PUBLIC_URL: https://${SERVERA_PANEL_DOMAIN}
       SERVERA_TLS_MODE: ${SERVERA_TLS_MODE:-acme}
       SERVERA_POSTGRES_IMAGE: ${SERVERA_POSTGRES_IMAGE:-ghcr.io/tayfunerbilen/servera-postgres:<major>-<version>}

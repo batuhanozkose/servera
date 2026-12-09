@@ -109,7 +109,9 @@ type Server struct {
 	gitHTTP  *http.Client
 	garage   *garageClient
 	updates  updateState
-	cfCache  cloudflareCache
+	// nodeUp is the other servers' agents being upgraded after the control plane (ADR 0022).
+	nodeUp  nodeUpgrade
+	cfCache cloudflareCache
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {

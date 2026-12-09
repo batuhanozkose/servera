@@ -27,7 +27,7 @@ record supersedes an earlier one.
 | [0019](0019-services-per-environment.md) | A service may exist in some environments only | Accepted |
 | [0020](0020-central-log-store.md) | A central store for runtime logs | Accepted |
 | [0021](0021-upgrade-compatibility.md) | Upgrade compatibility rules | Accepted |
-| [0022](0022-one-click-upgrades.md) | One-click upgrades from the dashboard | Accepted |
+| [0022](0022-one-click-upgrades.md) | One-click upgrades from the dashboard | Accepted (amended) |
 | [0023](0023-cloudflare-dns.md) | Setting up custom domains through Cloudflare's API | Accepted |
 | [0024](0024-brand-mark.md) | The brand mark | Accepted |
 | [0025](0025-moving-from-railway.md) | Moving from Railway: a kept move, a guided cutover, Move Back | Accepted |
