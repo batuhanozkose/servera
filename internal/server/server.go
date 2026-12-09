@@ -76,6 +76,9 @@ type Config struct {
 	// UpdateCheck asks ReleasesURL for the newest release every 6 hours (ADR 0021).
 	UpdateCheck bool
 	ReleasesURL string
+	// NodeLostAfter is how long a node is disconnected before its stateless services are run on
+	// other nodes (ADR 0031). Zero turns recovery off.
+	NodeLostAfter time.Duration
 	// CloudflareAPI is Cloudflare's v4 API base URL (ADR 0023); tests point it elsewhere.
 	CloudflareAPI string
 	// ControlPlaneDBContainer is the container running the control-plane Postgres, backed
@@ -176,6 +179,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runMetricsSampler(ctx)
 	go s.runLogWriter(ctx)
 	go s.runPlatformMonitor(ctx)
+	go s.runRecovery(ctx)
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)
 	go s.serveStorageGateway(ctx)

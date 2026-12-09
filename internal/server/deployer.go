@@ -379,6 +379,14 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		return
 	}
 
+	// Replicas of a stateless service go to different nodes when there are several (ADR 0031).
+	if err := d.spreadReplicas(ctx, &dep, cfg, sv, nodeID); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		d.logf(dep.ID, "deploy", "warning: replicas stay on this server: %v", err)
+	}
+
 	// Check the deployment was not superseded or cancelled while building.
 	if cur, err := d.srv.store.GetDeployment(ctx, dep.ID); err != nil || cur.Status != "building" {
 		return
@@ -433,7 +441,11 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		return
 	}
 	d.logf(dep.ID, "deploy", "Starting %d container(s)", max(cfg.Deploy.Replicas, 1))
-	d.srv.hub.Push(ctx, nodeID)
+	if len(dep.ReplicaNodes) > 0 {
+		d.srv.hub.PushAll(ctx) // replicas on several nodes, whose address holders all change
+	} else {
+		d.srv.hub.Push(ctx, nodeID)
+	}
 	dep.Status = "deploying"
 	d.watch(parent, dep)
 }
@@ -481,12 +493,14 @@ func (d *deployer) appendContainerLogs(ctx context.Context, dep Deployment) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var lines []LogLine
-	_, _ = d.srv.hub.Request(ctx, *dep.NodeID, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: dep.ID.String(), Tail: 40},
-		func(ls []protocol.LogLine) {
-			for _, l := range ls {
-				lines = append(lines, LogLine{TS: l.TS, Stream: "deploy", Line: "  │ " + l.Line})
-			}
-		})
+	for _, node := range dep.Nodes() { // replicas may run on several nodes (ADR 0031)
+		_, _ = d.srv.hub.Request(ctx, node, protocol.RequestLogs, protocol.LogsRequest{DeploymentID: dep.ID.String(), Tail: 40},
+			func(ls []protocol.LogLine) {
+				for _, l := range ls {
+					lines = append(lines, LogLine{TS: l.TS, Stream: "deploy", Line: "  │ " + l.Line})
+				}
+			})
+	}
 	if len(lines) > 0 {
 		d.logf(dep.ID, "deploy", "Last output of the container:")
 		_ = d.srv.store.AppendLogs(context.Background(), dep.ID, "deploy", lines)

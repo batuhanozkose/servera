@@ -70,6 +70,7 @@ func run(log *slog.Logger) error {
 		UpdateCheck:              updateCheck(),
 		ReleasesURL:              env.String("SERVERA_RELEASES_URL", "https://api.github.com/repos/tayfunerbilen/servera/releases?per_page=30"),
 		CloudflareAPI:            env.String("SERVERA_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
+		NodeLostAfter:            nodeLostAfter(),
 		BaseDomain:               env.String("SERVERA_BASE_DOMAIN", "servera.localhost"),
 		PanelDomain:              env.String("SERVERA_PANEL_DOMAIN", ""),
 		PanelUpstream:            env.String("SERVERA_PANEL_UPSTREAM", ""),
@@ -99,4 +100,18 @@ func updateCheck() bool {
 		return false
 	}
 	return true
+}
+
+// nodeLostAfter reads SERVERA_NODE_LOST_AFTER (ADR 0031): a duration of at least 30s, or "off".
+func nodeLostAfter() time.Duration {
+	v := env.String("SERVERA_NODE_LOST_AFTER", "3m")
+	if v == "off" || v == "0" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 30*time.Second {
+		slog.Warn("SERVERA_NODE_LOST_AFTER must be a duration of at least 30s, or off; using 3m", "value", v)
+		return 3 * time.Minute
+	}
+	return d
 }

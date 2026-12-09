@@ -125,7 +125,14 @@ if [ -n "$NODE_CTR" ]; then
     fi
   done
 fi
-envof() { dk inspect "$(dk ps -q --filter "label=dev.servera.service=$1" | head -n 1)" -f '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^$2=//p"; }
+envof() { # service id, variable: read from its container, on whichever node runs it
+  local node c
+  node=$(where "$1")
+  dkn() { if [ -n "$node" ]; then docker exec -i "$node" docker "$@"; else docker "$@"; fi; }
+  c=$(dkn ps -q --filter "label=dev.servera.service=$1" | head -n 1)
+  [ -n "$c" ] || fail "no container for service $1"
+  dkn inspect "$c" -f '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^$2=//p"
+}
 DATABASE_URL="postgresql://postgres:$(envof "$PG" POSTGRES_PASSWORD)@postgres.railway.internal:5432/app"
 REDIS_URL="redis://default:$(envof "$RD" REDIS_PASSWORD)@redis.railway.internal:6379"
 MYSQL_URL="mysql://root:$(envof "$MY" MYSQL_ROOT_PASSWORD)@mysql.railway.internal:3306/app"

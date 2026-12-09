@@ -201,13 +201,27 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	// Workloads on this node.
 	localServices := map[string]bool{} // serviceID/envID with a local deployment
 	for _, d := range plan {
-		if *d.NodeID != nodeID {
+		if *d.NodeID != nodeID && len(d.ReplicaNodes) == 0 {
 			continue
 		}
 		cfg := d.Config.Defaults()
 		vols, err := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID)
 		if err != nil {
 			return ds, err
+		}
+		replicas := cfg.Deploy.Replicas
+		if len(vols) > 0 {
+			replicas = 1 // a volume can be mounted by one container at a time
+		}
+		// The replicas this node runs: all of them, unless they are spread across nodes (ADR 0031).
+		var mine []int
+		for i := 0; i < replicas; i++ {
+			if d.NodeOf(i) == nodeID {
+				mine = append(mine, i)
+			}
+		}
+		if len(mine) == 0 {
+			continue
 		}
 		var mounts []protocol.Mount
 		for _, v := range vols {
@@ -221,11 +235,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		localEnvs[d.EnvironmentID] = true
 		localServices[d.ServiceID.String()+"/"+d.EnvironmentID.String()] = true
 
-		replicas := cfg.Deploy.Replicas
-		if len(mounts) > 0 {
-			replicas = 1 // a volume can be mounted by one container at a time
-		}
-		for i := 0; i < replicas; i++ {
+		for _, i := range mine {
 			w := protocol.Workload{
 				Name:          workloadName(d.service.Slug, d.ID, i),
 				DeploymentID:  d.ID.String(),
@@ -264,15 +274,55 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	}
 
 	// Addresses of running replicas, reported by their nodes.
-	replicaIPs := func(depID uuid.UUID) []string {
+	// A node gone for longer than an agent restart takes no traffic (ADR 0031).
+	// When none of a deployment's replicas is on a routable node, the others stay: a wrong guess
+	// must never leave a service without a target, and there is nothing better to send traffic to.
+	statusIPs := func(sts []protocol.WorkloadStatus) []string {
 		var ips []string
-		for _, ws := range s.hub.WorkloadStatuses(depID) {
+		for _, ws := range sts {
 			if ws.IP != "" && (ws.State == protocol.StateHealthy || ws.State == protocol.StateStarting) {
 				ips = append(ips, ws.IP)
 			}
 		}
 		sort.Strings(ips)
 		return ips
+	}
+	replicaIPs := func(depID uuid.UUID) []string {
+		if ips := statusIPs(s.hub.WorkloadStatusesBy(depID, s.hub.Routable)); len(ips) > 0 {
+			return ips
+		}
+		return statusIPs(s.hub.WorkloadStatuses(depID))
+	}
+
+	// For replicas spread across nodes (ADR 0031): the addresses of a deployment's replicas on this
+	// node, and on the others.
+	ipsBy := func(depID uuid.UUID, local bool) []string {
+		side := func(n uuid.UUID) bool { return (n == nodeID) == local }
+		if local {
+			return statusIPs(s.hub.WorkloadStatusesBy(depID, side)) // this node is the one asking
+		}
+		// Other nodes' replicas: those on silent nodes only when no replica anywhere else answers.
+		if len(statusIPs(s.hub.WorkloadStatusesBy(depID, s.hub.Routable))) > 0 {
+			return statusIPs(s.hub.WorkloadStatusesBy(depID, func(n uuid.UUID) bool { return side(n) && s.hub.Routable(n) }))
+		}
+		return statusIPs(s.hub.WorkloadStatusesBy(depID, side))
+	}
+	// replicasOf is how many replicas a deployment runs (one for a service with a volume).
+	replicasOf := func(d planDeployment) int {
+		n := max(d.Config.Defaults().Deploy.Replicas, 1)
+		if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+			n = 1
+		}
+		return n
+	}
+	// remoteReport is whether a spread deployment waits for another node's first report.
+	remotePending := func(d planDeployment) bool {
+		for _, n := range d.Nodes() {
+			if n != nodeID && s.hub.awaitingReport(n) {
+				return true
+			}
+		}
+		return false
 	}
 
 	// Addresses (ADR 0028): every service of a local environment has one on this node, whether it
@@ -321,6 +371,20 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			Remote:    []string{},
 		}
 		for _, d := range deps {
+			if len(d.ReplicaNodes) > 0 {
+				n := replicasOf(d)
+				for i := 0; i < n; i++ {
+					if d.NodeOf(i) == nodeID {
+						addr.Local = append(addr.Local, workloadName(d.service.Slug, d.ID, i))
+					}
+				}
+				remote := ipsBy(d.ID, false)
+				if len(remote) == 0 && remotePending(d) {
+					return ds, errAddressesPending
+				}
+				addr.Remote = append(addr.Remote, remote...)
+				continue
+			}
 			if *d.NodeID == nodeID {
 				n := d.Config.Defaults().Deploy.Replicas
 				if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
@@ -350,6 +414,27 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			continue
 		}
 		key := d.ServiceID.String() + "/" + d.EnvironmentID.String()
+		if len(d.ReplicaNodes) > 0 {
+			n := replicasOf(d)
+			for i := 0; i < n; i++ {
+				if d.NodeOf(i) == nodeID {
+					upstreams[key] = append(upstreams[key], workloadName(d.service.Slug, d.ID, i)+":"+strconv.Itoa(d.port))
+				}
+			}
+			if withDomain[key] {
+				for _, ip := range ipsBy(d.ID, true) {
+					publicTargets[ip+":"+strconv.Itoa(d.port)] = true
+				}
+			}
+			remote := ipsBy(d.ID, false)
+			if len(remote) == 0 && remotePending(d) {
+				return ds, errAddressesPending
+			}
+			for _, ip := range remote {
+				upstreams[key] = append(upstreams[key], ip+":"+strconv.Itoa(d.port))
+			}
+			continue
+		}
 		if *d.NodeID == nodeID {
 			n := d.Config.Defaults().Deploy.Replicas
 			if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {

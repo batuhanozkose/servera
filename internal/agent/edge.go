@@ -131,8 +131,11 @@ func (e *Edge) render(routes []protocol.Route) obj {
 			"handle": []obj{{
 				"handler":   "reverse_proxy",
 				"upstreams": ups,
-				// Retry other replicas briefly instead of failing the request during a rollout.
-				"load_balancing": obj{"try_duration": "5s", "try_interval": "250ms"},
+				// Retry other replicas briefly instead of failing the request during a rollout, each try
+				// on the next replica (round robin), so a replica on a server that just died costs a
+				// request one short dial timeout, not the whole try (ADR 0031).
+				"load_balancing": obj{"selection_policy": obj{"policy": "round_robin"}, "try_duration": "5s", "try_interval": "250ms"},
+				"transport":      obj{"protocol": "http", "dial_timeout": "1s"},
 				// Every request gets an ID, passed to the app and returned to the client,
 				// so a request can be found in the HTTP logs (servera logs --http --request-id).
 				"headers": obj{

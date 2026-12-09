@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
@@ -239,16 +241,102 @@ func (s *Server) moveStateless(ctx context.Context, serviceID, envID uuid.UUID, 
 		}
 		return err
 	}
-	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: "move", TriggeredBy: by, Config: prev.Config,
+	_, err = s.runElsewhere(ctx, prev, target, by, "move")
+	return err
+}
+
+// runElsewhere creates a deployment that runs prev again, unchanged, with target as its node: the
+// same image (copied there; built again from the same source when no node can give it), the same
+// settings. Its replicas are placed afresh. Used by moves, drains and recovery from a lost node.
+func (s *Server) runElsewhere(ctx context.Context, prev Deployment, target uuid.UUID, by *uuid.UUID, trigger string) (Deployment, error) {
+	d := Deployment{ServiceID: prev.ServiceID, EnvironmentID: prev.EnvironmentID, Trigger: trigger, TriggeredBy: by, Config: prev.Config,
 		Source: repeatSource(prev), NodeID: &target}
 	if builtImage(prev.Image) {
 		d.Source.ReuseOf = prev.ID.String()
 		d.Source.Repo, d.Source.Branch = prev.Source.Repo, prev.Source.Branch
 	}
 	if err := s.store.CreateDeployment(ctx, &d); err != nil {
-		return err
+		return d, err
 	}
 	_ = s.store.SetDeploymentSettings(ctx, d.ID, prev.Settings)
 	s.deployer.kick()
+	return d, nil
+}
+
+// spreadReplicas places the replicas of a stateless service on different nodes (ADR 0031): replica 0
+// on the deployment's node, each next one on the least loaded node that runs none yet, sharing nodes
+// only when there are more replicas than nodes. The image is copied to each node first; a node it
+// cannot be copied to gives its replica back to the deployment's node. With one node, one replica,
+// a volume or a cron schedule, nothing is recorded and every replica runs on the deployment's node.
+func (d *deployer) spreadReplicas(ctx context.Context, dep *Deployment, cfg model.ServiceConfig, sv Service, primary uuid.UUID) error {
+	n := cfg.Deploy.Replicas
+	if n < 2 || cfg.Deploy.CronSchedule != "" || sv.Kind != "app" {
+		return nil
+	}
+	if vols, err := d.srv.store.ServiceVolumes(ctx, dep.ServiceID, dep.EnvironmentID); err != nil || len(vols) > 0 {
+		return err
+	}
+	var candidates []uuid.UUID
+	for _, id := range d.srv.hub.OnlineNodes() {
+		if id == primary {
+			continue
+		}
+		if node, ok := d.srv.copyableNode(ctx, id); ok && node.Schedulable {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	if _, ok := d.srv.copyableNode(ctx, primary); !ok {
+		return nil // an agent that predates image copies runs every replica itself
+	}
+	order := []uuid.UUID{primary}
+	rest := slices.Clone(candidates)
+	for len(rest) > 0 && len(order) < n {
+		next := d.srv.leastLoaded(rest)
+		order = append(order, next)
+		rest = slices.DeleteFunc(rest, func(id uuid.UUID) bool { return id == next })
+	}
+	nodes := make([]uuid.UUID, n)
+	for i := range nodes {
+		nodes[i] = order[i%len(order)]
+	}
+	// The image on every node that runs a replica.
+	names := map[uuid.UUID]string{}
+	for _, id := range order[1:] {
+		name := id.String()
+		if node, err := d.srv.store.GetNode(ctx, id); err == nil {
+			name = node.Name
+		}
+		names[id] = name
+		if err := d.srv.ensureImageOn(ctx, *dep, id); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			d.logf(dep.ID, "deploy", "warning: could not get the image to %s (%v); its replicas run here instead", name, err)
+			for i := range nodes {
+				if nodes[i] == id {
+					nodes[i] = primary
+				}
+			}
+		}
+	}
+	if !slices.ContainsFunc(nodes, func(id uuid.UUID) bool { return id != primary }) {
+		return nil
+	}
+	if err := d.srv.store.SetDeploymentReplicaNodes(ctx, dep.ID, nodes); err != nil {
+		return err
+	}
+	dep.ReplicaNodes = nodes
+	var where []string
+	for i, id := range nodes {
+		name := names[id]
+		if id == primary {
+			name = "this server"
+		}
+		where = append(where, fmt.Sprintf("%d on %s", i+1, name))
+	}
+	d.logf(dep.ID, "deploy", "Replicas spread across servers: %s", strings.Join(where, ", "))
 	return nil
 }

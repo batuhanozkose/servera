@@ -1,6 +1,6 @@
 # 0031. Surviving the loss of a node
 
-- **Status:** Accepted
+- **Status:** Accepted; step 1 built
 - **Date:** 2026-12-09
 
 ## Context
@@ -67,32 +67,52 @@ replicas are placed on different nodes (anti-affinity), each on the node with th
 among those not already running one, falling back to sharing a node when there are more replicas
 than nodes.
 
-- Placement is recorded per replica (`deployment_replicas`: deployment, replica index, node). A
-  deployment's `node_id` stays the node of replica 0, so everything that addresses "the" node of a
-  deployment keeps working; every place that must reach all replicas (logs, metrics, exec choice,
-  restart, crash detection, stopping) goes through the replica table.
+- Placement is recorded per replica (`deployments.replica_nodes`, the node of each replica; empty
+  when they all run on the deployment's node, which is every case on one node). A deployment's
+  `node_id` stays the node of replica 0, so everything that addresses "the" node of a deployment
+  (exec, TCP proxies) keeps working; restart, the last container logs of a failed deployment, drains
+  and node removal go through every replica's node. Health, metrics and HTTP logs already read every
+  node's reports.
+- Placement happens after the build, before the containers start: the image is copied to each
+  chosen node first, and a node it cannot be copied to gives its replica back to the deployment's
+  node.
 - Services with a volume keep one replica on the volume's node, as today.
 - Address holders and edges already reach replicas on other nodes by their mesh addresses (ADR
   0028); nothing changes there.
 
 ### 3. Automatic recovery from a lost node
 
-A node is **lost** when its agent has been disconnected for `SERVERA_NODE_LOST_AFTER` (default 3
-minutes) while the control plane itself has been up for at least that long. Then:
+**Noticing.** An agent reports its status every 5 seconds. The control plane drops the connection of
+one silent for 45 seconds: a server that lost power never closes its TCP connection, and the kernel
+takes about 15 minutes to give up on it, so before this a dead node looked online (and the "node
+offline" alert came late or not at all). A live agent reconnects at once.
 
-1. Its replicas' addresses leave every routing table (edges, address holders), so traffic goes only
-   to replicas that answer.
-2. For every replica of a stateless service (no volume, not cron) that ran on it, the replica is
-   re-placed on a healthy schedulable node that holds the image, or gets a copy from one that does.
-   The same deployment keeps running; nothing is rebuilt, no setting changes.
+**Unrouting.** A node silent for 15 seconds stops receiving traffic: its replicas' addresses leave
+every edge and address holder, for every deployment that has a replica on a node still heard from.
+A deployment with no such replica keeps them all: a wrong guess must never leave a service without a
+target. Edges also retry on the next replica (round robin) with a 1-second dial timeout. Requests
+already sent to the dead node's replica in the first seconds can still fail; nothing answers them.
+
+**Recovery.** A node is **lost** when its agent has been disconnected for `SERVERA_NODE_LOST_AFTER`
+(default 3 minutes; `off` disables it) while the control plane itself has been up for at least that
+long. Then:
+
+1. Nothing more for routing: its replicas left the tables when it went silent.
+2. Every stateless service (no volume; cron services included) with a replica on it runs again: a
+   new deployment with trigger `recover` runs the same image and settings, placed on the nodes that
+   are left (the deployment's own node, or the least loaded one when that was the lost node). The
+   image comes from a node holding a copy; nothing is rebuilt unless no node holds one, and then
+   from the same commit or upload. One attempt per service per loss, so a recovery that fails does
+   not create a deployment on every check. When the new deployment is live, the old one is retired,
+   crashed or not.
 3. A service with a volume is not moved: its data is on the lost node. It is reported, with the
    way back: restore its latest backup into the service on another node (point-in-time for
    Postgres). Step 2 removes this case for Postgres.
 4. A notification says what was moved where and what could not be.
 
-When the node comes back, it receives a desired state without the moved replicas and removes them
-(the agent removes every workload it is not asked to run). Its volumes and their services are
-untouched.
+When the node comes back, it receives a desired state without the retired deployments and removes
+their containers (the agent removes every workload it is not asked to run). Its volumes and their
+services are untouched, and nothing moves back on its own.
 
 **What does not trigger recovery:**
 
@@ -125,6 +145,12 @@ untouched.
   which no node does today, becomes necessary: images of deployments that are no longer running
   are removed after a retention period.
 - Moving a stateless service no longer rebuilds it.
-- A multi-node end-to-end test kills a node and checks, with long-running clients in several
-  runtimes, that a stateless service with replicas keeps answering and a single-replica one comes
-  back within the window plus its start time.
+- `scripts/node-loss-test.sh` freezes a node (`docker pause`: agent, containers and WireGuard stop,
+  connections stay open) under constant load. Measured on the dev stack with a 40-second window: the
+  loss is noticed after 45 s; a three-replica service answered 256 of 259 requests (the 3 failures
+  were sent in the first 18 s, before the node was unrouted, none after); its private name answered
+  30 of 30 after unrouting; a single-replica service answered again on the other node 93 s after
+  the loss, from its image copy; Postgres on the lost node was reported and left; the node, back,
+  removed its old copies and moved nothing back. `scripts/replica-spread-test.sh`,
+  `scripts/image-copy-test.sh`, `scripts/multinode-test.sh` and `scripts/client-matrix-test.sh`
+  pass on the same code.

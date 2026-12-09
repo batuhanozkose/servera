@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,6 +128,34 @@ type Deployment struct {
 	FinishedAt      *time.Time          `json:"finishedAt"`
 	// LiveAt is when it passed its healthcheck and took traffic (nil before migration 18).
 	LiveAt *time.Time `json:"liveAt"`
+	// ReplicaNodes is the node of each replica when they are spread across nodes (ADR 0031);
+	// empty means every replica runs on NodeID.
+	ReplicaNodes []uuid.UUID `json:"replicaNodes,omitempty"`
+}
+
+// NodeOf is the node replica i runs on.
+func (d Deployment) NodeOf(i int) uuid.UUID {
+	if i < len(d.ReplicaNodes) {
+		return d.ReplicaNodes[i]
+	}
+	if d.NodeID == nil {
+		return uuid.Nil
+	}
+	return *d.NodeID
+}
+
+// Nodes are the nodes running the deployment's replicas, its own node first.
+func (d Deployment) Nodes() []uuid.UUID {
+	var out []uuid.UUID
+	if d.NodeID != nil {
+		out = append(out, *d.NodeID)
+	}
+	for _, n := range d.ReplicaNodes {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 type DeploymentSource struct {
@@ -1108,13 +1137,15 @@ func (s *Store) GetDomain(ctx context.Context, id uuid.UUID) (Domain, error) {
 // ---- deployments ----------------------------------------------------------------------
 
 const deploymentCols = `id,service_id,environment_id,node_id,status,status_detail,trigger,triggered_by,config,source,image,
-	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at,live_at,COALESCE(settings_config,config)`
+	created_at,updated_at,build_started_at,build_finished_at,started_at,finished_at,live_at,COALESCE(settings_config,config),
+	COALESCE(replica_nodes,'{}')`
 
 func scanDeployment(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	var cfg, src, settings []byte
 	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.NodeID, &d.Status, &d.StatusDetail, &d.Trigger, &d.TriggeredBy,
-		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt, &d.LiveAt, &settings)
+		&cfg, &src, &d.Image, &d.CreatedAt, &d.UpdatedAt, &d.BuildStartedAt, &d.BuildFinishedAt, &d.StartedAt, &d.FinishedAt, &d.LiveAt, &settings,
+		&d.ReplicaNodes)
 	if err != nil {
 		return d, mapErr(err)
 	}
@@ -1208,6 +1239,17 @@ func (s *Store) SetDeploymentStatus(ctx context.Context, id uuid.UUID, status, d
 		started_at = CASE WHEN $2='deploying' THEN now() ELSE started_at END,
 		finished_at = CASE WHEN $2 IN ('failed','crashed','removed','cancelled') THEN now() ELSE finished_at END
 		WHERE id=$1`, id, status, detail)
+	return err
+}
+
+// SetDeploymentReplicaNodes records where each replica runs; nil keeps them all on the
+// deployment's node.
+func (s *Store) SetDeploymentReplicaNodes(ctx context.Context, id uuid.UUID, nodes []uuid.UUID) error {
+	var v any
+	if len(nodes) > 0 {
+		v = nodes
+	}
+	_, err := s.db.Exec(ctx, `UPDATE deployments SET replica_nodes=$2, updated_at=now() WHERE id=$1`, id, v)
 	return err
 }
 
@@ -1423,8 +1465,10 @@ func (s *Store) ActivateDeployment(ctx context.Context, d Deployment) error {
 			}
 			return errSuperseded
 		}
+		// A crashed one is retired too: it would otherwise stay in its node's desired state (a node
+		// that comes back after its services ran elsewhere must not start it again, ADR 0031).
 		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', status_detail='replaced by a newer deployment',
-			finished_at=now(), updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND status IN ('active','deploying')`,
+			finished_at=now(), updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND status IN ('active','deploying','crashed')`,
 			d.ServiceID, d.EnvironmentID, d.ID); err != nil {
 			return err
 		}

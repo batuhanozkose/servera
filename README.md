@@ -34,7 +34,8 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
 - **Move from Railway**: import a project with its services, variables and domains, and copy its
   Postgres, MySQL, MariaDB, Redis and MongoDB data.
 - **Several servers**: add nodes over an encrypted mesh; services find each other by name wherever
-  they run.
+  they run, replicas spread across servers, and when a server is lost its stateless services run
+  again on the others, from a copy of their image.
 - **Made for AI agents**: a CLI and an MCP server whose tools are named like Railway's, so Claude
   Code, Cursor, Codex and others deploy and operate projects for you. Config as code in `servera.ts`.
 

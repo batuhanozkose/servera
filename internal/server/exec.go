@@ -182,9 +182,12 @@ func (s *Server) restartDeployment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "only running deployments can be restarted")
 		return
 	}
-	if err := s.hub.RequestOK(r.Context(), *d.NodeID, protocol.RequestRestart, protocol.RestartRequest{DeploymentID: d.ID.String()}, nil, nil); err != nil {
-		writeError(w, http.StatusConflict, err.Error())
-		return
+	// Every node running one of its replicas restarts its own (ADR 0031).
+	for _, node := range d.Nodes() {
+		if err := s.hub.RequestOK(r.Context(), node, protocol.RequestRestart, protocol.RestartRequest{DeploymentID: d.ID.String()}, nil, nil); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 	s.audit(r, &sv.ProjectID, "deployment.restart", "deployment", &d.ID, nil)
 	w.WriteHeader(http.StatusNoContent)

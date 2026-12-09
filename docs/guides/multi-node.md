@@ -25,6 +25,9 @@ If you reinstall a node's server, use **New join token** in its menu and run the
 - A service stays on its node across deployments.
 - A service with a volume (databases) always runs on the node holding its volume.
 - A **cordoned** node keeps its services but receives no new ones.
+- The **replicas** of a service without a volume go to different nodes: the second replica to the
+  least loaded node that runs none yet, and so on; nodes are shared only when there are more replicas
+  than nodes. The deploy log says where each one went. A service with a volume runs one replica.
 
 ## Services on different nodes
 
@@ -40,8 +43,9 @@ from the same environment on other nodes.
 
 ## Domains
 
-Every node's edge proxy serves every domain and forwards to the node running the service. Point DNS at
-any node, or at several for redundancy.
+Every node's edge proxy serves every domain and forwards to the nodes running the service's replicas.
+Point DNS at any node, or at several for redundancy: a domain whose records all point at one node is
+down while that node is, wherever its service runs.
 
 ## Images on several nodes
 
@@ -66,6 +70,27 @@ Service → Settings → **Node → Move to…**
 
 Downtime for a database move is the time to copy its volume.
 
+## When a server is lost
+
+Design: [ADR 0031](../adr/0031-surviving-a-node-loss.md).
+
+1. **After about 45 seconds** of silence (a server that lost power never closes its connection),
+   the control plane treats the node as disconnected. From **15 seconds** of silence its replicas
+   already receive no traffic where the service has replicas on other nodes; requests sent to them
+   in those first seconds can fail.
+2. **After 3 minutes** disconnected (`SERVERA_NODE_LOST_AFTER` in `/opt/servera/.env`, at least
+   `30s`; `off` turns this off), the node is **lost**. Every service without a volume that ran on it
+   runs again on the nodes that are left: the same image (from the copy another node keeps) and the
+   same settings, nothing rebuilt. A notification lists what moved where.
+3. **Services with a volume stay**: their data is on that node. The notification names them; bring
+   the node back, or restore their latest backup into the service on another node.
+4. **When the node comes back**, it removes its old copies of the services that moved. Nothing moves
+   back on its own: move services back when you want them there.
+
+Nothing is moved while a node is being upgraded from Settings → Updates, or in the first minutes
+after the control plane starts. If the node running the control plane is lost, nothing can be
+decided: the other nodes keep running their services until it is back.
+
 ## Maintenance: draining a node
 
 Nodes → node menu → **Drain**: the node is cordoned and every service without a volume is redeployed on
@@ -79,6 +104,9 @@ A node can be removed once it runs no services and holds no volumes.
 ```bash
 scripts/dev-node.sh up        # adds a simulated second node (Docker-in-Docker) to the dev stack
 scripts/multinode-test.sh     # cross-node routing, private names, isolation, volume move, drain
+scripts/image-copy-test.sh    # image copies, moves and drains without rebuilding
+scripts/replica-spread-test.sh  # replicas on both nodes, by domain and private name, restart, drain
+scripts/node-loss-test.sh     # node 2 loses power under load; what keeps answering, what moves
 scripts/dev-node.sh down      # removes it
 ```
 

@@ -36,6 +36,56 @@ type Hub struct {
 	// running on the agent, which sends their results when it is back; a reconnect within
 	// orphanGrace adopts them, after that they fail.
 	orphans map[uuid.UUID]map[string]*orphanEntry
+	// disconnectedAt is when each node's agent last disconnected, and lastHeard when it last sent
+	// anything (ADR 0031).
+	disconnectedAt map[uuid.UUID]time.Time
+	lastHeard      map[uuid.UUID]time.Time
+}
+
+// agentSilence is how long an agent may send nothing before its connection is dropped.
+const agentSilence = 45 * time.Second
+
+// nodeUnrouteAfter is how long a node can be silent (it reports every 5 seconds) or disconnected
+// before its replicas stop receiving traffic, when other replicas can take it (ADR 0031): longer than
+// an agent restart or an upgrade's reconnect, short enough that few requests wait on a dead server.
+const nodeUnrouteAfter = 15 * time.Second
+
+// OfflineFor is how long a node's agent has been disconnected: 0 while it is connected, and at most
+// the time since this control plane started for a node that has not connected since.
+func (h *Hub) OfflineFor(nodeID uuid.UUID) time.Duration {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if _, ok := h.agents[nodeID]; ok {
+		return 0
+	}
+	since := h.started
+	if t, ok := h.disconnectedAt[nodeID]; ok && t.After(since) {
+		since = t
+	}
+	return time.Since(since)
+}
+
+// routableLocked is Routable with h.mu held.
+func (h *Hub) routableLocked(nodeID uuid.UUID) bool {
+	// Only what the agent sent counts: a dropped connection says nothing new about the node.
+	last := h.started
+	if t, ok := h.lastHeard[nodeID]; ok && t.After(last) {
+		last = t
+	}
+	return time.Since(last) < nodeUnrouteAfter
+}
+
+// Routable reports whether traffic may go to a node's workloads: it has been heard from (or been
+// gone) too recently to tell a restart from a loss.
+func (h *Hub) Routable(nodeID uuid.UUID) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if _, connected := h.agents[nodeID]; connected {
+		if _, heard := h.lastHeard[nodeID]; !heard {
+			return true // connected, its first report on its way
+		}
+	}
+	return h.routableLocked(nodeID)
 }
 
 // orphanEntry is one request waiting for its node to come back; the pointer tells one drop from
@@ -79,7 +129,7 @@ type pendingRequest struct {
 
 func newHub(s *Server) *Hub {
 	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, started: time.Now(),
-		orphans: map[uuid.UUID]map[string]*orphanEntry{}}
+		orphans: map[uuid.UUID]map[string]*orphanEntry{}, disconnectedAt: map[uuid.UUID]time.Time{}, lastHeard: map[uuid.UUID]time.Time{}}
 }
 
 // Disconnect closes a node's agent connection, if any. Used when its token is rotated or the
@@ -230,6 +280,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		if h.agents[node.ID] == ac {
 			delete(h.agents, node.ID)
+			h.disconnectedAt[node.ID] = time.Now()
 		}
 		h.mu.Unlock()
 		h.orphan(node.ID, ac)
@@ -241,8 +292,26 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 	h.PushAll(ctx)
 
 	for {
-		env, err := conn.Recv(ctx)
+		// An agent reports its status every 5 seconds. One silent for agentSilence is gone, even if
+		// its TCP connection is not: a server that lost power never closes it, and the kernel would
+		// take minutes to give up on it (ADR 0031). A live agent reconnects at once.
+		rctx, rcancel := context.WithTimeout(ctx, agentSilence)
+		env, err := conn.Recv(rctx)
+		silent := errors.Is(rctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+		rcancel()
+		if err == nil {
+			h.mu.Lock()
+			wasQuiet := !h.routableLocked(node.ID)
+			h.lastHeard[node.ID] = time.Now()
+			h.mu.Unlock()
+			if wasQuiet {
+				h.PushAll(ctx) // its replicas take traffic again
+			}
+		}
 		if err != nil {
+			if silent {
+				h.srv.log.Warn("agent silent; dropping its connection", "node", node.Name, "after", agentSilence)
+			}
 			return
 		}
 		switch env.Type {
@@ -349,6 +418,26 @@ func (h *Hub) WorkloadStatuses(deploymentID uuid.UUID) []protocol.WorkloadStatus
 	var out []protocol.WorkloadStatus
 	id := deploymentID.String()
 	for _, st := range h.status {
+		for _, w := range st.Workloads {
+			if w.DeploymentID == id {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+// WorkloadStatusesBy returns a deployment's workloads as reported by the nodes for which pick
+// returns true (ADR 0031: replicas of one deployment can run on several nodes).
+func (h *Hub) WorkloadStatusesBy(deploymentID uuid.UUID, pick func(node uuid.UUID) bool) []protocol.WorkloadStatus {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []protocol.WorkloadStatus
+	id := deploymentID.String()
+	for node, st := range h.status {
+		if !pick(node) {
+			continue
+		}
 		for _, w := range st.Workloads {
 			if w.DeploymentID == id {
 				out = append(out, w)

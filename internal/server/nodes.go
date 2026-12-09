@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,10 +139,18 @@ func (s *Server) drainNode(w http.ResponseWriter, r *http.Request) {
 	uid := principal(r.Context()).UserID
 	seen := map[[2]uuid.UUID]bool{} // a service live and deploying at once moves once
 	for _, d := range deps {
-		if d.NodeID == nil || *d.NodeID != n.ID || seen[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] {
+		if d.NodeID == nil || seen[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] || !slices.Contains(d.Nodes(), n.ID) {
 			continue
 		}
 		seen[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] = true
+		if *d.NodeID != n.ID {
+			// Only some of its replicas run on this node: deploy it again where it is, and the
+			// replicas are placed on the nodes that still take work (ADR 0031).
+			if err := s.moveStateless(r.Context(), d.ServiceID, d.EnvironmentID, *d.NodeID, &uid); err != nil {
+				s.log.Warn("drain: re-place replicas", "deployment", d.ID, "err", err)
+			}
+			continue
+		}
 		sv, err := s.store.GetService(r.Context(), d.ServiceID)
 		if err != nil {
 			continue
@@ -176,7 +185,7 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var busy int
-	_ = s.store.db.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM deployments WHERE node_id=$1 AND status IN ('queued','building','deploying','active','crashed'))
+	_ = s.store.db.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM deployments WHERE (node_id=$1 OR $1 = ANY(replica_nodes)) AND status IN ('queued','building','deploying','active','crashed'))
 		+ (SELECT count(*) FROM volumes WHERE node_id=$1 AND deleted_at IS NULL)`, n.ID).Scan(&busy)
 	if busy > 0 {
 		writeError(w, http.StatusConflict, "the node still runs services or holds volumes; drain it and move its databases first")

@@ -18,6 +18,14 @@ How to write an entry:
 - **Images on two servers.** With more than one server, a service's built image is copied to a
   second server over the encrypted mesh and checked before it is used, so it survives the loss of
   the server that built it.
+- **Replicas across servers.** With more than one server, the replicas of a service without a volume
+  run on different servers, so one server going down leaves the others answering. The deploy log
+  says where each one went.
+- **Surviving a lost server.** A server that stops answering stops receiving traffic after 15
+  seconds where other replicas can take it. After 3 minutes (`SERVERA_NODE_LOST_AFTER`), its
+  services without a volume run again on the other servers with the same image and settings, nothing
+  rebuilt; services with a volume are named in a notification, with how to bring them back. When the
+  server returns, it removes its old copies and nothing moves back.
 
 ### Changed
 
@@ -27,9 +35,21 @@ How to write an entry:
 
 ### Fixed
 
+- A server that lost power looked online for up to about 15 minutes (until its connection timed
+  out), so the "node offline" alert came late. The control plane now drops an agent silent for 45
+  seconds.
+- When a new deployment went live, an older deployment that had crashed stayed in its server's
+  desired state.
 - Moving a service that was never deployed and has no source failed; the service now starts on that
   server when it is first deployed.
 
+
+### Upgrade notes
+
+- With several servers, upgrade every server's agent (Settings → Updates → Upgrade Servers):
+  replicas spread, and images are copied, only between servers whose agents can do it.
+- Point your domains' DNS at more than one server, or at a load balancer, if they must stay up when
+  a server is lost.
 
 ## v0.1.0-rc.6 (2026-12-09)
 
