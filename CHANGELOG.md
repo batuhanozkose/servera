@@ -13,6 +13,10 @@ How to write an entry:
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.1.0-rc.4 (2026-12-09)
+
 ### Added
 
 - **Image updates.** Servera checks every six hours whether the tag a service runs (`mysql:9.7`,
