@@ -306,6 +306,21 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 **Exit:** all projects run on Servera; the Railway subscription is cancelled.
 
+## M12.5: Resilience across nodes 🚧
+
+Adding servers should mean a lost server does not take the apps down, not only more capacity.
+
+- 🚧 **Step 1: stateless services survive the loss of a node** ([ADR 0031](adr/0031-surviving-a-node-loss.md)):
+  image copies between nodes over the mesh (moves stop rebuilding), replicas spread across nodes,
+  automatic re-placement of a lost node's stateless replicas, routing that drops a lost node, image
+  garbage collection, a node-loss end-to-end test with long-running clients
+- ○ **Step 2: highly available Postgres**: a streaming replica on another node with automatic failover
+  and fencing; the service's private address follows the primary
+- ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
+
+**Exit:** killing any node other than the control plane's leaves stateless services answering (with
+replicas) or back within minutes (without), and Postgres with a replica fails over without data loss.
+
 ## M13: Scale-out drill
 
 - Add a second node (e.g. a Hetzner Server Auction box) to the production installation

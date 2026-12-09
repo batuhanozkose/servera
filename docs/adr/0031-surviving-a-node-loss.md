@@ -1,0 +1,130 @@
+# 0031. Surviving the loss of a node
+
+- **Status:** Accepted
+- **Date:** 2026-12-09
+
+## Context
+
+An installation can run on several servers ([ADR 0011](0011-multi-node.md)): services are placed on
+the node with the most free memory, find each other by name across the mesh, and every node's edge
+serves every domain. That gives capacity and separation, not resilience:
+
+- **Every replica of a service runs on one node.** A deployment has one `node_id`; the planner
+  starts all of its replicas there. `numReplicas: 3` survives a crashing container, not a lost
+  server.
+- **A lost node takes its services down until someone acts.** Servera raises "node offline" and
+  nothing else. Draining needs the node's agent; moving a stateless service rebuilds it.
+- **Images live only where they were built.** Builds run on the node a service is placed on, and
+  there is no registry between nodes. Moving a stateless service therefore *rebuilds* it on the
+  target, from the branch's newest commit and the service's current settings, which is slower than
+  it needs to be (minutes for a large app), can change what runs, and is impossible when the
+  source is gone (a lost node's upload cache, a deleted commit).
+- **A disconnected node's workloads stay in the routing tables.** The hub keeps a node's last
+  status after it disconnects, so other nodes' edges and address holders keep sending traffic to
+  its replicas' addresses for as long as it is gone.
+
+Railway spreads replicas across machines and runs highly available Postgres; Dokploy added an HA
+mode for stateless apps on 2026-12-04 (replicas across Swarm nodes, but ingress still on one
+manager). The self-hosted audience mostly runs one large server, where none of this matters; the
+ones who add a second server do it to stop worrying about the first one dying.
+
+## Decision
+
+Three steps, each shipped and tested on its own. This ADR covers the first; database high
+availability (step 2) and replica autoscaling (step 3) get their own ADRs.
+
+**Step 1: stateless services survive the loss of a node.**
+
+### 1. Image copies between nodes
+
+A deployment's image is copied to every node that runs one of its replicas, and to one more node
+when the installation has two or more, so a copy survives the loss of the node that built it.
+
+- **How:** the agent that has the image streams it to the target agent over the mesh
+  (`docker save` → `docker load`), with the volume transfer's framing: a one-time token, a raw TCP
+  connection to the target's mesh address, SHA-256 checked by the receiver before it reports OK.
+  The image is loaded under its existing name, so the workload definition does not change.
+- **Images from registries** (`postgres:18`, `nginx@sha256:…`) are not copied: each node pulls them
+  by digest, as today.
+- **Where the copies are** is recorded per deployment (`deployment_images`: deployment, node,
+  state). The planner only places a replica on a node that holds the image; placing it elsewhere
+  first copies it there.
+- **A move of a stateless service** reuses the running image instead of rebuilding (it was a
+  rebuild because there was no other way).
+
+*Alternative: an internal OCI registry on the control-plane node.* It would deduplicate layers and is
+the standard tool, but it adds a service with its own storage, authentication (workloads share the
+mesh, and an image can hold build-time secrets) and garbage collection, and Docker only pulls over
+plain HTTP from a registry listed in each daemon's `insecure-registries`, which means editing
+`daemon.json` and restarting Docker on every node. Node-to-node copies reuse a mechanism that is
+already tested, need no daemon change and no new service. Revisit when image transfers become a
+measurable cost (layer deduplication) or when nodes are many.
+
+### 2. Replicas spread across nodes
+
+When a service has two or more replicas and the installation two or more schedulable nodes,
+replicas are placed on different nodes (anti-affinity), each on the node with the most free memory
+among those not already running one, falling back to sharing a node when there are more replicas
+than nodes.
+
+- Placement is recorded per replica (`deployment_replicas`: deployment, replica index, node). A
+  deployment's `node_id` stays the node of replica 0, so everything that addresses "the" node of a
+  deployment keeps working; every place that must reach all replicas (logs, metrics, exec choice,
+  restart, crash detection, stopping) goes through the replica table.
+- Services with a volume keep one replica on the volume's node, as today.
+- Address holders and edges already reach replicas on other nodes by their mesh addresses (ADR
+  0028); nothing changes there.
+
+### 3. Automatic recovery from a lost node
+
+A node is **lost** when its agent has been disconnected for `SERVERA_NODE_LOST_AFTER` (default 3
+minutes) while the control plane itself has been up for at least that long. Then:
+
+1. Its replicas' addresses leave every routing table (edges, address holders), so traffic goes only
+   to replicas that answer.
+2. For every replica of a stateless service (no volume, not cron) that ran on it, the replica is
+   re-placed on a healthy schedulable node that holds the image, or gets a copy from one that does.
+   The same deployment keeps running; nothing is rebuilt, no setting changes.
+3. A service with a volume is not moved: its data is on the lost node. It is reported, with the
+   way back: restore its latest backup into the service on another node (point-in-time for
+   Postgres). Step 2 removes this case for Postgres.
+4. A notification says what was moved where and what could not be.
+
+When the node comes back, it receives a desired state without the moved replicas and removes them
+(the agent removes every workload it is not asked to run). Its volumes and their services are
+untouched.
+
+**What does not trigger recovery:**
+
+- a node being upgraded (Settings → Updates upgrades nodes one at a time; that node is skipped
+  until its upgrade ends), a drained node, a node removed by an admin;
+- the control plane's own restart: every agent reconnects within seconds, and the clock starts
+  only when the control plane has been up for the whole window;
+- losing the control-plane node: nothing can decide anything. The other nodes keep running their
+  workloads with their last desired state, and nothing is moved until it is back.
+
+## Failure modes considered
+
+| Situation | What happens | Why it is acceptable, or how it is handled |
+|---|---|---|
+| Node only cut off from the control plane, still serving (partition) | After the window, its stateless replicas also run elsewhere; both serve until it reconnects and removes its copies | Stateless HTTP services tolerate a duplicate for minutes. Workers consuming a queue may process concurrently, as with any two replicas. Services with a volume never get a second copy, so no data directory is opened twice |
+| Node flaps (disconnects and reconnects repeatedly) | Recovery runs only after a continuous window; a reconnect resets it | The window is longer than an agent restart or an upgrade's reconnect |
+| No other node has room | Replicas are placed anyway on the least loaded node, and the notification says memory is short | Running degraded beats not running; the person decides |
+| The image exists only on the lost node (first deploy, copy still running) | Recovery rebuilds from the deployment's exact source (commit or upload), never from the branch head | The same code runs; it takes the build's time |
+| Two nodes lost at once | Each lost node is recovered independently from the copies that survive | Copies go to two nodes; losing both loses the copy and falls back to the rebuild above |
+| Control plane restarts during a recovery | Placement is in the database before it is pushed; the next start continues from it | Desired state is always computed from the database |
+| DNS of a domain points only at the lost node | The domain stays unreachable even though the service runs elsewhere | Documented: point DNS at several nodes or a load balancer. The dashboard warns when every record points at one node |
+
+## Consequences
+
+- With one node, nothing changes: no image is copied, the replica table holds one node, recovery
+  has nowhere to go. Single-node installations run exactly the code paths they run today, which
+  the tests assert.
+- With two or more nodes, every build costs one image transfer over the mesh (a few seconds per
+  hundred megabytes on a server network) and the disk of one extra copy. Image garbage collection,
+  which no node does today, becomes necessary: images of deployments that are no longer running
+  are removed after a retention period.
+- Moving a stateless service no longer rebuilds it.
+- A multi-node end-to-end test kills a node and checks, with long-running clients in several
+  runtimes, that a stateless service with replicas keeps answering and a single-replica one comes
+  back within the window plus its start time.
