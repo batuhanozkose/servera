@@ -1,5 +1,6 @@
 // The only module that talks to the Servera HTTP API. Everything else goes through
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
+import type { References } from './references'
 import type {
   DashboardBlock,
   LogHistogram,
@@ -218,6 +219,8 @@ export const api = {
 
   // services
   service: (id: UUID) => request<Service>('GET', `/services/${id}`),
+  references: (projectId: UUID, environmentId: UUID) =>
+    request<References>('GET', `/projects/${projectId}/references`, { query: env(environmentId) }),
   arrangeCanvas: (projectId: UUID, environmentId: UUID) =>
     request<{ before: Record<UUID, { x: number; y: number }> }>('POST', `/projects/${projectId}/arrange`, { query: env(environmentId) }),
   updateService: (id: UUID, input: { name?: string; icon?: string; canvasX?: number; canvasY?: number }) =>

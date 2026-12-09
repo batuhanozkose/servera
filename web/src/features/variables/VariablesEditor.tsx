@@ -1,17 +1,18 @@
 import { Braces, Check, ChevronRight, Ellipsis, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
-import { Input, Textarea } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
 import { isValidKey, parseDotenv, toDotenv } from '@/lib/dotenv'
 import type { Variable, VariablesPatch } from '@/lib/types'
-import { ReferencePicker, type ReferenceSource } from './ReferencePicker'
+import { splitReferences } from '@/lib/references'
+import { ReferenceInput, useReferences, type ReferenceContext, type ReferenceInputHandle } from './ReferenceInput'
 
 // The server's reference syntax (vars.go refRe): ${{service.VAR}}, ${{shared.VAR}}, and ${{VAR}} for
 // the service's own variables and the ones Servera provides (Railway's imports use these).
@@ -24,7 +25,8 @@ export interface VariablesEditorProps {
   warnings?: string[]
   onPatch: (patch: VariablesPatch) => Promise<unknown>
   saving: boolean
-  referenceSources?: ReferenceSource[]
+  /** Where the values are written, for reference autocomplete and highlighting. */
+  references?: ReferenceContext
   emptyHint: string
   /** Variables changed since the running deployment, marked in blue. */
   changed?: Record<string, 'added' | 'edited' | 'removed'>
@@ -44,7 +46,7 @@ export function VariablesEditor({
   warnings,
   onPatch,
   saving,
-  referenceSources,
+  references,
   emptyHint,
   changed,
   title,
@@ -66,6 +68,7 @@ export function VariablesEditor({
     return (
       <RawEditor
         variables={variables}
+        references={references}
         saving={saving}
         onCancel={() => setRaw(false)}
         onSave={async (patch) => {
@@ -155,7 +158,7 @@ export function VariablesEditor({
       {adding && (
         <VariableForm
           existingKeys={variables.map((v) => v.key)}
-          referenceSources={referenceSources}
+          references={references}
           saving={saving}
           onCancel={() => setAdding(false)}
           onSave={async (key, value) => {
@@ -188,7 +191,7 @@ export function VariablesEditor({
               resolved={resolved?.[v.key]}
               revealAll={revealAll}
               change={changed?.[v.key]}
-              referenceSources={referenceSources}
+              references={references}
               saving={saving}
               onSave={(value) => onPatch({ set: { [v.key]: value } })}
               onDelete={() => onPatch({ remove: [v.key] })}
@@ -297,7 +300,7 @@ function VariableRow({
   resolved,
   revealAll,
   change,
-  referenceSources,
+  references,
   saving,
   onSave,
   onDelete,
@@ -306,7 +309,7 @@ function VariableRow({
   resolved?: string
   revealAll: boolean
   change?: 'added' | 'edited' | 'removed'
-  referenceSources?: ReferenceSource[]
+  references?: ReferenceContext
   saving: boolean
   onSave: (value: string) => Promise<unknown>
   onDelete: () => Promise<unknown>
@@ -324,7 +327,7 @@ function VariableRow({
         <VariableForm
           fixedKey={variable.key}
           initialValue={variable.value}
-          referenceSources={referenceSources}
+          references={references}
           saving={saving}
           onCancel={() => setEditing(false)}
           onSave={async (_k, value) => {
@@ -361,7 +364,7 @@ function VariableRow({
             change ? 'text-change' : show ? 'text-fg' : 'text-fg-subtle',
           )}
         >
-          {show ? variable.value || <span className="text-fg-subtle italic">empty</span> : '•••••••••'}
+          {show ? variable.value ? <ReferencedValue value={variable.value} references={references} /> : <span className="text-fg-subtle italic">empty</span> : '•••••••••'}
         </p>
         {show && isRef && resolved !== undefined && resolved !== variable.value && (
           <p className="mt-0.5 font-mono text-[11.5px] break-all text-fg-muted">
@@ -417,7 +420,7 @@ function VariableForm({
   fixedKey,
   initialValue = '',
   existingKeys = [],
-  referenceSources,
+  references,
   saving,
   onCancel,
   onSave,
@@ -425,7 +428,7 @@ function VariableForm({
   fixedKey?: string
   initialValue?: string
   existingKeys?: string[]
-  referenceSources?: ReferenceSource[]
+  references?: ReferenceContext
   saving: boolean
   onCancel: () => void
   onSave: (key: string, value: string) => Promise<unknown>
@@ -433,6 +436,7 @@ function VariableForm({
   const [key, setKey] = useState(fixedKey ?? '')
   const [value, setValue] = useState(initialValue)
   const [touched, setTouched] = useState(false)
+  const field = useRef<ReferenceInputHandle>(null)
   const k = (fixedKey ?? key).trim()
   const keyError = !fixedKey
     ? !k
@@ -444,8 +448,10 @@ function VariableForm({
           : null
     : null
 
+  const formRef = useRef<HTMLFormElement>(null)
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-3 rounded-[14px] bg-surface p-4 shadow-[0_0_0_1px_var(--border-strong)]"
       onSubmit={(e) => {
         e.preventDefault()
@@ -478,29 +484,41 @@ function VariableForm({
             {touched && keyError && <p className="mt-1 text-[11px] text-danger">{keyError}</p>}
           </div>
         )}
-        <Textarea
-          aria-label="Value"
-          placeholder="value or ${{service.VARIABLE}}"
+        <ReferenceInput
+          ref={field}
+          ariaLabel="Value"
+          placeholder={references ? 'Value, or type $ to reference a variable' : 'Value'}
           autoFocus={!!fixedKey}
-          spellCheck={false}
-          rows={Math.min(6, Math.max(1, value.split('\n').length))}
-          className="min-h-8 flex-1 resize-y py-1.5 font-mono"
+          className="min-w-0 flex-1"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              e.currentTarget.form?.requestSubmit()
-            }
-          }}
+          onChange={setValue}
+          context={references}
+          onEnter={() => formRef.current?.requestSubmit()}
+          trailing={
+            references && (
+              <Tooltip content="Reference a variable">
+                <button
+                  type="button"
+                  aria-label="Reference a variable"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => field.current?.startReference()}
+                  className="inline-flex size-7 items-center justify-center rounded-[6px] text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+                >
+                  <Braces className="size-3.5" />
+                </button>
+              </Tooltip>
+            )
+          }
         />
       </div>
       <div className="flex items-center justify-between gap-2">
-        {referenceSources && referenceSources.length > 0 ? (
-          <ReferencePicker sources={referenceSources} onPick={(ref) => setValue((v) => v + ref)} />
-        ) : (
-          <span />
-        )}
+        <span className="px-1 text-[11.5px] text-fg-subtle">
+          {references ? (
+            <>
+              <kbd className="font-mono">$</kbd> to reference · <kbd className="font-mono">Shift ↵</kbd> new line
+            </>
+          ) : null}
+        </span>
         <div className="flex gap-1.5">
           <Button size="sm" variant="ghost" icon={<X className="size-3.5" />} onClick={onCancel}>
             Cancel
@@ -516,11 +534,13 @@ function VariableForm({
 
 function RawEditor({
   variables,
+  references,
   saving,
   onCancel,
   onSave,
 }: {
   variables: Variable[]
+  references?: ReferenceContext
   saving: boolean
   onCancel: () => void
   onSave: (patch: VariablesPatch) => Promise<void>
@@ -539,14 +559,14 @@ function RawEditor({
         Edit all variables as a <span className="font-mono">.env</span> file. Paste one in to bulk import. Lines removed
         here are deleted.
       </p>
-      <Textarea
-        aria-label="Variables in .env format"
-        spellCheck={false}
+      <ReferenceInput
+        ariaLabel="Variables in .env format"
         autoFocus
+        multiline
         rows={16}
-        className="font-mono text-[12.5px]"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
+        context={references}
       />
       {parsed.errors.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs text-danger" role="alert">
@@ -576,5 +596,30 @@ function RawEditor({
         </div>
       </div>
     </div>
+  )
+}
+
+/** A value with its ${{…}} references marked, amber when one points at nothing known. */
+function ReferencedValue({ value, references }: { value: string; references?: ReferenceContext }) {
+  const { refs, known } = useReferences(references)
+  return (
+    <>
+      {splitReferences(value, refs ? known : undefined).map((p, i) =>
+        p.ref ? (
+          <span
+            key={i}
+            title={p.known ? undefined : 'Points at no variable in this environment'}
+            className={cn(
+              'rounded-[4px] px-0.5 [box-decoration-break:clone]',
+              p.known ? 'bg-[color-mix(in_srgb,var(--fg)_10%,transparent)]' : 'bg-warning-soft text-warning',
+            )}
+          >
+            {p.text}
+          </span>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
   )
 }

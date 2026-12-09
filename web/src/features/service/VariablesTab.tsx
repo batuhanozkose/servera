@@ -5,7 +5,6 @@ import { errorMessage } from '@/lib/api'
 import { pendingChanges } from '@/lib/pending'
 import { usePatchVariables, useServiceChanges, useVariables } from '@/lib/queries'
 import type { VariablesPatch } from '@/lib/types'
-import type { ReferenceSource } from '../variables/ReferencePicker'
 import { VariablesEditor } from '../variables/VariablesEditor'
 import type { ServicePanelContext } from './ServicePanel'
 
@@ -16,12 +15,6 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
   const patch = usePatchVariables(service.id, envId)
   const changes = useServiceChanges(service.id, envId, pendingChanges(ctx.node).variables)
   const changed = Object.fromEntries((changes.data?.variables ?? []).map((c) => [c.key, c.change]))
-  const sources: ReferenceSource[] = [
-    { kind: 'shared', projectId: ctx.projectId, environmentId: envId },
-    ...ctx.allServices
-      .filter((s) => s.service.id !== service.id)
-      .map((s): ReferenceSource => ({ kind: 'service', service: s.service, source: s.config.source, environmentId: envId })),
-  ]
 
   const onPatch = async (p: VariablesPatch) => {
     await patch.mutateAsync(p)
@@ -43,13 +36,13 @@ export function VariablesTab({ ctx }: { ctx: ServicePanelContext }) {
           warnings={q.data.warnings}
           onPatch={onPatch}
           saving={patch.isPending}
-          referenceSources={sources}
+          references={{ projectId: ctx.projectId, environmentId: envId, serviceId: service.id }}
           changed={changed}
           emptyHint="Configuration and secrets, encrypted at rest and injected at deploy."
           info={
             <InfoTip>
-              Injected into the service at deploy time. Reference another service&apos;s variable with {'${{service.NAME}}'} and a
-              shared one with {'${{shared.NAME}}'}.
+              Injected into the service at deploy time. Type $ in a value to reference another variable: its own as{' '}
+              {'${{NAME}}'}, another service&apos;s as {'${{service.NAME}}'}, a shared one as {'${{shared.NAME}}'}.
             </InfoTip>
           }
         />

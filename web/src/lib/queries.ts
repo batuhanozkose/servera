@@ -177,6 +177,7 @@ export function usePatchVariables(serviceId: UUID, envId: UUID) {
     mutationFn: (patch: VariablesPatch) => api.patchVariables(serviceId, envId, patch),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.variables(serviceId, envId) })
+      void qc.invalidateQueries({ queryKey: ['references'] })
       void qc.invalidateQueries({ queryKey: keys.changes(serviceId, envId) })
       // The card shows when variables differ from the deployment's.
       void qc.invalidateQueries({ queryKey: ['canvas'] })
@@ -207,6 +208,7 @@ export function usePatchSharedVariables(projectId: UUID, envId: UUID) {
     mutationFn: (patch: VariablesPatch) => api.patchSharedVariables(projectId, envId, patch),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.sharedVariables(projectId, envId) })
+      void qc.invalidateQueries({ queryKey: ['references', projectId, envId] })
       // Resolved values of every service may change, and so may what waits for a deploy.
       void qc.invalidateQueries({ queryKey: ['service'] })
       void qc.invalidateQueries({ queryKey: keys.canvas(projectId, envId) })

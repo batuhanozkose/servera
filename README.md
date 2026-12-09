@@ -56,7 +56,7 @@ http://servera.localhost ([local development](docs/guides/local-development.md))
 
 - Start here: [Installation](docs/guides/installation.md) · [AI agents](docs/guides/agents.md) ·
   [Import from Railway](docs/guides/import-from-railway.md) · [Upgrading](docs/guides/upgrading.md)
-- Deploying: [Builds](docs/guides/builds.md) · [Images and updates](docs/guides/images.md) · [Languages](docs/guides/languages.md) ·
+- Deploying: [Builds](docs/guides/builds.md) · [Images and updates](docs/guides/images.md) · [Variables](docs/guides/variables.md) · [Languages](docs/guides/languages.md) ·
   [Domains](docs/guides/domains.md) · [TCP proxies](docs/guides/tcp-proxy.md) ·
   [Config as code](docs/guides/config-as-code.md) · [GitHub](docs/guides/github.md)
 - Data: [Databases](docs/guides/databases.md) · [Backups and point-in-time recovery](docs/guides/backups.md) ·

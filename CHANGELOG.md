@@ -13,6 +13,13 @@ How to write an entry:
 
 ## Unreleased
 
+### Added
+
+- **References as you type.** Typing `$` in a variable's value lists every variable it can reference
+  (the service's own, shared ones, other services' and the ones Servera provides), matched as you
+  type (`pgs` finds Postgres), picked with the arrow keys and Enter. References are highlighted in
+  values, in amber when they point at nothing.
+
 ### Changed
 
 - Project canvases are laid out more clearly: services that reference each other no longer push

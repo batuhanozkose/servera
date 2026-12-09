@@ -65,6 +65,7 @@ function SharedEditor({ projectId, environment }: { projectId: string; environme
       variables={q.data.variables}
       onPatch={(p) => patch.mutateAsync(p)}
       saving={patch.isPending}
+      references={{ projectId, environmentId: environment.id }}
       emptyHint={`No shared variables in ${environment.name} yet.`}
     />
   )
