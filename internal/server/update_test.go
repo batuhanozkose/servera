@@ -26,7 +26,7 @@ func TestNewerRelease(t *testing.T) {
 			t.Errorf("newer(%s, %s) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
-	for v, want := range map[string]bool{"v0.1.0": true, "0.4.2-rc.1": true, "dev": false, "": false, "a1b2c3d": false} {
+	for v, want := range map[string]bool{"v0.1.0": true, "0.4.2-rc.1": true, "dev": false, "": false, "a1b2c3d": false, "1504509": false, "v1": false} {
 		if releaseCheckable(v) != want {
 			t.Errorf("releaseCheckable(%q) != %v", v, want)
 		}
@@ -57,10 +57,26 @@ func TestUpdateCheck(t *testing.T) {
 		t.Errorf("up to date, yet: %+v", info)
 	}
 
-	body = `{"tag_name":"v0.4.0-rc.1","prerelease":true}`
+	// GitHub's list: a final installation is offered final releases only, a release candidate the
+	// next candidate too. A feed with nothing for it is no error.
+	body = `[{"tag_name":"v0.4.0-rc.2","prerelease":true},{"tag_name":"v0.4.0-rc.1","prerelease":true},{"tag_name":"v0.5.0","draft":true},{"tag_name":"v0.3.0"}]`
 	s.checkForUpdate(context.Background())
-	if info := s.versionInfo(); info.CheckError == "" || info.Latest.Version != "v0.3.0" {
-		t.Errorf("a pre-release must not replace the known release: %+v", info)
+	if info := s.versionInfo(); info.CheckError != "" || info.UpdateAvailable || info.Latest == nil || info.Latest.Version != "v0.3.0" {
+		t.Errorf("final installation: %+v", info)
+	}
+	s.cfg.Version = "v0.4.0-rc.1"
+	s.checkForUpdate(context.Background())
+	if info := s.versionInfo(); !info.UpdateAvailable || info.Latest.Version != "v0.4.0-rc.2" {
+		t.Errorf("release candidate: %+v", info)
+	}
+	body = `[{"tag_name":"v0.1.0-rc.3","prerelease":true}]`
+	s.cfg.Version = "v0.0.9"
+	s.checkForUpdate(context.Background())
+	if info := s.versionInfo(); info.CheckError != "" || info.Latest != nil {
+		t.Errorf("only candidates published, a final installation: %+v", info)
+	}
+	if got := releasesListURL("https://api.github.com/repos/a/b/releases/latest"); got != "https://api.github.com/repos/a/b/releases?per_page=30" {
+		t.Errorf("list URL: %s", got)
 	}
 
 	if (&Server{cfg: Config{Version: "dev", UpdateCheck: true}}).versionInfo().CheckEnabled {

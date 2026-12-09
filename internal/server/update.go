@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -12,8 +14,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// The update notice (ADR 0021): the control plane asks GitHub for the newest final release every
-// 6 hours and the dashboard shows it. Only a plain GET is made; SERVERA_UPDATE_CHECK=off turns it off.
+// The update notice (ADR 0021): the control plane asks GitHub for the newest release every 6 hours
+// (final releases; release candidates too for an installation that runs one) and the dashboard shows it. Only a plain GET is made; SERVERA_UPDATE_CHECK=off turns it off.
 
 const (
 	updateInterval  = 6 * time.Hour
@@ -47,9 +49,14 @@ type updateState struct {
 	err       string
 }
 
+// releaseVersionRe is a release's version: v1.2.3, or a pre-release such as v0.1.0-rc.3. A build
+// from source is named by its commit, which can be all digits ("1504509"), and semver alone would
+// take that for version 1504509.
+var releaseVersionRe = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+
 // releaseCheckable is false for development builds, which have no release to compare with.
 func releaseCheckable(v string) bool {
-	return semver.IsValid(canonicalVersion(v))
+	return releaseVersionRe.MatchString(v) && semver.IsValid(canonicalVersion(v))
 }
 
 func canonicalVersion(v string) string {
@@ -64,10 +71,22 @@ func newer(a, b string) bool {
 	return semver.Compare(canonicalVersion(a), canonicalVersion(b)) > 0
 }
 
+// releasesListURL is the list of releases behind a feed URL: GitHub's /releases/latest leaves
+// pre-releases out, so while only release candidates exist it answers 404.
+func releasesListURL(feed string) string {
+	if base, ok := strings.CutSuffix(feed, "/releases/latest"); ok {
+		return base + "/releases?per_page=30"
+	}
+	return feed
+}
+
+// fetchLatestRelease is the newest release this installation can move to: final releases, and
+// pre-releases too when it runs one (a release candidate is offered the next candidate). nil when
+// none is published yet.
 func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.ReleasesURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesListURL(s.cfg.ReleasesURL), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +100,7 @@ func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the release feed answered %s", resp.Status)
 	}
-	var body struct {
+	type ghRelease struct {
 		TagName     string    `json:"tag_name"`
 		HTMLURL     string    `json:"html_url"`
 		Body        string    `json:"body"`
@@ -89,17 +108,38 @@ func (s *Server) fetchLatestRelease(ctx context.Context) (*Release, error) {
 		Draft       bool      `json:"draft"`
 		Prerelease  bool      `json:"prerelease"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&body); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
+	if err != nil {
 		return nil, fmt.Errorf("release lookup: %w", err)
 	}
-	if body.Draft || body.Prerelease || !semver.IsValid(canonicalVersion(body.TagName)) {
-		return nil, fmt.Errorf("release lookup: %q is not a final release", body.TagName)
+	var list []ghRelease
+	if err := json.Unmarshal(raw, &list); err != nil {
+		// A feed that answers one release (a custom SERVERA_RELEASES_URL).
+		var one ghRelease
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return nil, fmt.Errorf("release lookup: %w", err)
+		}
+		list = []ghRelease{one}
 	}
-	notes := body.Body
+	pre := semver.Prerelease(canonicalVersion(s.cfg.Version)) != ""
+	var best *ghRelease
+	for i := range list {
+		r := &list[i]
+		if r.Draft || (r.Prerelease && !pre) || !releaseCheckable(r.TagName) {
+			continue
+		}
+		if best == nil || newer(r.TagName, best.TagName) {
+			best = r
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	notes := best.Body
 	if len(notes) > maxReleaseNotes {
 		notes = notes[:maxReleaseNotes] + "\n\n…"
 	}
-	return &Release{Version: body.TagName, URL: body.HTMLURL, PublishedAt: body.PublishedAt, Notes: notes}, nil
+	return &Release{Version: best.TagName, URL: best.HTMLURL, PublishedAt: best.PublishedAt, Notes: notes}, nil
 }
 
 func (s *Server) checkForUpdate(ctx context.Context) {
@@ -114,7 +154,7 @@ func (s *Server) checkForUpdate(ctx context.Context) {
 	}
 	s.updates.err = ""
 	s.updates.latest = rel
-	if newer(rel.Version, s.cfg.Version) {
+	if rel != nil && newer(rel.Version, s.cfg.Version) {
 		s.log.Info("a newer Servera release is available", "current", s.cfg.Version, "latest", rel.Version)
 	}
 }

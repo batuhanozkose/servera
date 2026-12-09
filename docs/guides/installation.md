@@ -21,11 +21,11 @@ then run it with the release to install:
 
 ```bash
 sudo bash install.sh --version v0.4.0 \
-  --panel-domain servera.example.com --apps-domain apps.example.com --email ops@example.com \
-  --registry-user <github-user> --registry-token <token with read:packages>
+  --panel-domain servera.example.com --apps-domain apps.example.com --email ops@example.com
 ```
 
-The registry flags are needed only while the images are private (see [Upgrading](upgrading.md#private-images)).
+The images are public on `ghcr.io`; `--registry-user` and `--registry-token` are only for a private
+mirror (see [Upgrading](upgrading.md#private-images)).
 `--build` builds the images from source instead (with `--repo`/`--ref`), Servera's PostgreSQL images
 for 16, 17 and 18 included (a few minutes the first time, cached after).
 

@@ -123,6 +123,10 @@ How to write an entry:
 
 ### Fixed
 
+- Settings → Updates said "the release feed answered 404" while only release candidates were
+  published: an installation on a final release is now offered final releases, one on a release
+  candidate the next candidate too, and no release yet is not an error. A build from source whose
+  commit is all digits was taken for a release.
 - Restoring a MySQL 9.7 backup failed with "GTID_PURGED cannot be changed"; existing backups
   restore too.
 - A service could be given the storage gateway's host name (`s3.<base domain>`) as a custom domain

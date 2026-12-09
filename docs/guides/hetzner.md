@@ -43,18 +43,20 @@ before the dashboard is opened.
 
 ## 4. Install
 
-With the images from the registry (a GitHub token with only `read:packages` while the repository is
-private):
+Take the newest release from the [releases page](https://github.com/tayfunerbilen/servera/releases)
+(a release candidate such as `v0.1.0-rc.3` until the first final release), read its `install.sh`,
+and run it with that version:
 
 ```bash
-curl -fsSLO https://github.com/tayfunerbilen/servera/releases/latest/download/install.sh
-sudo bash install.sh --panel-domain servera.example.com --apps-domain apps.example.com \
-  --email ops@example.com --registry-user <github-user> --registry-token <token>
+VERSION=vX.Y.Z   # the release you chose
+curl -fsSLO https://github.com/tayfunerbilen/servera/releases/download/$VERSION/install.sh
+sudo bash install.sh --version $VERSION --panel-domain servera.example.com \
+  --apps-domain apps.example.com --email ops@example.com
 ```
 
-While the repository is private, `curl` cannot download the release: take `install.sh` from the
-release page while signed in to GitHub and copy it over with `scp`. Or install without any token,
-from an image bundle built on another machine and copied over
+The images come from the public registry (`ghcr.io/tayfunerbilen/servera-*`); `--registry-user` and
+`--registry-token` are only for a private mirror. A server without access to the registry can
+install from an image bundle built on another machine and copied over
 (`--images servera.tar --version vX.Y.Z`, see [Installing](installation.md#servers-without-internet-access-or-a-public-address)).
 
 The installer hardens the host (firewall, unattended security upgrades, SSH keys only), sets up the
