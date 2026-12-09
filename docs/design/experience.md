@@ -403,11 +403,15 @@ brightened on the dark appearance, where they would disappear. Apps from GitHub 
 monochrome GitHub mark.
 
 The second exception is the **AI accent**, where Servera hands work to AI agents (the Agents page
-and its tab): a violet → fuchsia → cyan gradient (`--ai-1`…`--ai-3`, `--ai-gradient` in
-`index.css`), as AI features are recognised by. It stays on surfaces, borders and glows (a soft
-wash behind the page's opening, a slowly turning border around the prompt to copy, tinted icon
-tiles, numbered steps), never on a state dot or a state word, so it is never read as a state. Agent
-badges use each tool's brand colour. The turning border stops for reduced motion.
+and its tab), and it stays quiet, as on the AI pages of companies people trust: a violet → fuchsia →
+cyan gradient (`--ai-1`…`--ai-3`, `--ai-gradient` in `index.css`) that is never a fill. It appears as
+two soft lights drifting slowly behind the page's opening, a thin line of colour travelling along the
+top edge of the prompt to copy, a slow gradient on a few words of the headline, and a small dot (the
+Agents tab, the page's badge). Everything else on the page is the usual neutral surfaces, and its one
+primary action, Copy prompt, is the ordinary black-and-white button. It is never on a state dot or a
+state word, so it is never read as a state; the motion stops for reduced motion. Agents are shown by
+their own square marks on their brand's tile (`assets/agents`). Commands and snippets are highlighted
+with GitHub's syntax colours (`.syn-*`), which are not state colours either.
 
 ### Change
 

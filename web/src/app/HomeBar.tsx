@@ -2,7 +2,7 @@ import * as RD from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ArrowRight, Bot, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings, Sparkles } from 'lucide-react'
+import { ArrowRight, Bot, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Kbd } from '@/components/ui/Kbd'
@@ -87,14 +87,12 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
               className={cn(
                 'relative flex h-11 items-center text-[14px] font-medium transition-colors',
                 'after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:transition-colors',
-                t.active ? (t.ai ? 'text-fg after:[background:var(--ai-gradient)]' : 'text-fg after:bg-fg') : 'text-fg-muted after:bg-transparent hover:text-fg',
+                t.active ? 'text-fg after:bg-fg' : 'text-fg-muted after:bg-transparent hover:text-fg',
               )}
             >
               {t.label}
               {t.ai && (
-                <span aria-hidden className="ai-badge ml-1.5 inline-flex size-4 items-center justify-center rounded-full">
-                  <Sparkles className="size-2.5" />
-                </span>
+                <span aria-hidden className="ai-dot ml-2 size-1.5 rounded-full" />
               )}
               {t.note && (
                 <>

@@ -461,84 +461,129 @@
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* The AI accent (docs/design/experience.md, "Colour"): the one decorative colour, only where
-   Servera hands work to AI agents. A violet → fuchsia → cyan gradient on surfaces, borders and
-   glows, never on a state dot or label, so it is never read as one. */
+/* The AI accent (docs/design/experience.md, "Colour"): only where Servera hands work to AI agents,
+   and quietly: a light that drifts slowly behind the page's opening, a thin line of colour that
+   travels along the prompt's edge, a gradient on a few words. Never a fill, never on a state dot or
+   label, so it is never read as a state. Motion stops for reduced motion. */
 :root {
-  --ai-1: #7c3aed;
-  --ai-2: #d946ef;
-  --ai-3: #06b6d4;
-  --ai-gradient: linear-gradient(120deg, var(--ai-1), var(--ai-2) 50%, var(--ai-3));
+  --ai-1: #7c5cff;
+  --ai-2: #c86bfa;
+  --ai-3: #22b8cf;
+  --ai-gradient: linear-gradient(100deg, var(--ai-1), var(--ai-2) 45%, var(--ai-3));
+  --ai-glow: 0.16;
 }
 [data-theme='dark'] {
-  --ai-1: #a78bfa;
-  --ai-2: #e879f9;
-  --ai-3: #22d3ee;
+  --ai-1: #9d8cff;
+  --ai-2: #d99bff;
+  --ai-3: #5fd4e6;
+  --ai-glow: 0.22;
 }
 .ai-text {
   background: var(--ai-gradient);
+  background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: ai-pan 12s ease-in-out infinite alternate;
 }
-.ai-wash {
-  --ai-wash-strength: 22%;
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ai-1) var(--ai-wash-strength), transparent), transparent 60%),
-    radial-gradient(100% 80% at 100% 0%, color-mix(in srgb, var(--ai-3) calc(var(--ai-wash-strength) - 4%), transparent), transparent 55%),
-    radial-gradient(90% 90% at 60% 120%, color-mix(in srgb, var(--ai-2) calc(var(--ai-wash-strength) - 4%), transparent), transparent 60%),
-    var(--surface-2);
-}
-[data-theme='dark'] .ai-wash {
-  --ai-wash-strength: 30%;
-}
-/* Icon tiles: the colour behind a full-colour icon. */
-.ai-tint-1,
-.ai-tint-2,
-.ai-tint-3 {
-  --ai-tint-strength: 18%;
-}
-[data-theme='dark'] :is(.ai-tint-1, .ai-tint-2, .ai-tint-3) {
-  --ai-tint-strength: 26%;
-}
-.ai-tint-1 { background: color-mix(in srgb, var(--ai-1) var(--ai-tint-strength), transparent); color: var(--ai-1); }
-.ai-tint-2 { background: color-mix(in srgb, var(--ai-2) var(--ai-tint-strength), transparent); color: var(--ai-2); }
-.ai-tint-3 { background: color-mix(in srgb, var(--ai-3) var(--ai-tint-strength), transparent); color: var(--ai-3); }
-.ai-badge {
-  background: var(--ai-gradient);
-  color: #fff;
-}
-@property --ai-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-/* A slowly turning gradient border with a soft glow, for the one thing to copy into an agent. */
-.ai-glow {
+/* The light behind the opening: two soft, blurred lights that drift, on the page's own surface. */
+.ai-aurora {
   position: relative;
   isolation: isolate;
 }
-.ai-glow::before,
-.ai-glow::after {
+.ai-aurora::before,
+.ai-aurora::after {
   content: '';
   position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--ai-angle), var(--ai-1), var(--ai-2), var(--ai-3), var(--ai-1));
-  animation: ai-spin 8s linear infinite;
   z-index: -1;
   pointer-events: none;
+  width: 520px;
+  height: 320px;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: var(--ai-glow);
 }
-.ai-glow::after {
-  filter: blur(18px);
-  opacity: 0.35;
+.ai-aurora::before {
+  top: -140px;
+  left: 8%;
+  background: var(--ai-1);
+  animation: ai-drift 22s ease-in-out infinite alternate;
 }
-@keyframes ai-spin {
-  to { --ai-angle: 360deg; }
+.ai-aurora::after {
+  top: -120px;
+  right: 6%;
+  background: var(--ai-3);
+  animation: ai-drift 26s ease-in-out infinite alternate-reverse;
+}
+/* A thin line of colour travelling along the top edge of what the page is about. */
+.ai-edge {
+  position: relative;
+}
+.ai-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 18px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ai-1), var(--ai-2), var(--ai-3), transparent);
+  background-size: 200% 100%;
+  animation: ai-pan 6s linear infinite;
+  opacity: 0.9;
+}
+.ai-dot {
+  background: var(--ai-gradient);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ai-1) 18%, transparent);
+}
+@keyframes ai-pan {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@keyframes ai-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(60px, 30px, 0) scale(1.15); }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.rise-in {
+  animation: rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-glow::before,
-  .ai-glow::after {
+  .ai-text,
+  .ai-aurora::before,
+  .ai-aurora::after,
+  .ai-edge::before,
+  .rise-in {
     animation: none;
   }
 }
+
+/* Syntax colours for commands and snippets (shell, JSON, Markdown): GitHub's, toned to the theme. */
+:root {
+  --syn-cmd: #8250df;
+  --syn-flag: #0550ae;
+  --syn-str: #0a3069;
+  --syn-url: #116329;
+  --syn-key: #953800;
+  --syn-muted: #6e7781;
+}
+[data-theme='dark'] {
+  --syn-cmd: #d2a8ff;
+  --syn-flag: #79c0ff;
+  --syn-str: #a5d6ff;
+  --syn-url: #7ee787;
+  --syn-key: #ffa657;
+  --syn-muted: #8b949e;
+}
+.syn-cmd { color: var(--syn-cmd); }
+.syn-flag { color: var(--syn-flag); }
+.syn-str { color: var(--syn-str); }
+.syn-url { color: var(--syn-url); }
+.syn-key { color: var(--syn-key); }
+.syn-muted { color: var(--syn-muted); }
+.syn-head { color: var(--syn-cmd); font-weight: 600; }
+
+/* An agent's mark on its tile (features/agents/AgentMark.tsx): a hairline keeps white and black
+   tiles apart from the page in either theme. */
+.agent-mark { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); }
+[data-theme='dark'] .agent-mark { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }

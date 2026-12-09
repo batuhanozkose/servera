@@ -13,7 +13,11 @@ How to write an entry:
 
 ## Unreleased
 
-Nothing yet.
+### Changed
+
+- The Agents page is calmer: the agents' own marks, one prompt to copy, the steps for the agent you
+  pick with highlighted commands, and the details in tooltips. The AI colour is now a light in the
+  background and a line on the prompt's edge, not a fill.
 
 ## v0.1.0-rc.4 (2026-12-09)
 
