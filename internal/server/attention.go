@@ -144,6 +144,9 @@ func databaseImageAttention(in attentionInput) []Attention {
 		return nil
 	}
 	u := in.update
+	if digest == "" && u != nil && u.Image == tag {
+		digest = u.CurrentDigest // deployed before digests were recorded: what its node said it runs
+	}
 	if u != nil && u.Image == tag && digest != "" && u.LatestDigest != digest {
 		change := tag
 		if u.CurrentVersion != "" && u.LatestVersion != "" && u.CurrentVersion != u.LatestVersion {

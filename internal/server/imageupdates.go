@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tayfunerbilen/servera/internal/model"
+	"github.com/tayfunerbilen/servera/internal/protocol"
 )
 
 // Image updates (ADR 0029). A deployment of an image runs it by digest; every six hours the
@@ -29,19 +30,20 @@ type ImageUpdate struct {
 	FoundAt        time.Time `json:"foundAt"`
 }
 
-// imagedDeployment is a running deployment of an image, with its digest.
+// imagedDeployment is a running deployment of an image source.
 type imagedDeployment struct {
 	ServiceID, EnvironmentID uuid.UUID
-	Image                    string // tag@digest
+	NodeID                   *uuid.UUID
+	Image                    string // tag@digest, or the tag alone for one deployed before digests were recorded
 }
 
-// ImagedDeployments are the running deployments that run an image by digest.
+// ImagedDeployments are the running deployments of image sources.
 func (s *Store) ImagedDeployments(ctx context.Context) ([]imagedDeployment, error) {
-	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (d.service_id, d.environment_id) d.service_id, d.environment_id, d.image
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (d.service_id, d.environment_id) d.service_id, d.environment_id, d.node_id, d.image
 		FROM deployments d
 		JOIN services sv ON sv.id = d.service_id AND sv.deleted_at IS NULL
 		JOIN environments e ON e.id = d.environment_id AND e.deleted_at IS NULL
-		WHERE d.status IN ('active', 'crashed')
+		WHERE d.status IN ('active', 'crashed') AND coalesce(d.source->>'image', '') <> '' AND d.image <> ''
 		ORDER BY d.service_id, d.environment_id, d.created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -50,12 +52,10 @@ func (s *Store) ImagedDeployments(ctx context.Context) ([]imagedDeployment, erro
 	var out []imagedDeployment
 	for rows.Next() {
 		var d imagedDeployment
-		if err := rows.Scan(&d.ServiceID, &d.EnvironmentID, &d.Image); err != nil {
+		if err := rows.Scan(&d.ServiceID, &d.EnvironmentID, &d.NodeID, &d.Image); err != nil {
 			return nil, err
 		}
-		if _, digest := splitImage(d.Image); digest != "" {
-			out = append(out, d)
-		}
+		out = append(out, d)
 	}
 	return out, rows.Err()
 }
@@ -143,6 +143,13 @@ func (s *Server) checkImages(ctx context.Context) (int, error) {
 			return found, ctx.Err()
 		}
 		tag, current := splitImage(d.Image)
+		if current == "" {
+			// Deployed before digests were recorded: the node says which image it runs. The
+			// deployment keeps its record (changing it would recreate the container).
+			if current = s.localDigest(ctx, d.NodeID, tag); current == "" {
+				continue
+			}
+		}
 		a, ok := latest[tag]
 		if !ok {
 			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -168,6 +175,21 @@ func (s *Server) checkImages(ctx context.Context) (int, error) {
 		found++
 	}
 	return found, nil
+}
+
+// localDigest asks a node for the registry digest of an image it has; "" when it cannot say (an
+// older agent, an image built there).
+func (s *Server) localDigest(ctx context.Context, nodeID *uuid.UUID, ref string) string {
+	if nodeID == nil {
+		return ""
+	}
+	ictx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var res protocol.InspectImageResult
+	if err := s.hub.RequestOK(ictx, *nodeID, protocol.RequestInspectImage, protocol.InspectImageRequest{Image: ref}, nil, &res); err != nil {
+		return ""
+	}
+	return res.Digest
 }
 
 // GET /projects/{projectID}/image-updates?environment=: the services with a newer image.
@@ -198,7 +220,7 @@ func (s *Server) listImageUpdates(w http.ResponseWriter, r *http.Request) {
 		if tag != u.Image || digest == u.LatestDigest {
 			continue
 		}
-		if digest != u.CurrentDigest {
+		if digest != "" && digest != u.CurrentDigest {
 			u.CurrentDigest, u.CurrentVersion = digest, ""
 		}
 		out = append(out, u)

@@ -217,6 +217,7 @@ How to write an entry:
 - Everyone signs in once more after upgrading: the session cookie has a new name over HTTPS.
 - From the 0.1.0 release candidates, run the installer again instead of `upgrade.sh`: their upgrade
   script cannot take over the new stack definition.
-- Running services keep the image they run. The next deployment of each records its digest, and
-  for a database the image it already runs. The first check, a few minutes after the upgrade,
-  shows which databases are behind their tag; take those updates when it suits you.
+- Running services keep the image they run; their next deployment records its digest (a
+  database's, the image it already runs). The first check, a few minutes after the upgrade, asks
+  each server which image its services run and shows which are behind their tag; take those
+  updates when it suits you.

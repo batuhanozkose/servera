@@ -40,7 +40,8 @@ export function ImageUpdate({ ctx }: { ctx: ServicePanelContext }) {
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
-  const running = deployment?.status === 'active' ? deployment.source.digest : undefined
+  // A deployment from before digests were recorded: what its node said it runs.
+  const running = deployment?.status === 'active' ? (deployment.source.digest ?? update?.currentDigest) : undefined
   if (!running && !update) return null
   const change =
     update && update.currentVersion && update.latestVersion && update.currentVersion !== update.latestVersion

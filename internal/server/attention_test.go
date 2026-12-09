@@ -136,6 +136,10 @@ func TestDatabaseImageAttention(t *testing.T) {
 	if len(got) != 1 || got[0].Title != "A newer image is available" || !strings.Contains(got[0].Detail, "8.4.7 → 8.4.8") || got[0].Section != "database" {
 		t.Fatalf("update: %+v", got)
 	}
+	// Deployed before digests were recorded: the node's answer stands in.
+	if got := serviceAttention(attentionInput{service: db, image: "mysql:8.4", update: up, now: day("2026-12-09")}); len(got) != 1 {
+		t.Errorf("tag only: %+v", got)
+	}
 	// Taken already: what runs is the newest.
 	if got := serviceAttention(attentionInput{service: db, image: "mysql:8.4@" + next, update: up, now: day("2026-12-09")}); len(got) != 0 {
 		t.Errorf("taken: %+v", got)
