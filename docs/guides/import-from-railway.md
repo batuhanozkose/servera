@@ -210,6 +210,8 @@ A generated domain outside the main environment gets the environment's name:
 
 ## What is not imported (the plan tells you)
 
+- **Code deployed with `railway up`**: a service that Railway built from a local directory, not from
+  a repository or an image, has no source Railway's API can give out (see below).
 - **Volume files of apps** (not databases): Railway's API cannot read them. Copy them with
   `railway ssh` (it needs an SSH key registered on the Railway account) and `tar`, before switching.
 - **Sealed variables**: Railway never reveals them; set them again in Servera.
@@ -227,6 +229,31 @@ A generated domain outside the main environment gets the environment's name:
   conversion offer, volume size and usage alerts. Servera's database templates pin their images and
   take a daily backup of every database (14 days), which covers Railway's daily and weekly volume
   backup schedules.
+
+### Services deployed with `railway up`
+
+The plan warns "no source (CLI uploads cannot be imported); connect a repository or image" for such a
+service. Everything else about it comes over: its variables, domains, health check, build settings
+(Dockerfile path, Railpack) and its databases with their data. On the canvas its card reads **No
+source yet**; it is not deployed, and the Moving from Railway panel waits for it before the switch.
+
+Give it its code in one of three ways, then check it on its generated address as usual:
+
+- **From the directory you deployed on Railway**, the way `railway up` did:
+
+  ```bash
+  servera link     # pick the project, environment and service
+  servera up
+  ```
+
+- **With your AI agent**: ask it to deploy the directory to the service; it uses the MCP tool
+  `deploy-directory` ([AI agents](agents.md)).
+- **From a repository**: push the code to GitHub and choose the repository under the service's
+  **Settings → Source**. Servera then deploys every push to its branch, which Railway did not do for
+  this service.
+
+To avoid the step, connect the service to a repository on Railway before importing; the import then
+takes the repository and its branch like any other service.
 
 ## Note on Railway config files
 
