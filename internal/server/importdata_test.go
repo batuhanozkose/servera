@@ -34,3 +34,18 @@ func TestSourceURL(t *testing.T) {
 		t.Error("redis URL without a password")
 	}
 }
+
+func TestSourceURLMySQL(t *testing.T) {
+	got := sourceURL("mysql", map[string]string{"MYSQL_ROOT_PASSWORD": "p@ss/w:rd#1", "MYSQLUSER": "someone"}, "x.proxy.rlwy.net", 3306)
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, _ := u.User.Password()
+	if u.Scheme != "mysql" || u.User.Username() != "root" || pass != "p@ss/w:rd#1" || u.Host != "x.proxy.rlwy.net:3306" {
+		t.Errorf("got %s", got)
+	}
+	if sourceURL("mysql", map[string]string{}, "h", 1) != "" {
+		t.Error("a missing root password must give no URL")
+	}
+}

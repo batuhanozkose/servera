@@ -95,14 +95,15 @@ matters.
 
 ### During the import (recommended)
 
-With **Copy the database data too**, for each Postgres, MongoDB and Redis database Servera:
+With **Copy the database data too**, for each Postgres, MySQL, MariaDB, MongoDB and Redis database
+Servera:
 
 1. waits until its own copy of the database runs;
 2. adds a TCP proxy to the Railway database through Railway's API (an environment patch committed
    without redeploying anything), unless one exists already;
 3. copies the database into Servera after a safety backup of the target, with the user, password and
-   database name the import carried over: Postgres and MongoDB stream a dump over TLS
-   (`sslmode=require` for Postgres); Redis is copied by **replication**: the Servera Valkey becomes a
+   database name the import carried over: Postgres, MySQL, MariaDB and MongoDB stream a dump over TLS
+   (`sslmode=require` for Postgres; MySQL and MariaDB see [below](#mysql-and-mariadb)); Redis is copied by **replication**: the Servera Valkey becomes a
    replica of the Railway Redis, takes a full copy (every key type, with its expiry) and is detached
    again. Railway's Redis 8 writes a newer snapshot format than Valkey reads by default, so the copy
    relaxes Valkey's `rdb-version-check` for its duration only. Railway's Redis proxy is plain TCP, as
@@ -115,15 +116,17 @@ Progress is written to the database service's deployment log. The connection URL
 memory during the copy; it is never stored or logged. While the proxy exists (usually under a minute),
 the Railway database is reachable from the internet with its password.
 
-Every copy ends with a verification: the rows of each table (Postgres; partitions counted once), the
+Every copy ends with a verification: the rows of each table (Postgres, partitions counted once; MySQL
+and MariaDB), the
 documents of each collection (MongoDB) or the keys (Redis), counted on Railway and here. The counts are
 in the database's deployment log and on the Moving from Railway panel. A source that is still being
 written to can differ by the writes made during the copy; the cutover's pause avoids that.
 
 ### By hand, from a connection URL
 
-For Postgres, MongoDB and Redis services, Servera can pull the whole database from a connection URL
-(`redis://default:…@host:port` for Redis):
+For Postgres, MySQL, MariaDB, MongoDB and Redis services, Servera can pull the whole database from a
+connection URL (`redis://default:…@host:port` for Redis, `mysql://root:…@host:port` for MySQL and
+MariaDB):
 
 ```
 POST /api/v1/services/{id}/import-data?environment={env}
@@ -139,6 +142,26 @@ the whole dump has arrived, so a failure anywhere leaves the target exactly as i
 already has the schema (an app's migrations ran first) is fine. The source URL is passed as an environment variable of the
 command, never logged or stored. Stop writes on the source (or accept that later writes are not copied)
 and repeat the import right before switching DNS.
+
+### MySQL and MariaDB
+
+A MySQL or MariaDB copy takes **every database** of the source (the system schemas aside: `mysql`,
+`sys`, `information_schema`, `performance_schema`) with its routines, triggers and events, signing in
+as `root` with the password the import carried over:
+
+1. The connection must be encrypted. MySQL always offers TLS; MariaDB does from 11.4. A source that
+   does not is refused before anything is copied.
+2. The whole dump (`mysqldump --single-transaction`, a consistent snapshot of InnoDB tables) is written
+   to a file in the target container first. MySQL cannot drop and create databases inside a
+   transaction, so this is what keeps a source that fails half-way from touching the target.
+3. Only then are the target's own databases dropped and the dump loaded (without writing the target's
+   binary log).
+4. Accounts other than `root` are **not** copied, as their password formats differ between releases
+   and between MySQL and MariaDB: the log lists them, so you can create them again. An app that signs
+   in as `root` (Railway's `MYSQL_URL`) needs nothing.
+
+The copy goes MySQL to MySQL and MariaDB to MariaDB, as the import maps them; a newer release on the
+Servera side (Railway's `mysql:8` to MySQL 9.7) is fine, as the copy is logical.
 
 Volume files of non-database services still have to be copied by hand (for example
 `railway ssh` + `tar`), an automated volume copy is planned.
@@ -170,7 +193,7 @@ A generated domain outside the main environment gets the environment's name:
 |---|---|
 | GitHub source (repo, branch, root directory, watch paths) | repository source, auto-deploy on |
 | Docker image | image source |
-| Postgres / Redis / MySQL / MariaDB / Mongo template images | Servera database templates (Servera's PostgreSQL 18, Valkey 9 with its modules, MySQL 9.7, MariaDB 12.3, MongoDB 8) with the **same user names, passwords and database names**, so connection strings stay valid. A MariaDB stays MariaDB: MySQL cannot open its data. Data is copied for Postgres, Redis and MongoDB; MySQL and MariaDB data copying is next (until then, dump and restore it) |
+| Postgres / Redis / MySQL / MariaDB / Mongo template images | Servera database templates (Servera's PostgreSQL 18, Valkey 9 with its modules, MongoDB 8; MySQL and MariaDB keep their series: `mysql:8` becomes MySQL 8.4, `mysql:9` MySQL 9.7, `mariadb:11` MariaDB 11.8) with the **same user names, passwords and database names**, so connection strings stay valid. A MariaDB stays MariaDB: MySQL cannot open its data. Data is copied for all of them ([MySQL and MariaDB](#mysql-and-mariadb): accounts other than root are listed, not copied) |
 | Builder `RAILPACK` / `DOCKERFILE` (+ path) / `NIXPACKS` | Railpack / Dockerfile / Railpack (with a warning) |
 | `RAILWAY_DOCKERFILE_PATH` variable | Dockerfile build with that path (Railway uses it whatever the builder setting says) |
 | Build, start and pre-deploy commands | same (multiple pre-deploy commands are joined with `&&`) |

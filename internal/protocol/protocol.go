@@ -495,6 +495,8 @@ type PGCluster struct {
 
 type ImportDBResult struct {
 	Counts []ImportCount `json:"counts"`
+	// Warnings are what the copy left out or could not do, for the import log.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type ImportCount struct {

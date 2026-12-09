@@ -53,3 +53,22 @@ func TestMySQLVersionOf(t *testing.T) {
 		t.Fatal("LTS steps")
 	}
 }
+
+func TestImportSeries(t *testing.T) {
+	my, _ := templateByKey("mysql")
+	ma, _ := templateByKey("mariadb")
+	for _, c := range []struct {
+		t     Template
+		image string
+		want  string
+	}{
+		{my, "mysql:8", "8.4"}, {my, "mysql:8.0.36", "8.4"}, {my, "mysql:9.1", "9.7"}, {my, "mysql", "9.7"},
+		{my, "mysql:latest", "9.7"}, {my, "mysql:5.7", "8.4"}, {my, "docker.io/library/mysql:8@sha256:abc", "8.4"},
+		{my, "registry:5000/mysql", "9.7"}, {ma, "mariadb:10.6", "10.11"}, {ma, "mariadb:11", "11.8"},
+		{ma, "mariadb:lts", "12.3"}, {ma, "mariadb:13", "12.3"},
+	} {
+		if got := importSeries(c.t, c.image); got != c.want {
+			t.Errorf("%s: %s, want %s", c.image, got, c.want)
+		}
+	}
+}

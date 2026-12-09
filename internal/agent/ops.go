@@ -206,7 +206,10 @@ func dumpCommand(engine string) ([]string, error) {
 		// it consistent (-X fetch), as one gzipped tar on stdout.
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup -h 127.0.0.1 -U "$POSTGRES_USER" -D - -Ft -X fetch -z --checkpoint=fast`}, nil
 	case "mysql":
-		return []string{"sh", "-c", mysqlTools + `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLDUMP" -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --databases "$MYSQL_DATABASE" | gzip`}, nil
+		// Every database but the system schemas, not only MYSQL_DATABASE: an app may create its
+		// own, and a copy from another server replaces them all. bash for pipefail: a dump that
+		// fails must fail the backup, not leave a short file.
+		return []string{"bash", "-c", mysqlDumpScript}, nil
 	case "mongo":
 		return []string{"sh", "-c", `mongodump --quiet --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
 	case "redis":
@@ -214,6 +217,24 @@ func dumpCommand(engine string) ([]string, error) {
 	}
 	return nil, fmt.Errorf("backups are not supported for %q", engine)
 }
+
+// mysqlDumpScript dumps every database of a MySQL or MariaDB server but the system schemas, with
+// their routines, triggers and events, gzipped on stdout.
+const mysqlDumpScript = `set -e -o pipefail
+` + mysqlTools + `
+list=$(MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root -N -B -r -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','sys','information_schema','performance_schema') ORDER BY 1")
+if [ -z "$list" ]; then printf '' | gzip; exit 0; fi
+mapfile -t dbs <<<"$list"
+# MySQL with GTIDs on (9.x by default) would write the server's GTID set into the dump, which the
+# same server then refuses to take back: a backup must restore where it was taken.
+gtid=(); if ! "$MYSQL" --version | grep -qi mariadb; then gtid=(--set-gtid-purged=OFF); fi
+MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLDUMP" -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" --databases "${dbs[@]}" | gzip
+`
+
+// mysqlStripGTID drops the GTID set older MySQL backups carry (taken with GTIDs on), which a server
+// that has executed those transactions refuses; nothing else in a dump is changed. A set of several
+// servers spans lines (",\n"), so the statement is skipped up to its semicolon.
+const mysqlStripGTID = `awk '/^SET @@GLOBAL.GTID_PURGED=/ { skip = 1 } skip { if (/;$/) skip = 0; next } { print }'`
 
 // mysqlTools finds the client tools of the image, MySQL's or MariaDB's (MariaDB 11 and later ship
 // no mysql* names), as $MYSQL, $MYSQLDUMP and $MYSQLADMIN.
@@ -224,7 +245,7 @@ func restoreCommand(engine string) ([]string, error) {
 	case "postgres":
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
 	case "mysql":
-		return []string{"sh", "-c", mysqlTools + `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`}, nil
+		return []string{"sh", "-c", mysqlTools + `gunzip | ` + mysqlStripGTID + ` | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`}, nil
 	case "mongo":
 		return []string{"sh", "-c", `mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
 	}
@@ -471,6 +492,9 @@ func importCommand(engine string) ([]string, error) {
 	case "mongo":
 		// bash: the image's sh (dash) has no pipefail, and a failed dump must not look like a copy.
 		return []string{"bash", "-c", mongoImportScript}, nil
+	case "mysql":
+		// bash: pipefail and arrays (database names may hold spaces).
+		return []string{"bash", "-c", mysqlImportScript}, nil
 	case "redis":
 		// Replication, not a dump: the target becomes a replica of the source, takes a full copy
 		// (every type, with its TTL), and is detached again. A newer Redis writes a newer RDB
@@ -510,6 +534,43 @@ tab=$(printf '\t'); src=$(mktemp); tgt=$(mktemp)
 PGOPTIONS='-c statement_timeout=300000' psql "$SOURCE_URL" -X -At -F "$tab" -c "$q" >"$src" 2>/dev/null || : >"$src"
 t -X -At -F "$tab" -c "$q" >"$tgt" 2>/dev/null || : >"$tgt"
 counts "$src" "$tgt"; rm -f "$src" "$tgt"
+`
+
+// mysqlImportScript copies every database of a MySQL or MariaDB source (the system schemas
+// aside) with its routines, triggers and events. DDL is not transactional in MySQL, so the dump
+// is taken whole into a file first: a source that fails half-way leaves the target as it was. Only
+// then are the target's own databases dropped and the dump loaded. The connection must be
+// encrypted (MySQL always offers TLS; MariaDB does from 11.4). Accounts are not copied: they are
+// listed as warnings (the root password is the service's own variable, which the import keeps).
+// Then the rows of every table are counted on both sides.
+const mysqlImportScript = `set -e -o pipefail
+` + mysqlTools + `
+if "$MYSQL" --version | grep -qi mariadb; then tls=(--ssl --skip-ssl-verify-server-cert); gtid=(); else tls=(--ssl-mode=REQUIRED); gtid=(--set-gtid-purged=OFF); fi
+conn=(--protocol=TCP -h "$SOURCE_HOST" -P "$SOURCE_PORT" -u "$SOURCE_USER" "${tls[@]}")
+src() { local bin=$1; shift; MYSQL_PWD="$SOURCE_PASSWORD" "$bin" "${conn[@]}" "$@"; }
+tgt() { local bin=$1; shift; MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$bin" --protocol=TCP -h 127.0.0.1 -u root "$@"; }
+system="'mysql','sys','information_schema','performance_schema'"
+cipher=$(src "$MYSQL" -N -B -e "SHOW SESSION STATUS LIKE 'Ssl_cipher'" | cut -f2)
+if [ -z "$cipher" ]; then echo "the source offers no encrypted connection (MariaDB before 11.4 needs TLS set up); nothing was copied" >&2; exit 1; fi
+list=$(src "$MYSQL" -N -B -r -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ($system) ORDER BY 1")
+if [ -z "$list" ]; then echo "the source has no databases to copy" >&2; exit 1; fi
+mapfile -t dbs <<<"$list"
+dump=$(mktemp); trap 'rm -f "$dump"' EXIT
+src "$MYSQLDUMP" --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" --databases "${dbs[@]}" | gzip -1 >"$dump"
+drops=$(tgt "$MYSQL" -N -B -r -e "SELECT CONCAT('DROP DATABASE ', CHAR(96), REPLACE(schema_name, CHAR(96), CONCAT(CHAR(96), CHAR(96))), CHAR(96), ';') FROM information_schema.schemata WHERE schema_name NOT IN ($system)")
+{ echo "SET SESSION sql_log_bin = 0;"; printf '%s\n' "$drops"; gunzip -c "$dump"; } | tgt "$MYSQL" --max-allowed-packet=1G
+users=$(src "$MYSQL" -N -B -r -e "SELECT GROUP_CONCAT(CONCAT(user, '@', host) ORDER BY user SEPARATOR ', ') FROM mysql.user WHERE user NOT IN ('root', '', 'mysql.sys', 'mysql.session', 'mysql.infoschema', 'mariadb.sys', 'healthcheck')" 2>/dev/null || true)
+if [ -n "$users" ] && [ "$users" != NULL ]; then printf 'warn\tAccounts other than root are not copied: %s. Create them on this database if an app signs in with them.\n' "$users"; fi
+# Verification: exact row counts of every table on both sides (a slow source only skips it).
+counts() { awk -F'\t' 'FILENAME == ARGV[1] { s[$1] = $2; next } { seen[$1] = 1; print "count\t" $1 "\t" (($1 in s) ? s[$1] : -1) "\t" $2 } END { for (k in s) if (!(k in seen)) print "count\t" k "\t" s[k] "\t-1" }' "$1" "$2"; }
+q="SET SESSION group_concat_max_len = 67108864; SELECT GROUP_CONCAT(CONCAT('SELECT ', QUOTE(CONCAT(table_schema, '.', table_name)), ', COUNT(*) FROM ', CHAR(96), REPLACE(table_schema, CHAR(96), CONCAT(CHAR(96), CHAR(96))), CHAR(96), '.', CHAR(96), REPLACE(table_name, CHAR(96), CONCAT(CHAR(96), CHAR(96))), CHAR(96)) ORDER BY table_schema, table_name SEPARATOR ' UNION ALL ') FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ($system)"
+s=$(mktemp); t=$(mktemp); trap 'rm -f "$dump" "$s" "$t"' EXIT
+uq=$(src "$MYSQL" -N -B -r -e "$q" 2>/dev/null || true)
+to=(); if command -v timeout >/dev/null; then to=(timeout 900); fi
+if [ -n "$uq" ] && [ "$uq" != NULL ]; then MYSQL_PWD="$SOURCE_PASSWORD" "${to[@]}" "$MYSQL" "${conn[@]}" -N -B -r -e "$uq" >"$s" 2>/dev/null || : >"$s"; fi
+uq=$(tgt "$MYSQL" -N -B -r -e "$q" 2>/dev/null || true)
+if [ -n "$uq" ] && [ "$uq" != NULL ]; then tgt "$MYSQL" -N -B -r -e "$uq" >"$t" 2>/dev/null || : >"$t"; fi
+counts "$s" "$t"
 `
 
 // mongoImportScript copies every database of the source (mongorestore --drop replaces each
@@ -562,13 +623,17 @@ func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) (*
 		return nil, err
 	}
 	env := []string{"SOURCE_URL=" + req.SourceURL}
-	if req.Engine == "redis" {
+	if req.Engine == "redis" || req.Engine == "mysql" {
 		u, err := url.Parse(req.SourceURL)
-		if err != nil || u.Hostname() == "" || u.Port() == "" {
-			return nil, errors.New("the Redis source address is not valid")
+		if err != nil || u.Hostname() == "" {
+			return nil, errors.New("the source address is not valid")
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"redis": "6379", "mysql": "3306"}[req.Engine]
 		}
 		pass, _ := u.User.Password()
-		env = []string{"SOURCE_HOST=" + u.Hostname(), "SOURCE_PORT=" + u.Port(), "SOURCE_USER=" + u.User.Username(), "SOURCE_PASSWORD=" + pass}
+		env = []string{"SOURCE_HOST=" + u.Hostname(), "SOURCE_PORT=" + port, "SOURCE_USER=" + u.User.Username(), "SOURCE_PASSWORD=" + pass}
 	}
 	ex, err := r.docker.ExecCreate(ctx, req.Container, client.ExecCreateOptions{
 		Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: env,
@@ -599,7 +664,7 @@ func (r *Runtime) ImportDB(ctx context.Context, req protocol.ImportDBRequest) (*
 		}
 		return nil, errors.New(redactURL(msg))
 	}
-	return &protocol.ImportDBResult{Counts: parseImportCounts(stdout.String())}, nil
+	return &protocol.ImportDBResult{Counts: parseImportCounts(stdout.String()), Warnings: parseImportWarnings(stdout.String())}, nil
 }
 
 // importError keeps what explains a failed import: PostgreSQL's notices and their details
@@ -615,6 +680,17 @@ func importError(stderr string) string {
 		keep = append(keep, line)
 	}
 	return strings.Join(keep, " ")
+}
+
+// parseImportWarnings reads the "warn<TAB>text" lines the import scripts print.
+func parseImportWarnings(out string) []string {
+	var warns []string
+	for _, line := range strings.Split(out, "\n") {
+		if text, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "warn\t"); ok && text != "" {
+			warns = append(warns, text)
+		}
+	}
+	return warns
 }
 
 // parseImportCounts reads the "count<TAB>name<TAB>source<TAB>target" lines the import scripts

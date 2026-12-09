@@ -69,8 +69,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   deploy, in `servera.ts` too); ✅ rebuilds (image family, major upgrade, collation) with verification,
   Roll Back and Finish, and image updates; ✅ custom images with compatibility checks; ✅ Valkey bundle with data checks; ✅ MySQL and MariaDB LTS releases with in-place upgrades and data checks; ○ MongoDB
   versions
-- ✅ Moving from Railway: the move kept with the project, verified data copies (rows counted on both
-  sides), a guided cutover (pause Railway's apps, last copy, DNS through Cloudflare, certificates)
+- ✅ Moving from Railway: the move kept with the project, verified data copies of Postgres, MySQL,
+  MariaDB, Redis and MongoDB (rows counted on both sides), a guided cutover (pause Railway's apps, last copy, DNS through Cloudflare, certificates)
   with Move Back ([ADR 0025](adr/0025-moving-from-railway.md)); ○ continuous replication until the
   switch for large databases; ○ automated volume copy of apps
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,

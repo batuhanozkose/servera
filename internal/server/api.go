@@ -1850,8 +1850,8 @@ func (s *Server) importData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	engine := engineOf(sv.Template)
-	if engine != "postgres" && engine != "mongo" && engine != "redis" {
-		writeError(w, http.StatusUnprocessableEntity, "data import is available for Postgres, MongoDB and Redis services")
+	if engine != "postgres" && engine != "mysql" && engine != "mongo" && engine != "redis" {
+		writeError(w, http.StatusUnprocessableEntity, "data import is available for Postgres, MySQL, MariaDB, MongoDB and Redis services")
 		return
 	}
 	if !strings.Contains(in.SourceURL, "://") {

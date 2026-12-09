@@ -27,3 +27,10 @@ func TestImportError(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestParseImportWarnings(t *testing.T) {
+	got := parseImportWarnings("count\tapp.t\t1\t1\nwarn\tAccounts other than root are not copied: app@%.\r\nwarn\t\nwarnings\n")
+	if len(got) != 1 || got[0] != "Accounts other than root are not copied: app@%." {
+		t.Errorf("got %q", got)
+	}
+}

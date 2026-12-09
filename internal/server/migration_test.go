@@ -52,8 +52,8 @@ func TestNewMigration(t *testing.T) {
 	for _, s := range p.Services {
 		engines = append(engines, s.Name+":"+s.Engine)
 	}
-	if got := strings.Join(engines, ","); got != "web:,Postgres:postgres,MySQL:" {
-		t.Errorf("engines: %s (MySQL data is not copied yet)", got)
+	if got := strings.Join(engines, ","); got != "web:,Postgres:postgres,MySQL:mysql" {
+		t.Errorf("engines: %s", got)
 	}
 	if d := m.Environments[1]; d.EnvironmentID != dev.ID || len(d.Services) != 1 || d.Services[0].ServiceID != web.ID {
 		t.Errorf("development: %+v", d)

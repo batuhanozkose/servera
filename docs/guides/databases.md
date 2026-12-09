@@ -147,6 +147,10 @@ Settings → Database → **Version** shows the release and offers the next LTS 
 when it first opens it (MariaDB's system tables through `MARIADB_AUTO_UPGRADE`). There is no way
 back from an upgrade: to undo one, restore the backup into a new database.
 
+Check an upgrade's release notes for what it removes before you take it: MySQL 9.7 has no `MD5()` or
+`SHA1()` functions any more, for example, so an app that calls them in SQL fails on it. This is why an
+import from Railway keeps the series it ran (Railway's `mysql:8` becomes MySQL 8.4).
+
 Before a deployment stops the database for another image, Servera reads which server last opened
 the data (MySQL's `mysql_upgrade_history`, MariaDB's `mariadb_upgrade_info`) and refuses, with the
 database left running:

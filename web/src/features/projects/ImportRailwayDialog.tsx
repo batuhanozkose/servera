@@ -312,7 +312,7 @@ export function ImportRailwayDialog({ open, onOpenChange }: { open: boolean; onO
                   onChange={(e) => setCopyData(e.target.checked)}
                 />
                 <span>
-                  Copy the database data too (Postgres, MongoDB, Redis)
+                  Copy the database data too (Postgres, MySQL, MariaDB, MongoDB, Redis)
                   <span className="block text-xs text-fg-muted">
                     Servera opens a temporary TCP proxy on each Railway database, copies the data (Postgres and
                     MongoDB over an encrypted connection, Redis by replication), and removes the proxy again. While it

@@ -384,6 +384,13 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 			if t == "postgres" {
 				to = "Servera's PostgreSQL " + pgLatest
 			}
+			if t == "mysql" || t == "mariadb" {
+				// The same series as on Railway: a newer one can drop what apps use (MySQL 9
+				// removed MD5() and SHA1()); upgrading later is one checked step.
+				v := importSeries(tpl, rs.Source.Image)
+				sp.Config.Source.Image = t + ":" + v
+				to = tpl.Name + " " + v
+			}
 			sp.Warnings = append(sp.Warnings, fmt.Sprintf("Railway image %s mapped to %s", rs.Source.Image, to))
 		} else {
 			sp.Config.Source = model.SourceConfig{Type: model.SourceImage, Image: rs.Source.Image}
@@ -788,7 +795,7 @@ type importRequest struct {
 	EnvironmentID string `json:"environmentId,omitempty"`
 	// Deploy deploys every imported service right away, databases first (default true).
 	Deploy *bool `json:"deploy,omitempty"`
-	// CopyData also copies Postgres, MongoDB and Redis data from Railway, through a temporary TCP
+	// CopyData also copies database data (Postgres, MySQL, MongoDB, Redis) from Railway, through a temporary TCP
 	// proxy that Servera opens on Railway and removes afterwards (opt-in: it changes the
 	// Railway project for a few minutes).
 	CopyData bool `json:"copyData,omitempty"`
@@ -935,7 +942,7 @@ func newMigration(railwayProjectID string, plan *ImportPlan, res *ImportResult, 
 				continue
 			}
 			ms := MigrationService{RailwayID: sp.RailwayID, ServiceID: sv.ID, Name: sv.Name, Kind: sp.Kind}
-			if e := engineOf(sp.Template); sp.Kind == "database" && (e == "postgres" || e == "mongo" || e == "redis") {
+			if e := engineOf(sp.Template); sp.Kind == "database" && (e == "postgres" || e == "mysql" || e == "mongo" || e == "redis") {
 				ms.Engine = e
 			}
 			me.Services = append(me.Services, ms)
@@ -943,4 +950,35 @@ func newMigration(railwayProjectID string, plan *ImportPlan, res *ImportResult, 
 		m.Environments = append(m.Environments, me)
 	}
 	return m
+}
+
+// importSeries is the offered version of a MySQL or MariaDB template nearest to an image's tag:
+// the newest of the same major (mysql:8 is 8.4, mariadb:10.6 is 10.11), else the oldest offered
+// for an older major and the newest for a newer one or a tag without a version.
+func importSeries(t Template, image string) string {
+	tag := ""
+	image = strings.SplitN(image, "@", 2)[0] // a digest is not the tag
+	if i := strings.LastIndex(image, ":"); i >= 0 && !strings.Contains(image[i:], "/") {
+		tag = image[i+1:]
+	}
+	major := func(v string) int {
+		n, err := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+		if err != nil {
+			return -1
+		}
+		return n
+	}
+	want := major(tag)
+	if want < 0 {
+		return t.Versions[0]
+	}
+	for _, v := range t.Versions {
+		if major(v) == want {
+			return v
+		}
+	}
+	if want < major(t.Versions[len(t.Versions)-1]) {
+		return t.Versions[len(t.Versions)-1]
+	}
+	return t.Versions[0]
 }

@@ -15,6 +15,10 @@ How to write an entry:
 
 ### Added
 
+- Copying **MySQL and MariaDB data** from Railway (Copy the database data too) or from any
+  connection URL: every database with its routines, triggers and events, over TLS, verified row by
+  row. The target is changed only once the source's whole dump has arrived. Accounts other than
+  `root` are listed in the log, not copied.
 - An **Agents** page: a prompt to paste into Claude Code, Cursor, Codex or any agent that has it
   install the CLI, ask you to approve its sign-in and deploy your project; the same steps by hand
   for each agent; tokens for agents without a browser; what to put in a repository
@@ -86,6 +90,9 @@ How to write an entry:
 
 ### Changed
 
+- Importing from Railway keeps a MySQL or MariaDB database on the series it ran (`mysql:8`
+  becomes MySQL 8.4, not 9.7, which removed `MD5()` and `SHA1()`).
+- MySQL and MariaDB backups hold every database of the server, not only `MYSQL_DATABASE`.
 - The database browser's read-only mode also refuses transaction control, `SET`, `COPY`, psql's
   backslash commands and Redis scripts (`EVAL`, `FCALL`); turn on Allow Writes to run them.
 - A project with a failed service says "1 failed" (it said "1 needs attention"), and the Projects
@@ -116,6 +123,8 @@ How to write an entry:
 
 ### Fixed
 
+- Restoring a MySQL 9.7 backup failed with "GTID_PURGED cannot be changed"; existing backups
+  restore too.
 - A service could be given the storage gateway's host name (`s3.<base domain>`) as a custom domain
   and receive the buckets' traffic; Servera's own host names are now refused.
 - Project-limited tokens could list Railway projects and build import plans; they are refused,

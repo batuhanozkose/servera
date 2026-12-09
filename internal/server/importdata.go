@@ -21,7 +21,7 @@ import (
 // API, streams the database into Servera over TLS, and removes the proxy again, whatever
 // happens. The token lives in memory for the duration of the copy only.
 
-// startImportDataCopy starts the copy of every Postgres, MongoDB and Redis database of the move,
+// startImportDataCopy starts the copy of every Postgres, MySQL, MongoDB and Redis database of the move,
 // in every environment, and returns their names.
 func (s *Server) startImportDataCopy(token string, m *Migration) []string {
 	var names []string
@@ -91,7 +91,7 @@ func (s *Server) copyService(ctx context.Context, c *railwayClient, projectID uu
 }
 
 func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID, rwServiceID string, sv Service, envID uuid.UUID, engine string) ([]protocol.ImportCount, error) {
-	port := map[string]int{"postgres": 5432, "mongo": 27017, "redis": 6379}[engine]
+	port := map[string]int{"postgres": 5432, "mongo": 27017, "redis": 6379, "mysql": 3306}[engine]
 	s.importLog(ctx, sv, envID, "Waiting for %s to run before copying its data from Railway", sv.Name)
 	dep, err := s.waitActive(ctx, sv.ID, envID, 15*time.Minute)
 	if err != nil {
@@ -146,6 +146,9 @@ func (s *Server) copyFromRailway(ctx context.Context, c *railwayClient, rwEnvID,
 	if line := countsSummary(engine, res.Counts); line != "" {
 		s.importLog(ctx, sv, envID, "%s", line)
 	}
+	for _, w := range res.Warnings {
+		s.importLog(ctx, sv, envID, "⚠ %s", w)
+	}
 	if names := s.redeployReferencing(ctx, sv, envID, "data-import"); len(names) > 0 {
 		s.importLog(ctx, sv, envID, "Restarting the services that use it: %v", names)
 	}
@@ -157,8 +160,8 @@ func countsSummary(engine string, counts []protocol.ImportCount) string {
 	if len(counts) == 0 {
 		return ""
 	}
-	unit := map[string]string{"postgres": "table", "mongo": "collection", "redis": "database"}[engine]
-	items := map[string]string{"postgres": "row", "mongo": "document", "redis": "key"}[engine]
+	unit := map[string]string{"postgres": "table", "mysql": "table", "mongo": "collection", "redis": "database"}[engine]
+	items := map[string]string{"postgres": "row", "mysql": "row", "mongo": "document", "redis": "key"}[engine]
 	var total int64
 	var differ []string
 	unknown := 0
@@ -215,6 +218,13 @@ func sourceURL(engine string, env map[string]string, host string, port int) stri
 			user = "default"
 		}
 		return (&url.URL{Scheme: "redis", User: url.UserPassword(user, pass), Host: addr}).String()
+	case "mysql":
+		// Railway's MySQL signs in as root with the password the import keeps.
+		pass := env["MYSQL_ROOT_PASSWORD"]
+		if pass == "" {
+			return ""
+		}
+		return (&url.URL{Scheme: "mysql", User: url.UserPassword("root", pass), Host: addr, Path: "/"}).String()
 	case "mongo":
 		user, pass := env["MONGO_INITDB_ROOT_USERNAME"], env["MONGO_INITDB_ROOT_PASSWORD"]
 		if user == "" || pass == "" {

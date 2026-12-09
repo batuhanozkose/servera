@@ -28,7 +28,7 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
   Python, Go and Java ([ADR 0028](docs/adr/0028-stable-service-addresses.md)).
 - **Domains with automatic TLS**, optionally set up through Cloudflare's API.
 - **Move from Railway**: import a project with its services, variables and domains, and copy its
-  Postgres, Redis and MongoDB data (MySQL's is next).
+  Postgres, MySQL, MariaDB, Redis and MongoDB data.
 - **Several servers**: add nodes over an encrypted mesh; services find each other by name wherever
   they run.
 - **Made for AI agents**: a CLI and an MCP server whose tools are named like Railway's, so Claude

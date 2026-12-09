@@ -122,7 +122,7 @@ func (r *Runtime) RestoreDrill(ctx context.Context, backupDir string, req protoc
 	defer f.Close()
 	restore := map[string]string{
 		"postgres": `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U drill -d drill --no-owner --no-privileges --single-transaction --exit-on-error`,
-		"mysql":    mysqlTools + `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`,
+		"mysql":    mysqlTools + `gunzip | ` + mysqlStripGTID + ` | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`,
 		"mongo":    `mongorestore --quiet --archive --gzip -u drill -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`,
 		"redis":    `cat > /tmp/drill.rdb`,
 	}[req.Engine]
