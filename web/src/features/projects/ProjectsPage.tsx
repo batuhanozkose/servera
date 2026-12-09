@@ -222,6 +222,33 @@ const statusDot: Record<string, string> = {
 }
 
 type Preview = NonNullable<ProjectListItem['preview']>[number]
+
+/**
+ * The services a preview of `slots` tiles shows. When there are more, the last tile is "+N", so the
+ * grid keeps its shape; failing and deploying services are among the ones shown, in their order.
+ */
+function fitPreview(services: Preview[], slots: number): { shown: Preview[]; more: number } {
+  if (services.length <= slots) return { shown: services, more: 0 }
+  const room = slots - 1
+  const rank = (p: Preview) => (p.status === 'failed' || p.status === 'crashed' ? 0 : statusDot[p.status ?? ''] ? 1 : 2)
+  const keep = new Set([...services].sort((a, b) => rank(a) - rank(b)).slice(0, room))
+  return { shown: services.filter((p) => keep.has(p)), more: services.length - room }
+}
+
+/** The "+N" tile: the services a preview leaves out, shaped like the tiles beside it. */
+function MoreTile({ n, size = 'md' }: { n: number; size?: 'md' | 'sm' }) {
+  return (
+    <span
+      className={cn(
+        'flex shrink-0 items-center justify-center bg-surface-2 font-medium text-fg-muted tabular-nums shadow-[inset_0_0_0_1px_var(--border)]',
+        size === 'md' ? 'size-12 rounded-[14px] text-[13px]' : 'size-8 rounded-[9px] text-[11.5px]',
+      )}
+      aria-label={`${n} more`}
+    >
+      +{n}
+    </span>
+  )
+}
 type Star = (p: ProjectListItem) => void
 
 function ProjectGroup({ title, projects, view, onStar }: { title?: string; projects: ProjectListItem[]; view: View; onStar: Star }) {
@@ -331,7 +358,7 @@ function StarButton({ on, onClick, name }: { on: boolean; onClick: () => void; n
 
 function ProjectCard({ project: p, onStar }: { project: ProjectListItem; onStar: () => void }) {
   const services = p.preview ?? []
-  const shown = services.slice(0, 8)
+  const { shown, more } = fitPreview(services, 8)
   return (
     <article className="group relative flex flex-col rounded-[20px] bg-surface-2/50 p-2.5 shadow-[inset_0_0_0_1px_var(--border)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:bg-surface-2/80 hover:shadow-[inset_0_0_0_1px_var(--border-strong),0_20px_44px_-26px_rgb(0_0_0/0.55)]">
       {/* The whole card opens the project; the star and the service tiles sit above this link. */}
@@ -351,11 +378,7 @@ function ProjectCard({ project: p, onStar }: { project: ProjectListItem; onStar:
             {shown.map((s) => (
               <ServiceTile key={s.id} projectId={p.id} s={s} />
             ))}
-            {services.length > shown.length && (
-              <span className="flex size-12 items-center justify-center rounded-[14px] text-[13px] font-medium text-fg-muted">
-                +{services.length - shown.length}
-              </span>
-            )}
+            {more > 0 && <MoreTile n={more} />}
           </div>
         )}
       </div>
@@ -382,6 +405,7 @@ function ProjectTable({ projects, onStar }: { projects: ProjectListItem[]; onSta
       <ul className="divide-y divide-border">
         {projects.map((p) => {
           const services = p.preview ?? []
+          const fit = fitPreview(services, 6)
           return (
             <li key={p.id} style={{ viewTransitionName: `project-${p.id}` }} className="group relative">
               <Link to="/projects/$projectId" params={{ projectId: p.id }} search={{}} aria-label={`Open ${p.name}`} className="absolute inset-0 transition-colors hover:bg-surface-3/40" />
@@ -391,10 +415,10 @@ function ProjectTable({ projects, onStar }: { projects: ProjectListItem[]; onSta
                   {p.description && <span className="block truncate text-[12px] text-fg-muted">{p.description}</span>}
                 </span>
                 <span className="pointer-events-auto flex min-w-0 items-center gap-1.5 overflow-hidden">
-                  {services.slice(0, 6).map((s) => (
+                  {fit.shown.map((s) => (
                     <ServiceTile key={s.id} projectId={p.id} s={s} size="sm" />
                   ))}
-                  {services.length > 6 && <span className="text-[12px] text-fg-muted">+{services.length - 6}</span>}
+                  {fit.more > 0 && <MoreTile n={fit.more} size="sm" />}
                   {services.length === 0 && <span className="text-[12.5px] text-fg-subtle">None</span>}
                 </span>
                 <span className="min-w-0 text-[12.5px] text-fg-muted">
