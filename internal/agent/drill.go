@@ -95,7 +95,7 @@ func (r *Runtime) RestoreDrill(ctx context.Context, backupDir string, req protoc
 
 	ready := map[string]string{
 		"postgres": `pg_isready -q -h 127.0.0.1 -U drill -d drill`,
-		"mysql":    `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqladmin ping -h 127.0.0.1 -u root --silent`,
+		"mysql":    mysqlTools + `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLADMIN" ping -h 127.0.0.1 -u root --silent`,
 		"mongo":    `mongosh --quiet -u drill -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.runCommand({ping:1}).ok'`,
 		"redis":    `true`,
 	}[req.Engine]
@@ -122,7 +122,7 @@ func (r *Runtime) RestoreDrill(ctx context.Context, backupDir string, req protoc
 	defer f.Close()
 	restore := map[string]string{
 		"postgres": `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U drill -d drill --no-owner --no-privileges --single-transaction --exit-on-error`,
-		"mysql":    `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root`,
+		"mysql":    mysqlTools + `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`,
 		"mongo":    `mongorestore --quiet --archive --gzip -u drill -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`,
 		"redis":    `cat > /tmp/drill.rdb`,
 	}[req.Engine]
@@ -136,7 +136,7 @@ func (r *Runtime) RestoreDrill(ctx context.Context, backupDir string, req protoc
 	case "postgres":
 		out, err = run(`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U drill -d drill -qXAt -c 'ANALYZE' -c "SELECT count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'"`, nil)
 	case "mysql":
-		out, err = run(`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root -N -B -e "SELECT count(*), coalesce(sum(table_rows),0) FROM information_schema.tables WHERE table_schema NOT IN ('mysql','sys','information_schema','performance_schema')" | tr '\t' '|'`, nil)
+		out, err = run(mysqlTools+`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root -N -B -e "SELECT count(*), coalesce(sum(table_rows),0) FROM information_schema.tables WHERE table_schema NOT IN ('mysql','sys','information_schema','performance_schema')" | tr '\t' '|'`, nil)
 	case "mongo":
 		out, err = run(`mongosh --quiet -u drill -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'let c=0,n=0; db.adminCommand({listDatabases:1}).databases.filter(d=>!["admin","local","config"].includes(d.name)).forEach(d=>{const x=db.getSiblingDB(d.name); x.getCollectionNames().forEach(k=>{c++; n+=x.getCollection(k).estimatedDocumentCount()})}); print(c+"|"+n)'`, nil)
 	case "redis":

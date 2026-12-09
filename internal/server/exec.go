@@ -40,7 +40,7 @@ func dbShell(engine string) ([]string, error) {
 	case "postgres":
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" exec psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"`}, nil
 	case "mysql":
-		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -h 127.0.0.1 -u root "$MYSQL_DATABASE"`}, nil
+		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec "$(command -v mysql || command -v mariadb)" -h 127.0.0.1 -u root "$MYSQL_DATABASE"`}, nil
 	case "redis":
 		return []string{"sh", "-c", `REDISCLI_AUTH="$REDIS_PASSWORD" exec valkey-cli`}, nil
 	case "mongo":

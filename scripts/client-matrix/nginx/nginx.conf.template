@@ -5,4 +5,6 @@ events { worker_connections 1024; }
 stream {
     server { listen 5432; proxy_pass ${PG_HOST}:5432; proxy_connect_timeout 2s; }
     server { listen 6379; proxy_pass ${REDIS_HOST}:6379; proxy_connect_timeout 2s; }
+    server { listen 3306; proxy_pass ${MYSQL_HOST}:3306; proxy_connect_timeout 2s; }
+    server { listen 3307; proxy_pass ${MARIADB_HOST}:3306; proxy_connect_timeout 2s; }
 }

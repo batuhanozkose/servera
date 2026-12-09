@@ -93,6 +93,16 @@ declare module "servera/config" {
     version?: "9" | "8";
   }
 
+  interface MySQLOptions extends Omit<DatabaseOptions, "version" | "extensions"> {
+    /** The MySQL LTS release a new database runs ("9.7" by default). A newer one is an upgrade in place; there is no way back. */
+    version?: "9.7" | "8.4";
+  }
+
+  interface MariaDBOptions extends Omit<DatabaseOptions, "version" | "extensions"> {
+    /** The MariaDB LTS release a new database runs ("12.3" by default). A newer one is an upgrade in place; there is no way back. */
+    version?: "12.3" | "11.8" | "11.4" | "10.11";
+  }
+
   interface Service {
     readonly name: string;
     /** Reference one of this service's variables, e.g. db.ref("DATABASE_URL"). */
@@ -116,7 +126,8 @@ declare module "servera/config" {
   function defineConfig(config: Config | ((ctx: Context) => Config)): Config | ((ctx: Context) => Config);
   function service(name: string, options?: ServiceOptions): Service;
   function postgres(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
-  function mysql(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  function mysql(name?: string | MySQLOptions, options?: MySQLOptions): Service;
+  function mariadb(name?: string | MariaDBOptions, options?: MariaDBOptions): Service;
   function redis(name?: string | RedisOptions, options?: RedisOptions): Service;
   function mongo(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
   /** Reference a shared variable of the environment. */

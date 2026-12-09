@@ -137,6 +137,10 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 		}
 		s.audit(r, &t.sv.ProjectID, "database.query.write", "service", &t.sv.ID, nil)
 	}
+	if err := needBrowser(t); err != nil {
+		s.fail(w, err)
+		return
+	}
 	var out any
 	var err error
 	if t.engine == "postgres" {
@@ -152,6 +156,10 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 }
 
 func (s *Server) dbHealth(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if err := needBrowser(t); err != nil {
+		s.fail(w, err)
+		return
+	}
 	var out any
 	var err error
 	if t.engine == "postgres" {

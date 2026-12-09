@@ -318,6 +318,7 @@ const (
 	RequestPGRebuild     = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
 	RequestPGProbe       = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
 	RequestRedisProbe    = "redis_probe"   // read a Redis/Valkey image and check a volume's data with it (ADR 0027)
+	RequestMySQLProbe    = "mysql_probe"   // read a MySQL/MariaDB image and the server that wrote a volume's data (ADR 0027)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -468,6 +469,22 @@ type RedisProbeResult struct {
 	RDBMagic string `json:"rdbMagic,omitempty"`
 	RDBOK    bool   `json:"rdbOk"`
 	RDBError string `json:"rdbError,omitempty"`
+}
+
+// MySQLProbeRequest asks what a MySQL or MariaDB image runs and which server wrote the data on a
+// volume (mounted read-only).
+type MySQLProbeRequest struct {
+	Image  string `json:"image"`
+	Volume string `json:"volume,omitempty"`
+}
+
+type MySQLProbeResult struct {
+	Flavor  string `json:"flavor"`  // mysql or mariadb
+	Version string `json:"version"` // e.g. 9.7.4
+	// The data's: its flavor ("" for an empty volume) and the version that last opened it ("" when
+	// it does not say: MySQL before 8.0.35 kept no history).
+	DataFlavor  string `json:"dataFlavor,omitempty"`
+	DataVersion string `json:"dataVersion,omitempty"`
 }
 
 // PGCluster is a data directory found on a volume.

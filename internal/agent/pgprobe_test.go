@@ -47,3 +47,18 @@ rdberr=
 		t.Fatalf("an empty error still fails the check: %+v", res)
 	}
 }
+
+func TestParseMySQLProbe(t *testing.T) {
+	my := parseMySQLProbe("flavor=mysql\nversion=/usr/sbin/mysqld  Ver 9.7.4 for Linux on aarch64 (MySQL Community Server - GPL)\ndataflavor=mysql\n" +
+		`dataversion="version":"8.4.13"` + "\n")
+	if my.Flavor != "mysql" || my.Version != "9.7.4" || my.DataFlavor != "mysql" || my.DataVersion != "8.4.13" {
+		t.Fatalf("mysql: %+v", my)
+	}
+	ma := parseMySQLProbe("flavor=mariadb\nversion=mariadbd  Ver 12.3.4-MariaDB-ubu2404 for debian-linux-gnu\ndataflavor=mariadb\ndataversion=11.8.10-MariaDB\n")
+	if ma.Flavor != "mariadb" || ma.Version != "12.3.4" || ma.DataVersion != "11.8.10" {
+		t.Fatalf("mariadb: %+v", ma)
+	}
+	if empty := parseMySQLProbe("flavor=mysql\nversion=Ver 8.4.13\n"); empty.DataFlavor != "" {
+		t.Fatalf("a new volume: %+v", empty)
+	}
+}

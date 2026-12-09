@@ -342,7 +342,9 @@ func detectTemplate(image string) string {
 		return "postgres"
 	case strings.Contains(img, "redis"), strings.Contains(img, "valkey"):
 		return "valkey"
-	case strings.Contains(img, "mysql"), strings.Contains(img, "mariadb"):
+	case strings.Contains(img, "mariadb"):
+		return "mariadb" // its own template: MySQL cannot open MariaDB's data, nor the reverse
+	case strings.Contains(img, "mysql"):
 		return "mysql"
 	case strings.Contains(img, "mongo"):
 		return "mongo"

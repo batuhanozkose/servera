@@ -247,7 +247,7 @@ func addCmd() *cobra.Command {
 		body := map[string]any{"name": name}
 		switch {
 		case database != "":
-			body["template"] = map[string]string{"postgres": "postgres", "postgresql": "postgres", "redis": "valkey", "valkey": "valkey", "mysql": "mysql", "mongo": "mongo", "mongodb": "mongo"}[strings.ToLower(database)]
+			body["template"] = map[string]string{"postgres": "postgres", "postgresql": "postgres", "redis": "valkey", "valkey": "valkey", "mysql": "mysql", "mariadb": "mariadb", "mongo": "mongo", "mongodb": "mongo"}[strings.ToLower(database)]
 			if body["template"] == "" {
 				return fmt.Errorf("unknown database %q (postgres, mysql, redis, mongo)", database)
 			}

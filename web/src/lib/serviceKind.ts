@@ -5,6 +5,7 @@ const engines: Record<string, { label: string; color: string }> = {
   redis: { label: 'Redis', color: '#e5484d' },
   valkey: { label: 'Redis', color: '#e5484d' },
   mysql: { label: 'MySQL', color: '#f29111' },
+  mariadb: { label: 'MariaDB', color: '#c0765a' },
   mongo: { label: 'MongoDB', color: '#3fa037' },
 }
 

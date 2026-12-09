@@ -20,6 +20,7 @@ const CREDENTIALS: Record<string, { user?: string; userDefault?: string; passwor
   valkey: { userDefault: 'default', password: 'REDIS_PASSWORD' },
   redis: { userDefault: 'default', password: 'REDIS_PASSWORD' },
   mysql: { userDefault: 'root', password: 'MYSQL_ROOT_PASSWORD', database: 'MYSQL_DATABASE' },
+  mariadb: { userDefault: 'root', password: 'MYSQL_ROOT_PASSWORD', database: 'MYSQL_DATABASE' },
   mongo: { user: 'MONGO_INITDB_ROOT_USERNAME', password: 'MONGO_INITDB_ROOT_PASSWORD' },
 }
 

@@ -15,11 +15,11 @@ import (
 var (
 	exactRef   = regexp.MustCompile(`^\$\{\{\s*([^.}\s]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$`)
 	tsKeyRe    = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
-	reservedTS = map[string]bool{"defineConfig": true, "service": true, "postgres": true, "mysql": true, "redis": true, "mongo": true,
+	reservedTS = map[string]bool{"defineConfig": true, "service": true, "postgres": true, "mysql": true, "mariadb": true, "redis": true, "mongo": true,
 		"shared": true, "secret": true, "environment": true, "default": true, "new": true, "class": true, "function": true, "const": true,
 		"let": true, "var": true, "return": true, "import": true, "export": true, "delete": true, "in": true, "for": true, "if": true}
-	templateFuncs = map[string]string{"postgres": "postgres", "mysql": "mysql", "valkey": "redis", "redis": "redis", "mongo": "mongo"}
-	defaultPorts  = map[string]int{"postgres": 5432, "mysql": 3306, "valkey": 6379, "redis": 6379, "mongo": 27017}
+	templateFuncs = map[string]string{"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "valkey": "redis", "redis": "redis", "mongo": "mongo"}
+	defaultPorts  = map[string]int{"postgres": 5432, "mysql": 3306, "mariadb": 3306, "valkey": 6379, "redis": 6379, "mongo": 27017}
 )
 
 func tsIdent(name string, used map[string]bool) string {

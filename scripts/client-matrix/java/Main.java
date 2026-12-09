@@ -42,6 +42,24 @@ public class Main {
                 return s.execute("select 1");
             }
         });
+        for (String kind : new String[] {"mysql", "mariadb"}) {
+            String raw = System.getenv(kind.toUpperCase() + "_URL");
+            if (raw == null || raw.isEmpty()) continue;
+            URI my = URI.create(raw);
+            String[] mc = my.getUserInfo().split(":", 2);
+            HikariConfig mh = new HikariConfig();
+            mh.setJdbcUrl("jdbc:mysql://" + my.getHost() + ":" + my.getPort() + my.getPath() + "?allowPublicKeyRetrieval=true&useSSL=false");
+            mh.setUsername(mc[0]);
+            mh.setPassword(mc[1]);
+            mh.setConnectionTimeout(2000);
+            HikariDataSource mds = new HikariDataSource(mh);
+            loop("java-hikari-" + kind, () -> {
+                try (Connection c = mds.getConnection(); Statement s = c.createStatement()) {
+                    s.setQueryTimeout(2);
+                    return s.execute("select 1");
+                }
+            });
+        }
         JedisPooled jedis = new JedisPooled(URI.create(System.getenv("REDIS_URL")), 2000);
         loop("java-jedis", jedis::ping);
     }

@@ -2,6 +2,7 @@ FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 RUN mkdir lib && cd lib && for u in \
       org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar \
+      com/mysql/mysql-connector-j/9.4.0/mysql-connector-j-9.4.0.jar \
       com/zaxxer/HikariCP/6.3.0/HikariCP-6.3.0.jar \
       org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar \
       org/slf4j/slf4j-nop/2.0.17/slf4j-nop-2.0.17.jar \

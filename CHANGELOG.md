@@ -15,6 +15,11 @@ How to write an entry:
 
 ### Added
 
+- MySQL and MariaDB with their LTS releases: MySQL 9.7 (default) and 8.4, and MariaDB 12.3
+  (default), 11.8, 11.4 and 10.11 as a database of its own. Settings → Database → Version offers
+  the next LTS release as an in-place upgrade, with a backup first. A deploy refuses an image that
+  cannot open the data (the other family, an older release, MySQL more than one LTS ahead) and the
+  database keeps running.
 - New Redis databases run Valkey's bundle: JSON documents, search and Bloom filters, with Valkey 9
   by default and 8 on request (`redis({ version: "8" })`). Settings → Database → Version shows the
   version and modules, and offers existing databases the bundle. Before another image replaces a
@@ -101,6 +106,10 @@ How to write an entry:
 
 ### Fixed
 
+- A database deployment superseded while its image was being checked showed as failed instead of
+  cancelled.
+- A MariaDB database (its image has no `mysql*` tools since 11) could not be backed up, drilled,
+  restored, given a new password or opened in the terminal. All of them find MariaDB's client now.
 - A service's private name could stop resolving for a moment when it was redeployed, restarted,
   rebuilt or moved, and a client that cached that failure (Bun, Envoy, systemd-resolved, nginx's
   `resolver`; on real servers for up to an hour) kept failing after the service was back. Every
@@ -140,7 +149,7 @@ How to write an entry:
   - references to services with dots or spaces in their names (`${{"api.example.com".URL}}`);
   - a Dockerfile chosen with the `RAILWAY_DOCKERFILE_PATH` variable;
   - Railway private names that differ from the service name (`precious-elegance.railway.internal`);
-  - names with accented letters get readable addresses (`kultur-turk`, not `k-lt-r-t-rk`).
+  - names with accented letters get readable addresses (`kultur`, not `k-lt-r`).
 - Cron services: a run no longer kills the previous one that is still running (it is skipped, as on
   Railway); a service without a start command runs its image's command; runs get the service's
   volumes; schedules are in UTC; a run may take up to 24 hours.

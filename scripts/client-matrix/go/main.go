@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
@@ -74,6 +75,21 @@ func main() {
 	}
 	loop("go-database-sql", func(ctx context.Context) error { _, err := std.ExecContext(ctx, "select 1"); return err })
 
+	for _, kind := range []string{"mysql", "mariadb"} {
+		if raw := os.Getenv(strings.ToUpper(kind) + "_URL"); raw != "" {
+			my, err := sql.Open("mysql", mysqlDSN(raw, ""))
+			if err != nil {
+				panic(err)
+			}
+			loop("go-mysql-"+kind, func(ctx context.Context) error { _, err := my.ExecContext(ctx, "select 1"); return err })
+			if os.Getenv("NGINX_HOST") != "" {
+				port := map[string]string{"mysql": "3306", "mariadb": "3307"}[kind]
+				nm, _ := sql.Open("mysql", mysqlDSN(raw, os.Getenv("NGINX_HOST")+":"+port))
+				loop("nginx-"+kind, func(ctx context.Context) error { _, err := nm.ExecContext(ctx, "select 1"); return err })
+			}
+		}
+	}
+
 	opt, err := redis.ParseURL(rd)
 	if err != nil {
 		panic(err)
@@ -115,4 +131,19 @@ func watchNames() {
 			}
 		}()
 	}
+}
+
+// mysqlDSN turns mysql://user:pass@host:port/db into the driver's form, optionally at another host.
+func mysqlDSN(raw, host string) string {
+	u, _ := url.Parse(raw)
+	cfg := mysql.NewConfig()
+	cfg.User = u.User.Username()
+	cfg.Passwd, _ = u.User.Password()
+	cfg.Net, cfg.Addr = "tcp", u.Host
+	if host != "" {
+		cfg.Addr = host
+	}
+	cfg.DBName = strings.TrimPrefix(u.Path, "/")
+	cfg.Timeout = 2 * time.Second
+	return cfg.FormatDSN()
 }

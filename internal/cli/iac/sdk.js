@@ -40,6 +40,7 @@ function database(template, defaultName) {
 
 export const postgres = database("postgres", "Postgres");
 export const mysql = database("mysql", "MySQL");
+export const mariadb = database("mariadb", "MariaDB");
 export const redis = database("valkey", "Redis");
 export const mongo = database("mongo", "MongoDB");
 
@@ -76,7 +77,7 @@ function clean(obj) {
   return out;
 }
 
-const DEFAULT_PORTS = { postgres: 5432, mysql: 3306, valkey: 6379, mongo: 27017 };
+const DEFAULT_PORTS = { postgres: 5432, mysql: 3306, mariadb: 3306, valkey: 6379, mongo: 27017 };
 
 function toDocService(s) {
   const o = s.options;
@@ -98,8 +99,8 @@ function toDocService(s) {
     config.database = { extensions: [...o.extensions].sort() };
   }
   if (o.version !== undefined) {
-    const offered = { postgres: ["18", "17", "16"], valkey: ["9", "8"] }[s.template];
-    if (!offered) throw new Error(`${s.name}: version is for Postgres and Redis databases`);
+    const offered = { postgres: ["18", "17", "16"], valkey: ["9", "8"], mysql: ["9.7", "8.4"], mariadb: ["12.3", "11.8", "11.4", "10.11"] }[s.template];
+    if (!offered) throw new Error(`${s.name}: version is for Postgres, Redis, MySQL and MariaDB databases`);
     if (!offered.includes(String(o.version))) throw new Error(`${s.name}: version ${o.version} is not offered; choose ${offered.join(", ")}`);
   }
 
@@ -131,7 +132,7 @@ export function __toDocument(exported, environment) {
   if (typeof config.project !== "string" || !config.project) throw new Error('the config needs a "project" name');
   const services = {};
   for (const s of config.services || []) {
-    if (!s || !s[SERVICE]) throw new Error("services must be created with service(), postgres(), mysql(), redis() or mongo()");
+    if (!s || !s[SERVICE]) throw new Error("services must be created with service(), postgres(), mysql(), mariadb(), redis() or mongo()");
     if (services[s.name]) throw new Error(`service "${s.name}" is defined twice`);
     services[s.name] = toDocService(s);
   }

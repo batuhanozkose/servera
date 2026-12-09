@@ -79,6 +79,14 @@ needs are different; the platform cannot be the reason one is not met.
    AOF's base, else `dump.rdb`): an RDB from a newer server or another family is refused there. `check-rdb`
    reads module data without the module, so the running server is asked instead which loaded
    modules hold keys (`SCAN TYPE`, `FT._LIST`), and an image without one of them is refused.
+   In practice for MySQL and MariaDB: their LTS releases only (MySQL 9.7 and 8.4; MariaDB 12.3, 11.8,
+   11.4 and 10.11), with MySQL's variable names for both. Measured before deciding: MySQL refuses to
+   start on data of a newer release ("Downgrade is only permitted between patch releases"), MariaDB
+   starts on it without supporting it, neither opens the other's data, and both upgrade in place.
+   So a deploy reads the server that last opened the data (`mysql_upgrade_history`,
+   `mariadb_upgrade_info`) and refuses another family, an older release, or a MySQL more than one
+   LTS ahead; an upgrade takes a backup first. MariaDB's images ship no `mysql*` tools since 11, so
+   backups, drills, restores, password changes and the terminal find either client.
 
 ## Alternatives considered
 

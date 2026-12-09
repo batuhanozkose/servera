@@ -410,6 +410,11 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.RedisProbe(ctx, p)
 		}
+	case protocol.RequestMySQLProbe:
+		var p protocol.MySQLProbeRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.MySQLProbe(ctx, p)
+		}
 	case protocol.RequestImportDB:
 		var p protocol.ImportDBRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {

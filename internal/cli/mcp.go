@@ -353,7 +353,7 @@ func NewMCPServer() *mcp.Server {
 		Branch    string            `json:"branch,omitempty"`
 		RootDir   string            `json:"rootDir,omitempty" jsonschema:"Monorepo subdirectory"`
 		Image     string            `json:"image,omitempty" jsonschema:"Docker image, e.g. nginx:1.27"`
-		Template  string            `json:"template,omitempty" jsonschema:"Database template: postgres, mysql, redis, mongo (see search-templates)"`
+		Template  string            `json:"template,omitempty" jsonschema:"Database template: postgres, mysql, mariadb, redis, mongo (see search-templates)"`
 		Variables map[string]string `json:"variables,omitempty"`
 		Deploy    *bool             `json:"deploy,omitempty" jsonschema:"Deploy right away (default true)"`
 	}

@@ -23,7 +23,7 @@ set -euo pipefail
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
 PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
-EVENTS=${EVENTS:-pg-redeploy redis-redeploy pg-restart redis-restart redis-update pg-rebuild new-service redis-move}
+EVENTS=${EVENTS:-pg-redeploy redis-redeploy pg-restart redis-restart redis-update pg-rebuild new-service redis-move mysql-redeploy mysql-restart mysql-upgrade mariadb-redeploy mariadb-restart mariadb-upgrade}
 OBSERVE=${OBSERVE:-45}
 RECOVER=${RECOVER:-15}
 RUNTIMES="nginx node bun python go java"
@@ -44,8 +44,12 @@ code() { curl -s -o "$WORK/body" -w '%{http_code}' -b "$JAR" ${AUTH[@]+"${AUTH[@
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 now() { python3 -c 'import time; print(int(time.time()*1000))'; }
 q() { python3 -c "import json,sys; print(json.dumps({'query': sys.argv[1], 'write': False}))" "$1"; }
-answers() { # service id: the database answers a query through Servera
-  [ "$(code POST "/services/$1/database/query?environment=$ENV" "$(q "$2")")" = 200 ]
+answers() { # service id, probe: the database answers through Servera
+  if [ "$2" = VERSION ]; then # MySQL and MariaDB: their version comes from the server itself
+    [ "$(code GET "/services/$1/database/version?environment=$ENV")" = 200 ]
+  else
+    [ "$(code POST "/services/$1/database/query?environment=$ENV" "$(q "$2")")" = 200 ]
+  fi
 }
 active() { api GET "/projects/$P/canvas?environment=$ENV" | json "[s for s in d['services'] if s['service']['id']=='$1'][0]['deployment']['status']" 2>/dev/null || true; }
 wait_ready() { # service id, probe query
@@ -92,8 +96,12 @@ P=$(echo "$RES" | json 'd["project"]["id"]')
 ENV=$(echo "$RES" | json 'd["environment"]["id"]')
 PG=$(api POST "/projects/$P/services" '{"template":"postgres","name":"postgres","deploy":true}' | json 'd["id"]')
 RD=$(api POST "/projects/$P/services" '{"template":"valkey","name":"redis","deploy":true}' | json 'd["id"]')
+MY=$(api POST "/projects/$P/services" '{"template":"mysql","name":"mysql","version":"8.4","deploy":true}' | json 'd["id"]')
+MA=$(api POST "/projects/$P/services" '{"template":"mariadb","name":"mariadb","version":"11.8","deploy":true}' | json 'd["id"]')
 wait_ready "$PG" "select 1"
 wait_ready "$RD" "PING"
+wait_ready "$MY" VERSION
+wait_ready "$MA" VERSION
 NET="servera-env-${ENV//-/}"
 # The node Postgres runs on: this Docker, or one of the dev stack's other nodes (Docker in
 # Docker). The clients run there, beside it; Redis on another node is reached through its proxy.
@@ -120,13 +128,18 @@ fi
 envof() { dk inspect "$(dk ps -q --filter "label=dev.servera.service=$1" | head -n 1)" -f '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^$2=//p"; }
 DATABASE_URL="postgresql://postgres:$(envof "$PG" POSTGRES_PASSWORD)@postgres.railway.internal:5432/app"
 REDIS_URL="redis://default:$(envof "$RD" REDIS_PASSWORD)@redis.railway.internal:6379"
+MYSQL_URL="mysql://root:$(envof "$MY" MYSQL_ROOT_PASSWORD)@mysql.railway.internal:3306/app"
+MARIADB_URL="mysql://root:$(envof "$MA" MYSQL_ROOT_PASSWORD)@mariadb.railway.internal:3306/app"
 ok "on $NET${NODE_CTR:+ (on $NODE_CTR)}"
 
 step "Clients"
-dk run -d --name cm-nginx --network "$NET" -e PG_HOST=postgres.railway.internal -e REDIS_HOST=redis.railway.internal servera-cm-nginx >/dev/null
+dk run -d --name cm-nginx --network "$NET" -e PG_HOST=postgres.railway.internal -e REDIS_HOST=redis.railway.internal \
+  -e MYSQL_HOST=mysql.railway.internal -e MARIADB_HOST=mariadb.railway.internal servera-cm-nginx >/dev/null
 for rt in node bun python go java; do
   dk run -d --name "cm-$rt" --network "$NET" -e DATABASE_URL="$DATABASE_URL" -e REDIS_URL="$REDIS_URL" -e NGINX_HOST=cm-nginx \
-    -e DNS_NAMES="postgres.railway.internal redis.railway.internal postgres.servera.internal redis.servera.internal" "servera-cm-$rt" >/dev/null
+    -e MYSQL_URL="$MYSQL_URL" -e MARIADB_URL="$MARIADB_URL" \
+    -e DNS_NAMES="postgres.railway.internal redis.railway.internal postgres.servera.internal redis.servera.internal mysql.railway.internal mariadb.railway.internal" \
+    "servera-cm-$rt" >/dev/null
 done
 sleep 30
 BASELINE=$(now)
@@ -141,6 +154,9 @@ clients = sorted({l["c"] for l in lines})
 expected = {"node-pg", "node-postgresjs", "node-ioredis", "node-redis", "bun-sql", "bun-postgresjs", "bun-redis",
             "bun-ioredis", "py-psycopg", "py-sqlalchemy", "py-redis", "go-pgxpool", "go-database-sql", "go-redis",
             "nginx-pg", "nginx-redis", "java-hikari", "java-jedis", "dns-postgres", "dns-redis"}
+for kind in ("mysql", "mariadb"):
+    expected |= {f"node-mysql2-{kind}", f"bun-sql-{kind}", f"py-sqlalchemy-{kind}", f"go-mysql-{kind}", f"nginx-{kind}",
+                 f"java-hikari-{kind}", f"dns-{kind}"}
 print("clients:", " ".join(clients))
 if expected - set(clients):
     print("clients that never ran:", sorted(expected - set(clients)))
@@ -220,6 +236,13 @@ move_redis() { # to the other node than its own; the clients stay where they are
   [ "$st" = "$to|active" ] || fail "Redis did not move (last: $st)"
   wait_ready "$RD" "PING"
 }
+mysql_upgrade() { # service id, version: the in-place upgrade, with its backup first
+  api POST "/services/$1/database/update-image?environment=$ENV" "{\"version\":\"$2\"}" >/dev/null
+  deploy_and_wait "$1"
+  wait_ready "$1" VERSION
+  [ "$(api GET "/services/$1/database/version?environment=$ENV" | json 'd["version"].rsplit(".", 1)[0]')" = "$2" ] || fail "not upgraded to $2"
+  [ "$(api GET "/services/$1/backups?environment=$ENV" | json '[b["trigger"] for b in d if b["status"] == "succeeded"].count("pre-upgrade")')" -ge 1 ] || fail "no backup before the upgrade"
+}
 for e in $EVENTS; do
   case "$e" in
     pg-redeploy) event "$e" eval 'deploy_and_wait "$PG"; wait_ready "$PG" "select 1"' ;;
@@ -230,6 +253,12 @@ for e in $EVENTS; do
     pg-rebuild) event "$e" rebuild ;;
     new-service) event "$e" new_service ;;
     redis-move) event "$e" move_redis ;;
+    mysql-redeploy) event "$e" eval 'deploy_and_wait "$MY"; wait_ready "$MY" VERSION' ;;
+    mysql-restart) event "$e" restart "$MY" VERSION ;;
+    mysql-upgrade) event "$e" mysql_upgrade "$MY" 9.7 ;;
+    mariadb-redeploy) event "$e" eval 'deploy_and_wait "$MA"; wait_ready "$MA" VERSION' ;;
+    mariadb-restart) event "$e" restart "$MA" VERSION ;;
+    mariadb-upgrade) event "$e" mysql_upgrade "$MA" 12.3 ;;
     *) fail "unknown event $e" ;;
   esac
 done
@@ -247,7 +276,9 @@ by = {c: sorted((l for l in lines if l["c"] == c), key=lambda l: l["t"]) for c i
 failed = False
 for name, start, ready, end in events:
     start, ready, end = int(start), int(ready), int(end)
-    target = "pg" if name.startswith("pg") else "redis"  # new-service and redis-move: redis
+    target = name.split("-")[0]  # pg, redis, mysql, mariadb; new-service: redis
+    if target not in ("pg", "mysql", "mariadb"):
+        target = "redis"
     print(f"\n{name} (ready after {(ready - start) / 1000:.1f} s)")
     print(f"  {'client':<18} {'errors':>6}  {'last error after ready':>22}  verdict")
     for c in clients:
@@ -257,6 +288,11 @@ for name, start, ready, end in events:
             if not (c.startswith("late-bun-redis") or c.startswith("late-bun-ioredis") or c == "dns-cache2"):
                 continue
         elif c.startswith("late-") or c == "dns-cache2":
+            continue
+        elif target in ("mysql", "mariadb"):
+            if not (c.endswith("-" + target) or c == "dns-" + target):
+                continue
+        elif c.endswith("-mysql") or c.endswith("-mariadb"):
             continue
         elif (target == "pg") != any(k in c for k in ("pg", "sql", "psycopg", "hikari", "postgres")):
             continue

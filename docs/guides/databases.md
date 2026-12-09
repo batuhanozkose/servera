@@ -133,6 +133,30 @@ can load it, refusing it otherwise (the database keeps running, the deployment s
 A database started the way Servera used to start Valkey (the server itself, as root) moves to the
 image's entrypoint on its next deploy, without a change to its settings.
 
+## MySQL and MariaDB versions
+
+**Add → MySQL** creates MySQL 9.7 LTS and **Add → MariaDB** MariaDB 12.3 LTS; search for "mysql 8.4",
+"mariadb 11.8", "mariadb 11.4" or "mariadb 10.11" for an earlier LTS release (config as code:
+`mysql({ version: "8.4" })`, `mariadb({ version: "11.8" })`). Only LTS releases are offered: MySQL's
+innovation releases cannot go back to an LTS. Both use the same variables (`MYSQL_ROOT_PASSWORD`,
+`MYSQL_URL`, `MYSQLHOST`…), as Railway's template does; MariaDB's image accepts them.
+
+Settings → Database → **Version** shows the release and offers the next LTS release as an
+**Upgrade…**: a change to deploy that upgrades in place. The deploy backs the database up first
+(trigger `pre-upgrade`) and does not upgrade if that backup fails; the server converts the data
+when it first opens it (MariaDB's system tables through `MARIADB_AUTO_UPGRADE`). There is no way
+back from an upgrade: to undo one, restore the backup into a new database.
+
+Before a deployment stops the database for another image, Servera reads which server last opened
+the data (MySQL's `mysql_upgrade_history`, MariaDB's `mariadb_upgrade_info`) and refuses, with the
+database left running:
+
+| Refused when | Why |
+| --- | --- |
+| The image is MySQL and the data MariaDB's, or the reverse | Neither opens the other's files. Create a database of the other kind and copy the data. |
+| The image is an older release than the data's (beyond a patch release) | MySQL does not start on it; MariaDB starts but does not support it. |
+| A MySQL image more than one LTS release ahead (8.0 data on 9.7) | MySQL upgrades one LTS at a time: 8.0 to 8.4, then 9.7. |
+
 ## Browse, query and check
 
 ### Data

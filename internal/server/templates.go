@@ -93,20 +93,22 @@ var templates = []Template{
 		},
 	},
 	{
-		Key: "mysql", Name: "MySQL", Icon: "mysql", Image: "mysql:8.4", License: "GPL-2.0",
-		Description: "MySQL 8.4 LTS. Daily backups are enabled by default.",
-		Port:        3306, MountPath: "/var/lib/mysql",
+		// LTS releases only (ADR 0027): an innovation release cannot go back to an LTS.
+		Key: "mysql", Name: "MySQL", Icon: "mysql", Image: "mysql:" + mysqlLatest, License: "GPL-2.0",
+		Description: "MySQL LTS. Daily backups are enabled by default.",
+		Port:        3306, MountPath: "/var/lib/mysql", Versions: []string{"9.7", "8.4"},
+		variables: mysqlVariables,
+	},
+	{
+		// MariaDB's LTS releases. The official image accepts MySQL's variable names, so apps and
+		// Servera use the same ones; it upgrades its system tables itself after a version change.
+		Key: "mariadb", Name: "MariaDB", Icon: "mariadb", Image: "mariadb:" + mariadbLatest, License: "GPL-2.0",
+		Description: "MariaDB LTS, MySQL-compatible. Daily backups are enabled by default.",
+		Port:        3306, MountPath: "/var/lib/mysql", Versions: []string{"12.3", "11.8", "11.4", "10.11"},
 		variables: func(slug string) map[string]string {
-			return map[string]string{
-				"MYSQL_ROOT_PASSWORD": password(32),
-				"MYSQL_DATABASE":      "app",
-				"MYSQLHOST":           "${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}",
-				"MYSQLPORT":           "3306",
-				"MYSQLUSER":           "root",
-				"MYSQLPASSWORD":       "${{" + slug + ".MYSQL_ROOT_PASSWORD}}",
-				"MYSQLDATABASE":       "app",
-				"MYSQL_URL":           "mysql://root:${{" + slug + ".MYSQL_ROOT_PASSWORD}}@${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}:3306/app",
-			}
+			vars := mysqlVariables(slug)
+			vars["MARIADB_AUTO_UPGRADE"] = "1"
+			return vars
 		},
 	},
 	{
@@ -146,7 +148,7 @@ func engineOf(template string) string {
 		return "postgres"
 	case "valkey", "redis":
 		return "redis"
-	case "mysql":
+	case "mysql", "mariadb":
 		return "mysql"
 	case "mongo":
 		return "mongo"
@@ -161,6 +163,26 @@ func (t Template) config() model.ServiceConfig {
 		Networking: model.NetworkingConfig{Port: t.Port},
 		// Durability by default: a daily logical backup kept for 14 days.
 		Backup: model.BackupConfig{Schedule: "17 3 * * *", RetentionDays: 14},
+	}
+}
+
+// mysqlLatest and mariadbLatest are the LTS releases new MySQL and MariaDB databases get.
+const (
+	mysqlLatest   = "9.7"
+	mariadbLatest = "12.3"
+)
+
+// mysqlVariables are a MySQL or MariaDB database's variables, named as in Railway's template.
+func mysqlVariables(slug string) map[string]string {
+	return map[string]string{
+		"MYSQL_ROOT_PASSWORD": password(32),
+		"MYSQL_DATABASE":      "app",
+		"MYSQLHOST":           "${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}",
+		"MYSQLPORT":           "3306",
+		"MYSQLUSER":           "root",
+		"MYSQLPASSWORD":       "${{" + slug + ".MYSQL_ROOT_PASSWORD}}",
+		"MYSQLDATABASE":       "app",
+		"MYSQL_URL":           "mysql://root:${{" + slug + ".MYSQL_ROOT_PASSWORD}}@${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}:3306/app",
 	}
 }
 
@@ -191,14 +213,18 @@ func (s *Server) postgresImage(major string) string {
 // operating system update can change (ADR 0027), unless an import asks for the source's.
 func (s *Server) instantiate(t Template, version, slug, collation string) (model.ServiceConfig, map[string]string, error) {
 	cfg, vars := t.config(), t.variables(slug)
-	if t.Key == "valkey" {
+	if image, ok := map[string]func(string) string{
+		"valkey":  valkeyImage,
+		"mysql":   func(v string) string { return "mysql:" + v },
+		"mariadb": func(v string) string { return "mariadb:" + v },
+	}[t.Key]; ok {
 		if version == "" {
-			version = valkeyLatest
+			version = t.Versions[0]
 		}
 		if !slices.Contains(t.Versions, version) {
-			return cfg, nil, validationError{fmt.Errorf("Valkey %s is not offered; choose %s", version, strings.Join(t.Versions, ", "))}
+			return cfg, nil, validationError{fmt.Errorf("%s %s is not offered; choose %s", t.Name, version, strings.Join(t.Versions, ", "))}
 		}
-		cfg.Source.Image = valkeyImage(version)
+		cfg.Source.Image = image(version)
 		return cfg, vars, nil
 	}
 	if t.Key != "postgres" {

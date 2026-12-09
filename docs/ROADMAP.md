@@ -67,7 +67,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   images with ~95 extensions, built, tested and signed per release; ✅ version choice and a stable
   collation for new databases; ✅ declared extensions (loaded at start when needed, created after each
   deploy, in `servera.ts` too); ✅ rebuilds (image family, major upgrade, collation) with verification,
-  Roll Back and Finish, and image updates; ✅ custom images with compatibility checks; ✅ Valkey bundle with data checks; ○ MySQL/MariaDB and MongoDB
+  Roll Back and Finish, and image updates; ✅ custom images with compatibility checks; ✅ Valkey bundle with data checks; ✅ MySQL and MariaDB LTS releases with in-place upgrades and data checks; ○ MongoDB
   versions
 - ✅ Moving from Railway: the move kept with the project, verified data copies (rows counted on both
   sides), a guided cutover (pause Railway's apps, last copy, DNS through Cloudflare, certificates)

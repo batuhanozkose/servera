@@ -320,13 +320,21 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.fail(dep, errors.New("the service has no source; connect a repository or an image"))
 		return
 	}
-	if err := d.checkPostgresImage(ctx, &dep, &cfg, sv, env, nodeID); err != nil {
-		d.fail(dep, err)
-		return
-	}
-	if err := d.checkRedisImage(ctx, &dep, &cfg, sv, nodeID); err != nil {
-		d.fail(dep, err)
-		return
+	// The image must open the database's data (ADR 0027). A deployment cancelled or superseded
+	// meanwhile keeps that status: the check failing for it is not the image's fault.
+	for _, check := range []func() error{
+		func() error { return d.checkPostgresImage(ctx, &dep, &cfg, sv, env, nodeID) },
+		func() error { return d.checkRedisImage(ctx, &dep, &cfg, sv, nodeID) },
+		func() error { return d.checkMySQLImage(ctx, &dep, &cfg, sv, nodeID) },
+	} {
+		if err := check(); err != nil {
+			if ctx.Err() != nil {
+				d.logf(dep.ID, "build", "Cancelled")
+				return
+			}
+			d.fail(dep, err)
+			return
+		}
 	}
 	if err := d.srv.store.SetDeploymentBuilt(ctx, dep.ID, dep.Image, dep.Source); err != nil {
 		d.fail(dep, err)

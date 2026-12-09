@@ -206,7 +206,7 @@ func dumpCommand(engine string) ([]string, error) {
 		// it consistent (-X fetch), as one gzipped tar on stdout.
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_basebackup -h 127.0.0.1 -U "$POSTGRES_USER" -D - -Ft -X fetch -z --checkpoint=fast`}, nil
 	case "mysql":
-		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --databases "$MYSQL_DATABASE" | gzip`}, nil
+		return []string{"sh", "-c", mysqlTools + `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLDUMP" -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --databases "$MYSQL_DATABASE" | gzip`}, nil
 	case "mongo":
 		return []string{"sh", "-c", `mongodump --quiet --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
 	case "redis":
@@ -215,12 +215,16 @@ func dumpCommand(engine string) ([]string, error) {
 	return nil, fmt.Errorf("backups are not supported for %q", engine)
 }
 
+// mysqlTools finds the client tools of the image, MySQL's or MariaDB's (MariaDB 11 and later ship
+// no mysql* names), as $MYSQL, $MYSQLDUMP and $MYSQLADMIN.
+const mysqlTools = `MYSQL=$(command -v mysql || command -v mariadb); MYSQLDUMP=$(command -v mysqldump || command -v mariadb-dump); MYSQLADMIN=$(command -v mysqladmin || command -v mariadb-admin); `
+
 func restoreCommand(engine string) ([]string, error) {
 	switch engine {
 	case "postgres":
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
 	case "mysql":
-		return []string{"sh", "-c", `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root`}, nil
+		return []string{"sh", "-c", mysqlTools + `gunzip | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`}, nil
 	case "mongo":
 		return []string{"sh", "-c", `mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
 	}

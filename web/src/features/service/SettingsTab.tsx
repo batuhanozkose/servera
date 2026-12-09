@@ -40,6 +40,7 @@ import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxi
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { DomainRow } from './DomainRow'
 import { ConnectionSetting, ExtensionsSetting } from '../database/DatabaseSection'
+import { MySQLVersionSetting } from '../database/MySQLVersionSetting'
 import { RedisVersionSetting } from '../database/RedisVersionSetting'
 import { VersionSetting } from '../database/VersionSetting'
 import { MonitorsSection } from './MonitorsSection'
@@ -301,6 +302,7 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
                 <PasswordSetting ctx={ctx} />
                 {ctx.node.service.template === 'postgres' && <VersionSetting ctx={ctx} />}
                 {(ctx.node.service.template === 'valkey' || ctx.node.service.template === 'redis') && <RedisVersionSetting ctx={ctx} />}
+                {(ctx.node.service.template === 'mysql' || ctx.node.service.template === 'mariadb') && <MySQLVersionSetting ctx={ctx} />}
                 {ctx.node.service.template === 'postgres' && <ExtensionsSetting ctx={ctx} />}
               </>
             ),

@@ -258,6 +258,15 @@ type rebuildInput struct {
 
 // GET /services/{id}/database/version
 func (s *Server) dbVersion(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if t.engine == "mysql" {
+		info, err := s.mysqlVersionInfo(r.Context(), t)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+		return
+	}
 	if t.engine == "redis" {
 		info, err := s.redisVersionInfo(r.Context(), t)
 		if err != nil {
@@ -713,6 +722,10 @@ func (s *Server) dbRebuildFinish(w http.ResponseWriter, r *http.Request, t *dbTa
 // POST /services/{id}/database/update-image: a newer Servera image of the same major, as a change
 // to deploy.
 func (s *Server) dbUpdateImage(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if t.engine == "mysql" {
+		s.mysqlUpgradeImage(w, r, t)
+		return
+	}
 	if t.engine == "redis" {
 		s.redisUpdateImage(w, r, t)
 		return

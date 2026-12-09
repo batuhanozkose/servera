@@ -1270,6 +1270,14 @@ export interface RedisVersionInfo {
   updateImage: string
 }
 
+export interface MySQLVersionInfo {
+  flavor: 'mysql' | 'mariadb'
+  version: string
+  image: string
+  /** LTS releases it can be upgraded to in place, newest first. */
+  upgrades: string[]
+}
+
 export interface DBActionResult {
   pendingDeploy: boolean
   message: string

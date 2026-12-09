@@ -50,6 +50,17 @@ def sqlalchemy_query():
 
 loop("py-sqlalchemy", sqlalchemy_query)
 
+for kind in ("mysql", "mariadb"):
+    url = os.environ.get(kind.upper() + "_URL")
+    if url:
+        my = sqlalchemy.create_engine(url.replace("mysql://", "mysql+pymysql://", 1), connect_args={"connect_timeout": 2})
+
+        def my_query(my=my):
+            with my.connect() as conn:
+                conn.execute(sqlalchemy.text("select 1"))
+
+        loop("py-sqlalchemy-" + kind, my_query)
+
 r = redis.Redis.from_url(REDIS_URL, socket_timeout=2, socket_connect_timeout=2)
 loop("py-redis", r.ping)
 

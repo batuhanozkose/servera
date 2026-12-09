@@ -96,7 +96,7 @@ func rotateCommand(engine, newPassword string) ([]string, string) {
 		return []string{"sh", "-c", `exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"`},
 			`ALTER USER CURRENT_USER WITH PASSWORD '` + newPassword + `';` + "\n"
 	case "mysql":
-		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -u root`},
+		return []string{"sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec "$(command -v mysql || command -v mariadb)" -u root`},
 			"ALTER USER IF EXISTS 'root'@'%' IDENTIFIED BY '" + newPassword + "';\nALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY '" + newPassword + "';\n"
 	case "redis":
 		return []string{"sh", "-c", `REDISCLI_AUTH="$REDIS_PASSWORD" exec valkey-cli`},
