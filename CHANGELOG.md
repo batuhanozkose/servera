@@ -15,6 +15,9 @@ How to write an entry:
 
 ### Changed
 
+- Project canvases are laid out more clearly: services that reference each other no longer push
+  cards far down, wide levels wrap, and apps connected to nothing stand beside the graph.
+  **Arrange** in the canvas controls lays an existing project out this way, with Undo.
 - The Agents page is calmer: the agents' own marks, one prompt to copy, the steps for the agent you
   pick with highlighted commands, and the details in tooltips. The AI colour is now a light in the
   background and a line on the prompt's edge, not a fill.

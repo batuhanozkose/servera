@@ -1,6 +1,7 @@
 import {
   Background,
   BackgroundVariant,
+  ControlButton,
   Controls,
   Handle,
   Position,
@@ -13,8 +14,11 @@ import {
   type NodeProps,
   type NodeTypes,
 } from '@xyflow/react'
-import { CircleAlert, HardDrive, Plus } from 'lucide-react'
+import { CircleAlert, HardDrive, LayoutDashboard, Plus } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { memo, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { AttentionMark } from '@/features/service/Attention'
 import { Button } from '@/components/ui/Button'
@@ -36,6 +40,7 @@ const GRID = 20
 
 export function ProjectCanvas({
   projectId,
+  environmentId,
   services,
   connections,
   selectedId,
@@ -164,7 +169,9 @@ export function ProjectCanvas({
         deleteKeyCode={null}
       >
         <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.4} color="var(--canvas-dot)" />
-        <Controls showInteractive={false} position="bottom-left" />
+        <Controls showInteractive={false} position="bottom-left">
+          {services.length > 1 && <ArrangeButton projectId={projectId} environmentId={environmentId} />}
+        </Controls>
         <FocusSelected selectedId={selectedId} />
       </ReactFlow>
       {services.length === 0 && (
@@ -188,6 +195,48 @@ export function ProjectCanvas({
  * Selecting a service brings it to the centre of the space left of the inspector, a little
  * closer, the way a photo comes forward when you pick it (experience.md, "Inspector").
  */
+/**
+ * Lays the canvas out again from the connections (the layout an import uses): apps above what they
+ * use, databases at the bottom. The cards glide to their places, and Undo puts them back.
+ */
+function ArrangeButton({ projectId, environmentId }: { projectId: string; environmentId: string }) {
+  const qc = useQueryClient()
+  const flow = useReactFlow<ServiceNodeType>()
+  const glide = () => {
+    const el = document.querySelector('.react-flow')
+    el?.classList.add('canvas-gliding')
+    setTimeout(() => el?.classList.remove('canvas-gliding'), 600)
+  }
+  const settle = async () => {
+    glide()
+    await qc.invalidateQueries({ queryKey: ['canvas', projectId] })
+    requestAnimationFrame(() => void flow.fitView({ duration: 450, maxZoom: 1, padding: 0.35 }))
+  }
+  const arrange = useMutation({
+    mutationFn: () => api.arrangeCanvas(projectId, environmentId),
+    onSuccess: async ({ before }) => {
+      await settle()
+      toast.success('Arranged by connections', {
+        action: {
+          label: 'Undo',
+          onClick: () =>
+            void Promise.all(Object.entries(before).map(([id, p]) => api.updateService(id, { canvasX: p.x, canvasY: p.y }))).then(settle),
+        },
+      })
+    },
+  })
+  return (
+    <ControlButton
+      onClick={() => arrange.mutate()}
+      disabled={arrange.isPending}
+      title="Arrange by connections"
+      aria-label="Arrange by connections"
+    >
+      <LayoutDashboard />
+    </ControlButton>
+  )
+}
+
 function FocusSelected({ selectedId }: { selectedId: string | undefined }) {
   const flow = useReactFlow<ServiceNodeType>()
   // On a fresh load the cards are measured (and fitted to view) only after the first render:

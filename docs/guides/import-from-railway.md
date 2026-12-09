@@ -179,10 +179,13 @@ is the project's main one. As on Railway, each environment keeps its own:
   environment's services (`${{Postgres-dev.DATABASE_URL}}`);
 - **data**: each database is copied from its own Railway environment when you choose to copy data.
 
-The canvas is laid out from the connections: a service sits below the services that use it, so apps
-come first and the databases they share at the bottom. Railway's API does not expose its own card
-positions, but its connection lines come from the same variable references, so the picture matches;
-drag the cards wherever you like afterwards.
+The canvas is laid out from the connections: a service sits below the services that use it, so the
+apps people reach come first, the services they call below them, and the databases at the bottom.
+Two services that reference each other do not push the picture down; a level wider than six cards
+wraps, and apps connected to nothing stand in a column beside it. Railway's API does not expose its
+own card positions, but its connection lines come from the same variable references. Drag the cards
+wherever you like afterwards; **Arrange** (the canvas's controls, bottom left) lays any project out
+this way again, with Undo.
 
 A generated domain outside the main environment gets the environment's name:
 `<service>-<project>-<environment>.<base domain>`.

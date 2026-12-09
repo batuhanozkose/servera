@@ -247,6 +247,7 @@ func (s *Server) routes() http.Handler {
 			r.Delete("/projects/{projectID}/favorite", s.setFavorite(false))
 			r.Post("/projects/{projectID}/environments", s.createEnvironment)
 			r.Get("/projects/{projectID}/canvas", s.canvas)
+			r.Post("/projects/{projectID}/arrange", s.arrangeCanvas)
 			r.Get("/projects/{projectID}/image-updates", s.listImageUpdates)
 			r.Get("/projects/{projectID}/migration", s.getMigration)
 			r.Get("/projects/{projectID}/migration/cutover", s.getCutoverPlan)

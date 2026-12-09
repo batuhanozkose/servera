@@ -218,6 +218,8 @@ export const api = {
 
   // services
   service: (id: UUID) => request<Service>('GET', `/services/${id}`),
+  arrangeCanvas: (projectId: UUID, environmentId: UUID) =>
+    request<{ before: Record<UUID, { x: number; y: number }> }>('POST', `/projects/${projectId}/arrange`, { query: env(environmentId) }),
   updateService: (id: UUID, input: { name?: string; icon?: string; canvasX?: number; canvasY?: number }) =>
     request<Service>('PATCH', `/services/${id}`, { body: input }),
   deleteService: (id: UUID, confirmName: string) =>
