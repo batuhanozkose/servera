@@ -42,10 +42,11 @@ A milestone is done only when all of these hold:
 
 ---
 
-## Current state (2026-12-07): first working version
+## Current state (2026-12-09): public preview, v0.1.0-rc.5
 
-A first end-to-end version runs locally and passes `scripts/smoke-test.sh`. It already covers
-parts of M1-M8; each milestone below lists what is done (✅) and what remains.
+The repository is public under Apache-2.0, release candidates are published with signed images, and
+a staging installation runs on a real server. The work covers most of M1-M11; each milestone below
+lists what is done (✅) and what remains.
 
 - ✅ Control plane: projects, environments (with copy), services, per-environment config,
   encrypted variables with references, deployments with logs, domains, volumes, backups,
@@ -74,17 +75,24 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   with Move Back ([ADR 0025](adr/0025-moving-from-railway.md)); ○ continuous replication until the
   switch for large databases; ○ automated volume copy of apps
 - ✅ Dashboard: projects, Railway-style canvas, service panel (deployments, live build/runtime logs,
-  variables with reference picker, metrics, settings, domains, volumes, backups, data import),
+  variables with references suggested as they are typed, metrics, settings, domains, volumes, backups, data import),
   environments, shared variables, connection lines between services, undeployed-change states, observability dashboards per environment, a central searchable log store per environment, nodes, ⌘K palette, Railway import wizard, dark/light themes
 - ✅ Off-site backups (SFTP / S3, age-encrypted) with recovery key, continuous WAL archiving and
   point-in-time recovery for Postgres into a new service ([backups guide](guides/backups.md))
 - ✅ Daily control-plane database backups and a tested disaster-recovery runbook
   ([disaster recovery](guides/disaster-recovery.md))
-- ✅ Installer for Ubuntu 24.04/26.04 ([installation guide](guides/installation.md)); tested by lint and
-  config validation, a full run on a real server happens at M12
+- ✅ Installer for Ubuntu 24.04/26.04 ([installation guide](guides/installation.md)); tested on a fresh
+  VM and on a real server (staging)
 - ✅ GitHub App via one-click manifest flow: private repositories, verified webhooks with watch paths,
   commit statuses, repository listing ([GitHub guide](guides/github.md))
-- ✅ Repository picker in the create dialog (repositories the GitHub App can read)
+- ✅ Starting a project from one palette: a GitHub repository (the GitHub App's, or a pasted URL), a
+  database, a template, a Docker image, a bucket, an import from Railway or an empty project
+  ([guide](guides/new-project.md))
+- ✅ Templates: n8n, Uptime Kuma, Umami, Metabase, Gitea, Ghost and Directus with the databases they
+  need, wired by references ([ADR 0030](adr/0030-stacks.md))
+- ✅ One stable private name and address per service across deploys, restarts and moves, checked
+  with long-running clients ([ADR 0028](adr/0028-stable-service-addresses.md))
+- ✅ Canvases laid out by how requests flow, with Arrange
 - ✅ Multi-node: join command, WireGuard mesh with routed subnets and cross-node isolation, proxies for
   private names across nodes, edge routing to any node, placement, cordon/drain, moving services and
   volumes with checksummed transfer ([multi-node guide](guides/multi-node.md), [ADR 0011](adr/0011-multi-node.md))
@@ -134,7 +142,7 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - ✅ Railway feature and data-model map ([railway-feature-map.md](research/railway-feature-map.md))
 - ✅ Architecture overview ([architecture/overview.md](architecture/overview.md))
 - ✅ Core ADRs 0003-0009 (stack, orchestration, edge/TLS, builds, durability, state, networking)
-- ⏳ License decision ([ADR 0010](adr/0010-license.md))
+- ✅ License: Apache-2.0 ([ADR 0010](adr/0010-license.md))
 - ✅ Threat model v1 ([security model](architecture/security.md))
 - ○ Product name/domain registration
 
@@ -231,7 +239,8 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 - Design system based on the reference designs (to be provided)
 - Project canvas, service panels, deployments, variables, domains, metrics, logs, settings
 - Real-time updates, keyboard navigation, accessibility (WCAG 2.2 AA)
-- Onboarding: first project from a GitHub repo in under two minutes; ✅ welcome steps after setup and a
+- Onboarding: first project from a GitHub repo in under two minutes (✅ the new-project palette
+  deploys a repository, an image or a template in one step); ✅ welcome steps after setup and a
   setup checklist on Projects, read from the real state
 - ✅ Brand mark, favicon and app icons, with the opening animation and loader ([ADR 0024](adr/0024-brand-mark.md))
 - ○ GitHub as "Connect GitHub": one button that creates this installation's private GitHub App
@@ -305,10 +314,11 @@ second (RPO ≈ 0 with replicas, minutes without) from off-site storage.
 
 **Exit:** scale-out and failure recovery are proven on real hardware, not only in tests.
 
-## M14: Open-source release
+## M14: Open-source release 🚧
 
-- License chosen and applied; CLA/DCO decision
-- Docs site, guides for every major language/framework, "move from Railway" guide
-- README rewritten for the public: what it is, screenshots, install, upgrade, links
-- External security review; responsible disclosure process
-- Launch
+- ✅ License chosen and applied (Apache-2.0); ○ CLA/DCO decision
+- ✅ Repository public (2026-12-09), history cleaned of private data first
+- ✅ Guides for the major languages and frameworks, and the "move from Railway" guide; ○ docs site
+- ✅ README for the public: what it is, screenshots, install, upgrade, links
+- ✅ Responsible disclosure process ([SECURITY.md](../SECURITY.md)); ○ external security review
+- 🚧 Launch: public preview with release candidates; the first final release follows M12

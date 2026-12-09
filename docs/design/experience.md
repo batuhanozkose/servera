@@ -107,8 +107,7 @@ Project window
 ### Projects (home)
 
 When no project is open, the content area is **Projects**. A header with the title, a search field
-(`/`; it matches project, description and service names) and **New** (New Project, Import from
-Railway). Under it: the count, a "N failing" chip that filters to them, the sort (Recent
+(`/`; it matches project, description and service names) and **New**, which opens the new-project palette (`/new`, [Starting a project](../guides/new-project.md)). Under it: the count, a "N failing" chip that filters to them, the sort (Recent
 Activity, Name, Date Created) and a grid / list switch; sort and view are remembered.
 
 Each project is a card: its name and description, a star, a small canvas (dotted, like the real one)
