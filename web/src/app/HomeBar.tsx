@@ -2,7 +2,7 @@ import * as RD from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ArrowRight, Bot, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings } from 'lucide-react'
+import { ArrowRight, Bot, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings, Sparkles } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Kbd } from '@/components/ui/Kbd'
@@ -40,10 +40,10 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
   // A newer release marks Settings with a dot, as a status: no count, nothing red (ADR 0021).
   const version = useQuery({ ...versionQuery, enabled: isOwner })
   const update = version.data?.updateAvailable ? version.data.latest?.version : undefined
-  const tabs: Array<{ to: '/' | '/nodes' | '/agents' | '/settings'; label: string; active: boolean; hash?: string; note?: string }> = [
+  const tabs: Array<{ to: '/' | '/nodes' | '/agents' | '/settings'; label: string; active: boolean; hash?: string; note?: string; ai?: boolean }> = [
     { to: '/', label: 'Projects', active: path === '/' },
     { to: '/nodes', label: 'Servers', active: path.startsWith('/nodes') },
-    { to: '/agents', label: 'Agents', active: path.startsWith('/agents') },
+    { to: '/agents', label: 'Agents', active: path.startsWith('/agents'), ai: true },
     ...(isOwner
       ? [{ to: '/settings' as const, label: 'Settings', active: path.startsWith('/settings'), hash: update ? 'updates' : undefined, note: update && `Servera ${update} is available` }]
       : []),
@@ -87,10 +87,15 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
               className={cn(
                 'relative flex h-11 items-center text-[14px] font-medium transition-colors',
                 'after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:transition-colors',
-                t.active ? 'text-fg after:bg-fg' : 'text-fg-muted after:bg-transparent hover:text-fg',
+                t.active ? (t.ai ? 'text-fg after:[background:var(--ai-gradient)]' : 'text-fg after:bg-fg') : 'text-fg-muted after:bg-transparent hover:text-fg',
               )}
             >
               {t.label}
+              {t.ai && (
+                <span aria-hidden className="ai-badge ml-1.5 inline-flex size-4 items-center justify-center rounded-full">
+                  <Sparkles className="size-2.5" />
+                </span>
+              )}
               {t.note && (
                 <>
                   <span aria-hidden className="ml-1.5 size-1.5 rounded-full bg-change" />

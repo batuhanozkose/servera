@@ -402,6 +402,13 @@ little larger than line glyphs so their detail reads. Logos drawn in dark ink (M
 brightened on the dark appearance, where they would disappear. Apps from GitHub keep the
 monochrome GitHub mark.
 
+The second exception is the **AI accent**, where Servera hands work to AI agents (the Agents page
+and its tab): a violet → fuchsia → cyan gradient (`--ai-1`…`--ai-3`, `--ai-gradient` in
+`index.css`), as AI features are recognised by. It stays on surfaces, borders and glows (a soft
+wash behind the page's opening, a slowly turning border around the prompt to copy, tinted icon
+tiles, numbered steps), never on a state dot or a state word, so it is never read as a state. Agent
+badges use each tool's brand colour. The turning border stops for reduced motion.
+
 ### Change
 
 A change to a service's variables (its own or the environment's shared ones) or its settings is

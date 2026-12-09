@@ -460,3 +460,85 @@
   animation-duration: 240ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* The AI accent (docs/design/experience.md, "Colour"): the one decorative colour, only where
+   Servera hands work to AI agents. A violet → fuchsia → cyan gradient on surfaces, borders and
+   glows, never on a state dot or label, so it is never read as one. */
+:root {
+  --ai-1: #7c3aed;
+  --ai-2: #d946ef;
+  --ai-3: #06b6d4;
+  --ai-gradient: linear-gradient(120deg, var(--ai-1), var(--ai-2) 50%, var(--ai-3));
+}
+[data-theme='dark'] {
+  --ai-1: #a78bfa;
+  --ai-2: #e879f9;
+  --ai-3: #22d3ee;
+}
+.ai-text {
+  background: var(--ai-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.ai-wash {
+  --ai-wash-strength: 22%;
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ai-1) var(--ai-wash-strength), transparent), transparent 60%),
+    radial-gradient(100% 80% at 100% 0%, color-mix(in srgb, var(--ai-3) calc(var(--ai-wash-strength) - 4%), transparent), transparent 55%),
+    radial-gradient(90% 90% at 60% 120%, color-mix(in srgb, var(--ai-2) calc(var(--ai-wash-strength) - 4%), transparent), transparent 60%),
+    var(--surface-2);
+}
+[data-theme='dark'] .ai-wash {
+  --ai-wash-strength: 30%;
+}
+/* Icon tiles: the colour behind a full-colour icon. */
+.ai-tint-1,
+.ai-tint-2,
+.ai-tint-3 {
+  --ai-tint-strength: 18%;
+}
+[data-theme='dark'] :is(.ai-tint-1, .ai-tint-2, .ai-tint-3) {
+  --ai-tint-strength: 26%;
+}
+.ai-tint-1 { background: color-mix(in srgb, var(--ai-1) var(--ai-tint-strength), transparent); color: var(--ai-1); }
+.ai-tint-2 { background: color-mix(in srgb, var(--ai-2) var(--ai-tint-strength), transparent); color: var(--ai-2); }
+.ai-tint-3 { background: color-mix(in srgb, var(--ai-3) var(--ai-tint-strength), transparent); color: var(--ai-3); }
+.ai-badge {
+  background: var(--ai-gradient);
+  color: #fff;
+}
+@property --ai-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+/* A slowly turning gradient border with a soft glow, for the one thing to copy into an agent. */
+.ai-glow {
+  position: relative;
+  isolation: isolate;
+}
+.ai-glow::before,
+.ai-glow::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--ai-angle), var(--ai-1), var(--ai-2), var(--ai-3), var(--ai-1));
+  animation: ai-spin 8s linear infinite;
+  z-index: -1;
+  pointer-events: none;
+}
+.ai-glow::after {
+  filter: blur(18px);
+  opacity: 0.35;
+}
+@keyframes ai-spin {
+  to { --ai-angle: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-glow::before,
+  .ai-glow::after {
+    animation: none;
+  }
+}

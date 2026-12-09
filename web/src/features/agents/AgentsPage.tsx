@@ -1,6 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Bot, Check, Copy, KeyRound, ShieldCheck, Terminal } from 'lucide-react'
+import {
+  Activity,
+  Bot,
+  Check,
+  Copy,
+  Database,
+  FileCode2,
+  Globe,
+  KeyRound,
+  Rocket,
+  ScrollText,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  type LucideIcon,
+} from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { CopyField } from '@/components/ui/CopyField'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/components/ui/Tabs'
@@ -8,30 +23,33 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { relativeTime } from '@/lib/format'
 
-/** The agents `servera mcp install --agent` configures, and where each keeps its MCP servers. */
-const AGENTS: Array<{ id: string; name: string; command: string; note: string }> = [
-  { id: 'claude', name: 'Claude Code', command: 'servera mcp install', note: 'Registers it with claude mcp add, for your user (--project: this repository).' },
-  { id: 'cursor', name: 'Cursor', command: 'servera mcp install --agent cursor', note: 'Writes ~/.cursor/mcp.json (--project: .cursor/mcp.json).' },
-  { id: 'vscode', name: 'VS Code', command: 'servera mcp install --agent vscode --project', note: 'Writes .vscode/mcp.json in this repository.' },
-  { id: 'codex', name: 'Codex', command: 'servera mcp install --agent codex', note: 'Writes ~/.codex/config.toml (--project: .codex/config.toml).' },
-  { id: 'gemini', name: 'Gemini CLI', command: 'servera mcp install --agent gemini', note: 'Writes ~/.gemini/settings.json (--project: .gemini/settings.json).' },
-  { id: 'windsurf', name: 'Windsurf', command: 'servera mcp install --agent windsurf', note: 'Writes ~/.codeium/windsurf/mcp_config.json.' },
+/**
+ * The agents `servera mcp install --agent` configures, where each keeps its MCP servers, and its
+ * brand colour for its badge (a colour of the AI accent's page: experience.md, "Colour").
+ */
+const AGENTS: Array<{ id: string; name: string; command: string; note: string; color: string }> = [
+  { id: 'claude', name: 'Claude Code', command: 'servera mcp install', note: 'Registers it with claude mcp add, for your user (--project: this repository).', color: '#d97757' },
+  { id: 'cursor', name: 'Cursor', command: 'servera mcp install --agent cursor', note: 'Writes ~/.cursor/mcp.json (--project: .cursor/mcp.json).', color: '#6b7280' },
+  { id: 'vscode', name: 'VS Code', command: 'servera mcp install --agent vscode --project', note: 'Writes .vscode/mcp.json in this repository.', color: '#0078d4' },
+  { id: 'codex', name: 'Codex', command: 'servera mcp install --agent codex', note: 'Writes ~/.codex/config.toml (--project: .codex/config.toml).', color: '#10a37f' },
+  { id: 'gemini', name: 'Gemini CLI', command: 'servera mcp install --agent gemini', note: 'Writes ~/.gemini/settings.json (--project: .gemini/settings.json).', color: '#6f7ef5' },
+  { id: 'windsurf', name: 'Windsurf', command: 'servera mcp install --agent windsurf', note: 'Writes ~/.codeium/windsurf/mcp_config.json.', color: '#14b8a6' },
 ]
 
-const CAPABILITIES = [
-  'Create projects, apps and databases',
-  'Deploy a directory or a repository',
-  'Read build and runtime logs, diagnose failed deploys',
-  'Set variables, domains and TCP proxies',
-  'Back up, restore and tune databases',
-  'Run commands in containers, watch metrics',
+const CAPABILITIES: Array<{ icon: LucideIcon; title: string; text: string; tint: string }> = [
+  { icon: Rocket, title: 'Deploy', text: 'A directory, a repository or an image', tint: 'ai-tint-1' },
+  { icon: Database, title: 'Databases', text: 'Postgres, MySQL, Redis, MongoDB, with backups', tint: 'ai-tint-2' },
+  { icon: ScrollText, title: 'Logs', text: 'Build and runtime, and why a deploy failed', tint: 'ai-tint-3' },
+  { icon: Globe, title: 'Domains', text: 'Domains, variables and TCP proxies', tint: 'ai-tint-1' },
+  { icon: Activity, title: 'Operate', text: 'Metrics, commands in containers, restarts', tint: 'ai-tint-2' },
+  { icon: FileCode2, title: 'Config as code', text: 'servera.ts, applied and generated', tint: 'ai-tint-3' },
 ]
 
 /**
  * How to let an AI agent (Claude Code, Cursor, Codex…) deploy and operate projects on this
  * installation: one prompt that has the agent set itself up, the same steps by hand, a token for
  * agents without a browser, and what to put in a repository. Agents act through the servera CLI's
- * MCP server, with the rights of the person who signs in.
+ * MCP server, with the rights of the person who signs in. The page wears the AI accent.
  */
 export function AgentsPage() {
   const origin = window.location.origin
@@ -49,23 +67,72 @@ export function AgentsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1240px] px-10 pt-8 pb-24">
         <h1 className="sr-only">Agents</h1>
-        <p className="mb-8 max-w-[760px] text-[13.5px] leading-relaxed text-fg-muted">
-          Your AI agent deploys and runs projects here through the <span className="font-medium text-fg">servera</span> CLI&apos;s
-          MCP server, with the rights of whoever signs it in. Everything it does shows up in the dashboard like your own changes.
-        </p>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="ai-wash relative overflow-hidden rounded-[28px] px-10 pt-10 pb-9">
+          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <div className="pt-1">
+              <span className="ai-badge inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold">
+                <Sparkles className="size-3.5" />
+                MCP · CLI · API
+              </span>
+              <h2 className="mt-5 text-[34px] leading-[1.1] font-semibold tracking-[-0.02em]">
+                Let your <span className="ai-text">AI agent</span> run your projects.
+              </h2>
+              <p className="mt-4 max-w-[460px] text-[14.5px] leading-relaxed text-fg-muted">
+                It creates services and databases, deploys, reads logs and fixes what failed, through the{' '}
+                <span className="font-medium text-fg">servera</span> CLI&apos;s MCP server, with the rights of whoever signs it in.
+                Everything it does shows here like your own changes.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2">
+                {AGENTS.map((a) => (
+                  <span
+                    key={a.id}
+                    className="inline-flex h-8 items-center gap-2 rounded-full bg-bg/70 pr-3.5 pl-1.5 text-[12.5px] font-medium shadow-[0_0_0_1px_var(--border)] backdrop-blur"
+                  >
+                    <span
+                      className="flex size-5 items-center justify-center rounded-full text-[10.5px] font-bold text-white"
+                      style={{ backgroundColor: a.color }}
+                      aria-hidden
+                    >
+                      {a.name[0]}
+                    </span>
+                    {a.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2.5 flex items-center gap-2 text-[13px] font-semibold">
+                <Bot className="size-4 text-fg-muted" />
+                Paste this into your agent
+              </p>
+              <PromptBlock text={prompt} glow />
+              <p className="mt-3 text-[12.5px] leading-snug text-fg-muted">
+                It installs the CLI, asks you to approve its sign-in on this dashboard, and sets up the rest.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {CAPABILITIES.map(({ icon: Icon, title, text, tint }) => (
+            <div key={title} className="flex items-center gap-3.5 rounded-[18px] bg-surface-2/60 px-4 py-3.5">
+              <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-[12px]', tint)}>
+                <Icon className="size-[18px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-semibold">{title}</span>
+                <span className="block truncate text-[12.5px] text-fg-muted">{text}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-6">
-            <Card
-              icon={<Bot className="size-4" />}
-              title="Hand it to your agent"
-              text="Paste this into Claude Code, Cursor, Codex or any agent that runs commands. It installs the CLI, asks you to approve its sign-in, and sets up the rest."
-            >
-              <PromptBlock text={prompt} />
-            </Card>
-
             <Card icon={<Terminal className="size-4" />} title="Or set it up yourself" text="Three commands, once per computer.">
-              <ol className="flex flex-col gap-4">
+              <ol className="flex flex-col gap-5">
                 <Step n={1} title="Install the CLI" text="It matches this installation's version and is checked against the release's checksums.">
                   <CopyField value={install} />
                 </Step>
@@ -77,6 +144,7 @@ export function AgentsPage() {
                     <TabsList label="Agent">
                       {AGENTS.map((a) => (
                         <TabsTrigger key={a.id} value={a.id}>
+                          <span className="size-2 rounded-full" style={{ backgroundColor: a.color }} aria-hidden />
                           {a.name}
                         </TabsTrigger>
                       ))}
@@ -112,6 +180,7 @@ export function AgentsPage() {
             </Card>
 
             <Card
+              icon={<FileCode2 className="size-4" />}
               title="Describe the project in its repository"
               text="An agent that finds these files knows how the project is deployed, and so does the next one."
             >
@@ -138,25 +207,22 @@ export function AgentsPage() {
           </div>
 
           <aside className="flex flex-col gap-6">
-            <Card title="What an agent can do">
-              <ul className="flex flex-col gap-2 text-[13px]">
-                {CAPABILITIES.map((c) => (
-                  <li key={c} className="flex items-start gap-2">
+            <Card icon={<ShieldCheck className="size-4" />} title="Within limits">
+              <ul className="flex flex-col gap-2.5 text-[12.5px] leading-snug text-fg-muted">
+                {[
+                  'An agent has at most the rights of the person or token it signs in with.',
+                  'Deleting a project, environment or service needs its name typed again, and agents ask before destructive tools.',
+                  'Revoke a token and its agent stops at once.',
+                ].map((t) => (
+                  <li key={t} className="flex gap-2">
                     <Check className="mt-0.5 size-3.5 shrink-0 text-success" />
-                    {c}
+                    {t}
                   </li>
                 ))}
               </ul>
               <p className="mt-3 text-[12.5px] leading-snug text-fg-muted">
                 Nearly 90 tools, named like Railway&apos;s, so habits carry over.
               </p>
-            </Card>
-            <Card icon={<ShieldCheck className="size-4" />} title="Within limits">
-              <ul className="flex flex-col gap-2 text-[12.5px] leading-snug text-fg-muted">
-                <li>An agent has at most the rights of the person or token it signs in with.</li>
-                <li>Deleting a project, environment or service needs its name typed again, and agents ask before destructive tools.</li>
-                <li>Revoke a token and its agent stops at once.</li>
-              </ul>
             </Card>
             <ConnectedAgents />
           </aside>
@@ -210,7 +276,7 @@ function Card({ icon, title, text, children }: { icon?: ReactNode; title: string
 function Step({ n, title, text, children }: { n: number; title: string; text?: string; children: ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[12px] font-semibold tabular-nums">
+      <span className="ai-badge flex size-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums">
         {n}
       </span>
       <div className="min-w-0 flex-1">
@@ -223,12 +289,17 @@ function Step({ n, title, text, children }: { n: number; title: string; text?: s
   )
 }
 
-/** A block of text to paste somewhere, with one copy button. */
-function PromptBlock({ text }: { text: string }) {
+/** A block of text to paste somewhere, with one copy button; glow: the AI accent's turning border. */
+function PromptBlock({ text, glow }: { text: string; glow?: boolean }) {
   const [copied, setCopied] = useState(false)
   return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-[14px] bg-bg px-4 py-3.5 pr-24 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--border)]">
+    <div className={cn('relative rounded-[16px]', glow && 'ai-glow')}>
+      <pre
+        className={cn(
+          'overflow-x-auto rounded-[16px] bg-bg px-4 py-3.5 pr-24 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap',
+          !glow && 'shadow-[inset_0_0_0_1px_var(--border)]',
+        )}
+      >
         {text}
       </pre>
       <button
@@ -239,11 +310,11 @@ function PromptBlock({ text }: { text: string }) {
           setTimeout(() => setCopied(false), 1600)
         }}
         className={cn(
-          'absolute top-2.5 right-2.5 inline-flex h-7 items-center gap-1.5 rounded-[8px] bg-surface-2 px-2.5 text-[12px] font-medium',
-          'shadow-[0_0_0_1px_var(--border)] transition-colors hover:bg-surface-3',
+          'absolute top-2.5 right-2.5 inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-semibold transition-opacity',
+          glow ? 'ai-badge hover:opacity-90' : 'bg-surface-2 font-medium shadow-[0_0_0_1px_var(--border)] hover:bg-surface-3',
         )}
       >
-        {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         {copied ? 'Copied' : 'Copy'}
       </button>
     </div>
