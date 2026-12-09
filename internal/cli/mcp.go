@@ -530,9 +530,16 @@ func NewMCPServer() *mcp.Server {
 		if err != nil {
 			return nil, err
 		}
-		var d map[string]any
-		if err := cl.Do(ctx, http.MethodGet, "/deployments/"+in.DeploymentID, nil, &d); err != nil {
+		var res struct {
+			Deployment map[string]any `json:"deployment"`
+			Replicas   any            `json:"replicas,omitempty"`
+		}
+		if err := cl.Do(ctx, http.MethodGet, "/deployments/"+in.DeploymentID, nil, &res); err != nil {
 			return nil, err
+		}
+		d := res.Deployment
+		if res.Replicas != nil {
+			d["replicas"] = res.Replicas
 		}
 		lines, err := deploymentLogLines(ctx, cl, in.DeploymentID)
 		if err != nil {
@@ -1295,11 +1302,22 @@ func deploymentLogLines(ctx context.Context, cl *Client, depID string) ([]LogLin
 	return res.Lines, cl.Do(ctx, http.MethodGet, "/deployments/"+depID+"/logs"+q("format", "json"), nil, &res)
 }
 
+// waitLimit bounds how long a tool waits for a deployment, so an agent always gets an answer.
+var waitLimit = 20 * time.Minute
+
 func waitDeployment(ctx context.Context, cl *Client, depID string) (any, error) {
+	deadline := time.Now().Add(waitLimit)
 	for {
-		var d Deployment
-		if err := cl.Do(ctx, http.MethodGet, "/deployments/"+depID, nil, &d); err != nil {
+		// GET /deployments/{id} wraps the deployment with its replicas.
+		var res struct {
+			Deployment Deployment `json:"deployment"`
+		}
+		if err := cl.Do(ctx, http.MethodGet, "/deployments/"+depID, nil, &res); err != nil {
 			return nil, err
+		}
+		d := res.Deployment
+		if time.Now().After(deadline) {
+			return map[string]any{"deployment": d, "note": "still " + d.Status + " after " + waitLimit.String() + "; check it with list-deployments or get-deployment-diagnosis"}, nil
 		}
 		switch d.Status {
 		case "active", "failed", "crashed", "cancelled", "removed":
