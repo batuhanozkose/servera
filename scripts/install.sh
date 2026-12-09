@@ -110,8 +110,9 @@ DISK_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
 
 # Existing install: keep its settings unless overridden.
 if [ -f "$SERVERA_DIR/.env" ]; then
-  # shellcheck disable=SC1091
-  . "$SERVERA_DIR/.env"
+  # The image template holds <major>, which the shell would read as a redirection (written
+  # unquoted by the first version that had it); the installer sets it again below anyway.
+  eval "$(grep -v '^SERVERA_POSTGRES_IMAGE=' "$SERVERA_DIR/.env")"
   PANEL_DOMAIN=${PANEL_DOMAIN:-${SERVERA_PANEL_DOMAIN:-}}
   APPS_DOMAIN=${APPS_DOMAIN:-${SERVERA_BASE_DOMAIN:-}}
   EMAIL=${EMAIL:-${SERVERA_ACME_EMAIL:-}}
@@ -463,7 +464,7 @@ docker rm -f "$cid" >/dev/null
 # The image new databases get (ADR 0027): the server fills in <major> and its own <version>.
 if [ -z "$JOIN_URL" ]; then
   sed -i '/^SERVERA_POSTGRES_IMAGE=/d' "$SERVERA_DIR/.env"
-  echo "SERVERA_POSTGRES_IMAGE=$POSTGRES_IMAGE" >> "$SERVERA_DIR/.env"
+  echo "SERVERA_POSTGRES_IMAGE='$POSTGRES_IMAGE'" >> "$SERVERA_DIR/.env"
 fi
 if [ "$UPGRADE" -eq 1 ] && [ -z "$JOIN_URL" ] && docker inspect servera-server >/dev/null 2>&1; then
   log "Upgrading to $VERSION (database backup first, automatic rollback if unhealthy)"
