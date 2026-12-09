@@ -1,6 +1,6 @@
 # 0032. Highly available Postgres
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09); step 2a in progress
 - **Date:** 2026-12-09
 
 ## Context
@@ -41,7 +41,7 @@ other, there is no majority anywhere:
 So with two nodes, **automatic failover cannot be both safe and useful**. With three nodes (or two
 and a small witness), it can.
 
-## Proposed decision
+## Decision
 
 1. **A standby for every Postgres that asks for it** (Settings → Database → High availability), on
    another node: streamed from the primary over the mesh, synchronous while it is connected (no
@@ -62,6 +62,31 @@ and a small witness), it can.
    fails over when the other two nodes are a majority. (Step 2b; it reuses everything from 1 and 2.)
 4. **Backups and PITR follow the primary**: WAL archiving runs on whichever node is primary, and a
    promotion starts a new timeline that point-in-time recovery understands.
+
+### How it is built (step 2a)
+
+- **The standby is a service of its own**, `<name>-standby`, shown on the canvas beside the
+  database with a link to it: its own volume on another node, its own deployments, logs and
+  metrics, reusing what every database has. It has no backups or restore drills of its own (it is a
+  copy), and the database page shows it under High availability. Deleting the database deletes it.
+- **Streaming:** the primary gets a replication role with a generated password and a physical
+  replication slot, `servera_standby`, whose retained WAL is capped (`max_slot_wal_keep_size`), so a
+  standby that is gone for good can never fill the primary's disk. The standby starts empty, takes
+  `pg_basebackup` from the primary's private name (ADR 0028: the same name wherever the primary
+  runs), and follows it with `hot_standby` on.
+- **Promotion is a volume handover:** the standby is promoted (`pg_promote`), stopped, and its
+  volume becomes the database's volume on that node; the database deploys there with its usual
+  settings. The service, its name, address and variables do not change, so apps reconnect to the
+  same name. The lost node's volume is kept, detached, as the database's previous data until the
+  person discards it.
+- **Fencing on the way back.** Docker starts a container whose policy is `on-failure` again after a
+  power cut (it counts the unclean stop as a failure), measured on the dev stack: `on-failure` and
+  `always` came back on their own, `no` stayed stopped. A database with a standby, and its standby,
+  therefore run with Docker's policy `no`, and the agent restarts them after a crash, but only while
+  the control plane's desired state says they run there. A node that comes back after a promotion
+  starts nothing of the old primary: its desired state no longer has it, and the agent removes it.
+  The cost: after a reboot of the whole installation, such a database waits for the control plane.
+  Databases without a standby keep `on-failure`.
 
 ### Alternatives
 

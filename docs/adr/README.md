@@ -37,7 +37,7 @@ record supersedes an earlier one.
 | [0029](0029-pinned-images-and-version-catalog.md) | Pinned images, image updates and the version catalog | Accepted |
 | [0030](0030-stacks.md) | Stacks: ready-made projects of self-hosted apps | Accepted |
 | [0031](0031-surviving-a-node-loss.md) | Surviving the loss of a node: image copies, spread replicas, automatic recovery | Accepted |
-| [0032](0032-postgres-high-availability.md) | Highly available Postgres: a standby, and when failover may be automatic | Proposed |
+| [0032](0032-postgres-high-availability.md) | Highly available Postgres: a standby, and when failover may be automatic | Accepted |
 
 ## Template
 
