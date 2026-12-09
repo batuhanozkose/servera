@@ -302,7 +302,7 @@ const (
 	RequestExec     = "exec" // one-off command in a new container (pre-deploy, cron)
 	RequestImportDB = "import_db"
 	// RequestInspectImage pulls an image if needed and reports its exposed ports.
-	RequestInspectImage  = "inspect_image"
+	RequestInspectImage = "inspect_image"
 	// RequestStartUpgrade starts the upgrader (ADR 0022): a one-off container of the new release's
 	// agent image that runs upgrade.sh and survives the restart of the control plane and the agent.
 	RequestStartUpgrade = "start_upgrade"
@@ -803,4 +803,3 @@ type UpgradeStatus struct {
 
 // FeatureUpgrader: the agent can start the upgrader (ADR 0022).
 const FeatureUpgrader = "upgrader"
-
