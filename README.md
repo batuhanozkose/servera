@@ -81,4 +81,4 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Eve
 
 ## License
 
-To be decided before the repository opens ([ADR 0010](docs/adr/0010-license.md)).
+[Apache License 2.0](LICENSE) ([ADR 0010](docs/adr/0010-license.md)).

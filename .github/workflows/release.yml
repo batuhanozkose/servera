@@ -174,7 +174,7 @@ jobs:
             name="servera_${GITHUB_REF_NAME}_${os}_${arch}"
             mkdir -p "build/$name"
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o "build/$name/servera$ext" ./cmd/servera
-            cp README.md "build/$name/"
+            cp README.md LICENSE NOTICE "build/$name/"
             if [ "$os" = windows ]; then (cd build && zip -qr "../dist/$name.zip" "$name"); else tar -C build -czf "dist/$name.tar.gz" "$name"; fi
           done
           cp scripts/install.sh scripts/install-cli.sh scripts/upgrade.sh dist/

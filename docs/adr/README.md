@@ -15,7 +15,7 @@ record supersedes an earlier one.
 | [0007](0007-data-durability.md) | Data durability | Accepted (staged rollout) |
 | [0008](0008-control-plane-state.md) | Control-plane state in PostgreSQL | Accepted |
 | [0009](0009-networking.md) | Private networking | Accepted (refined by 0011) |
-| [0010](0010-license.md) | License | Proposed |
+| [0010](0010-license.md) | License: Apache-2.0 | Accepted |
 | [0011](0011-multi-node.md) | Multi-node: WireGuard mesh, routed subnets, proxies | Accepted |
 | [0012](0012-cli-and-mcp.md) | CLI and MCP server mirror Railway's | Accepted |
 | [0013](0013-config-as-code.md) | Config as code: servera.json and railway.json | Accepted (amended by 0014) |
