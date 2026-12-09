@@ -55,6 +55,11 @@ How to write an entry:
   and some 90 more extensions. New databases can choose their major, and sort text with a collation
   no OS update can change. Extensions are declared with the service (also in `servera.ts`):
   Servera loads those that need it at start and creates the missing ones after each deploy.
+- Rebuild a Postgres database onto Servera's image, a newer major (16 to 18) or another sorting:
+  writes pause, every database is copied into a new directory and every table counted on both
+  sides, then the database restarts on it. Roll Back is a restart onto the previous data until you
+  finish. A newer build of the same major is offered as an update.
+- The Query tab runs `CREATE DATABASE`, `VACUUM` and `CREATE INDEX CONCURRENTLY` on their own.
 
 ### Changed
 
@@ -68,6 +73,9 @@ How to write an entry:
 - New PostgreSQL databases run Servera's image (existing ones keep theirs); databases imported from
   Railway keep Railway's `en_US.UTF-8` collation. Restore drills and point-in-time restores use the
   database's own image and data directory.
+- Two deployments of one service no longer overlap: a newer one cancels an older one still
+  starting, and an older one that finishes late never replaces a newer one (with a volume, two
+  database processes could otherwise start on the same data).
 - The database password reset moved from Settings → Backups to Settings → Database.
 - When no Cloudflare token is set and a domain's DNS is on Cloudflare, the domain says so and
   offers to connect Cloudflare.

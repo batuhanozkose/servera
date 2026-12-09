@@ -363,6 +363,12 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		return
 	}
 
+	// An older deployment still starting its containers gives way: the newest request wins, and
+	// two deployments never start at once.
+	overtaken, _ := d.srv.store.SupersedeDeploying(ctx, dep)
+	for _, id := range overtaken {
+		d.logf(id, "deploy", "Superseded by a newer deployment")
+	}
 	if err := d.srv.store.SetDeploymentStatus(ctx, dep.ID, "deploying", "starting containers"); err != nil {
 		d.fail(dep, err)
 		return
@@ -371,7 +377,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	// The old deployment of a service with a volume must stop before the new one starts:
 	// two database processes must never open the same data directory.
 	if vols, _ := d.srv.store.ServiceVolumes(ctx, dep.ServiceID, dep.EnvironmentID); len(vols) > 0 {
-		if err := d.stopPrevious(ctx, dep); err != nil {
+		if err := d.stopPrevious(ctx, dep, overtaken); err != nil {
 			d.fail(dep, err)
 			return
 		}
@@ -403,27 +409,37 @@ func (d *deployer) appendContainerLogs(ctx context.Context, dep Deployment) {
 }
 
 // stopPrevious marks the currently active deployment removed and waits until its
-// containers are gone from the node.
-func (d *deployer) stopPrevious(ctx context.Context, dep Deployment) error {
+// containers, and those of the overtaken deployments that were still starting, are gone from
+// the node.
+func (d *deployer) stopPrevious(ctx context.Context, dep Deployment, overtaken []uuid.UUID) error {
+	wait := slices.Clone(overtaken)
 	prev, err := d.srv.store.ActiveDeployment(ctx, dep.ServiceID, dep.EnvironmentID)
-	if errors.Is(err, ErrNotFound) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return err
+	default:
+		d.logf(dep.ID, "deploy", "Stopping the previous deployment (the service has a volume)")
+		if err := d.srv.store.SetDeploymentStatus(ctx, prev.ID, "removed", "replaced by a newer deployment"); err != nil {
+			return err
+		}
+		// Remove the drain window for this deployment: it must stop now.
+		_, _ = d.srv.store.db.Exec(ctx, `UPDATE deployments SET finished_at=now() - interval '1 hour' WHERE id=$1`, prev.ID)
+		wait = append(wait, prev.ID)
+	}
+	if len(wait) == 0 {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	d.logf(dep.ID, "deploy", "Stopping the previous deployment (the service has a volume)")
-	if err := d.srv.store.SetDeploymentStatus(ctx, prev.ID, "removed", "replaced by a newer deployment"); err != nil {
-		return err
-	}
-	// Remove the drain window for this deployment: it must stop now.
-	_, _ = d.srv.store.db.Exec(ctx, `UPDATE deployments SET finished_at=now() - interval '1 hour' WHERE id=$1`, prev.ID)
-	if prev.NodeID != nil {
-		d.srv.hub.Push(ctx, *prev.NodeID)
-	}
+	d.srv.hub.PushAll(ctx)
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
-		if len(d.srv.hub.WorkloadStatuses(prev.ID)) == 0 {
+		running := false
+		for _, id := range wait {
+			if len(d.srv.hub.WorkloadStatuses(id)) > 0 {
+				running = true
+			}
+		}
+		if !running {
 			return nil
 		}
 		time.Sleep(time.Second)
@@ -481,6 +497,11 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 			return
 		case healthy >= want:
 			if err := d.srv.store.ActivateDeployment(ctx, cur); err != nil {
+				if errors.Is(err, errSuperseded) {
+					d.logf(dep.ID, "deploy", "Superseded by a newer deployment")
+					d.srv.hub.PushAll(ctx)
+					return
+				}
 				d.fail(cur, err)
 				return
 			}

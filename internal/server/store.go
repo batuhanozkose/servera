@@ -219,6 +219,11 @@ type Backup struct {
 	OffsiteDetail string     `json:"offsiteDetail"`
 	OffsiteAt     *time.Time `json:"offsiteAt"`
 	NodeID        *uuid.UUID `json:"nodeId"` // where the local file is
+	// A base backup's cluster: the image, data directory and WAL prefix it belongs to (empty on
+	// backups taken before rebuilds existed: the database's current ones).
+	PGImage   string `json:"-"`
+	PGData    string `json:"-"`
+	WALPrefix string `json:"-"`
 }
 
 type LogLine struct {
@@ -1313,10 +1318,28 @@ func (s *Store) SetDeploymentNode(ctx context.Context, id, nodeID uuid.UUID) err
 	return err
 }
 
+// errSuperseded: a newer deployment of the same service instance is already live or starting,
+// so an older one must not take its place.
+var errSuperseded = errors.New("superseded by a newer deployment")
+
 // ActivateDeployment marks a deployment active and every other active deployment of the
-// same service instance removed (draining), in one transaction.
+// same service instance removed (draining), in one transaction. A deployment that a newer one
+// has overtaken is cancelled instead (errSuperseded): the newest request always wins.
 func (s *Store) ActivateDeployment(ctx context.Context, d Deployment) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
+		var newer bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deployments d, deployments me WHERE me.id=$3
+			AND d.service_id=$1 AND d.environment_id=$2 AND d.id<>$3 AND d.created_at > me.created_at AND d.status IN ('active','deploying'))`,
+			d.ServiceID, d.EnvironmentID, d.ID).Scan(&newer); err != nil {
+			return err
+		}
+		if newer {
+			if _, err := tx.Exec(ctx, `UPDATE deployments SET status='cancelled', status_detail='superseded by a newer deployment',
+				finished_at=now(), updated_at=now() WHERE id=$1`, d.ID); err != nil {
+				return err
+			}
+			return errSuperseded
+		}
 		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', status_detail='replaced by a newer deployment',
 			finished_at=now(), updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND status IN ('active','deploying')`,
 			d.ServiceID, d.EnvironmentID, d.ID); err != nil {
@@ -1325,6 +1348,18 @@ func (s *Store) ActivateDeployment(ctx context.Context, d Deployment) error {
 		_, err := tx.Exec(ctx, `UPDATE deployments SET status='active', status_detail='', updated_at=now(), live_at=coalesce(live_at, now()) WHERE id=$1`, d.ID)
 		return err
 	})
+}
+
+// SupersedeDeploying cancels older deployments of the same service instance that are still
+// starting their containers: a newer deployment is about to start its own.
+func (s *Store) SupersedeDeploying(ctx context.Context, d Deployment) ([]uuid.UUID, error) {
+	rows, err := s.db.Query(ctx, `UPDATE deployments SET status='cancelled', status_detail='superseded by a newer deployment',
+		finished_at=now() - interval '1 hour', updated_at=now() WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND created_at < $4
+		AND status = 'deploying' RETURNING id`, d.ServiceID, d.EnvironmentID, d.ID, d.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 // SupersedeQueued cancels older queued/building deployments of the same service instance.
@@ -1493,12 +1528,12 @@ func (s *Store) NodeSeen(ctx context.Context, id uuid.UUID, status, version, add
 // ---- backups --------------------------------------------------------------------------
 
 const backupCols = `id,service_id,environment_id,kind,trigger,status,status_detail,location,size_bytes,sha256,created_at,finished_at,
-	offsite_key,offsite_status,offsite_detail,offsite_at,node_id`
+	offsite_key,offsite_status,offsite_detail,offsite_at,node_id,pg_image,pg_data,wal_prefix`
 
 func scanBackup(r pgx.Row) (Backup, error) {
 	var b Backup
 	err := r.Scan(&b.ID, &b.ServiceID, &b.EnvironmentID, &b.Kind, &b.Trigger, &b.Status, &b.StatusDetail, &b.Location, &b.SizeBytes, &b.SHA256, &b.CreatedAt, &b.FinishedAt,
-		&b.OffsiteKey, &b.OffsiteStatus, &b.OffsiteDetail, &b.OffsiteAt, &b.NodeID)
+		&b.OffsiteKey, &b.OffsiteStatus, &b.OffsiteDetail, &b.OffsiteAt, &b.NodeID, &b.PGImage, &b.PGData, &b.WALPrefix)
 	return b, mapErr(err)
 }
 
@@ -1523,10 +1558,46 @@ func (s *Store) PendingOffsite(ctx context.Context) ([]Backup, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Backup, error) { return scanBackup(r) })
 }
 
-// LatestBaseBackup returns the newest successful base backup that started before t.
+// LatestBaseBackup returns the newest successful base backup that started before t, of the
+// cluster the database ran on at t (a rebuilt or rolled-back database has had several).
 func (s *Store) LatestBaseBackup(ctx context.Context, serviceID, envID uuid.UUID, t time.Time) (Backup, error) {
+	prefix := s.walPrefixAt(ctx, serviceID, envID, t)
 	return scanBackup(s.db.QueryRow(ctx, `SELECT `+backupCols+` FROM backups WHERE service_id=$1 AND environment_id=$2
-		AND kind='base' AND status='succeeded' AND created_at < $3 ORDER BY created_at DESC LIMIT 1`, serviceID, envID, t))
+		AND kind='base' AND status='succeeded' AND created_at < $3 AND ($4 = '' OR wal_prefix = $4) ORDER BY created_at DESC LIMIT 1`, serviceID, envID, t, prefix))
+}
+
+// SetBackupCluster records which Postgres cluster a base backup belongs to.
+func (s *Store) SetBackupCluster(ctx context.Context, id uuid.UUID, image, pgdata, prefix string) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET pg_image=$2, pg_data=$3, wal_prefix=$4 WHERE id=$1`, id, image, pgdata, prefix)
+	return err
+}
+
+// StampBaseBackups records the cluster of a database's base backups that do not say yet (those
+// taken before its first rebuild).
+func (s *Store) StampBaseBackups(ctx context.Context, serviceID, envID uuid.UUID, image, pgdata, prefix string) error {
+	_, err := s.db.Exec(ctx, `UPDATE backups SET pg_image=$3, pg_data=$4, wal_prefix=$5
+		WHERE service_id=$1 AND environment_id=$2 AND kind='base' AND pg_image=''`, serviceID, envID, image, pgdata, prefix)
+	return err
+}
+
+// WALPrefix is where a database's WAL goes off-site: its own prefix once rebuilt, else the
+// original one.
+func (s *Store) WALPrefix(ctx context.Context, serviceID, envID uuid.UUID) string {
+	var p string
+	_ = s.db.QueryRow(ctx, `SELECT prefix FROM wal_shipping WHERE service_id=$1 AND environment_id=$2`, serviceID, envID).Scan(&p)
+	if p == "" {
+		return walPrefix(serviceID, envID)
+	}
+	return p
+}
+
+// SetWALPrefix moves a database's WAL to a new off-site prefix (a new cluster after a rebuild, or
+// back after a Roll Back); what was shipped is forgotten with it.
+func (s *Store) SetWALPrefix(ctx context.Context, serviceID, envID uuid.UUID, prefix string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO wal_shipping (service_id,environment_id,prefix) VALUES ($1,$2,$3)
+		ON CONFLICT (service_id,environment_id) DO UPDATE SET prefix=$3, last_shipped='', last_shipped_at=NULL, last_error='', updated_at=now()`,
+		serviceID, envID, prefix)
+	return err
 }
 
 func (s *Store) SetWALShipping(ctx context.Context, serviceID, envID uuid.UUID, last, errMsg string) error {

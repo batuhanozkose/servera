@@ -330,6 +330,13 @@ the canvas and in the changes bar ("Extensions loaded at start"), like any other
 are not a setting: **Add** offers the newest PostgreSQL, and typing a version ("postgres 16")
 shows the earlier majors, each saying what it is for.
 
+**Version** sits above Extensions: four quiet lines (version, image, sorting, size with the free
+space) and **Rebuild…** beside the title. The dialog has the same shape as the cutover: choice cards
+(version, then sorting, only when there is a choice), a numbered "What happens" list and the space it
+needs. While it runs, the four steps tick by in place; once switched, a blue card (the change colour:
+it is not settled until finished) says what was verified, with **Roll Back** and **Finish**. A failed
+rebuild is one red line that ends with "The database runs as before."
+
 ### Moving from Railway
 
 An imported project carries its move until the person finishes it: **Moving from Railway**, a

@@ -27,6 +27,11 @@ func (s *Server) dbxRoutes(r interface {
 	r.Get("/services/{serviceID}/database/keys", s.handleDB(s.dbKeys, "member"))
 	r.Get("/services/{serviceID}/database/key", s.handleDB(s.dbKey, "member"))
 	r.Post("/services/{serviceID}/database/key", s.handleDB(s.dbWriteKey, "admin"))
+	r.Get("/services/{serviceID}/database/version", s.handleDB(s.dbVersion, "member"))
+	r.Post("/services/{serviceID}/database/rebuild", s.handleDB(s.dbRebuild, "admin"))
+	r.Post("/services/{serviceID}/database/rebuild/rollback", s.handleDB(s.dbRebuildRollback, "admin"))
+	r.Post("/services/{serviceID}/database/rebuild/finish", s.handleDB(s.dbRebuildFinish, "admin"))
+	r.Post("/services/{serviceID}/database/update-image", s.handleDB(s.dbUpdateImage, "admin"))
 }
 
 func needEngine(t *dbTarget, engine string) error {

@@ -109,6 +109,16 @@ func pgStartCommand(cmd, image string, extensions []string) string {
 		return cmd
 	}
 	cmd = startManaged.ReplaceAllString(cmd, "")
+	flags := ""
+	for _, a := range pgStartArgs(image, extensions) {
+		flags += " -c " + a
+	}
+	return strings.Replace(cmd, startEntrypoint, startEntrypoint+flags, 1)
+}
+
+// pgStartArgs are the start options the declared extensions need on an image: the libraries to
+// load (pg_stat_statements always) and the extensions' own settings.
+func pgStartArgs(image string, extensions []string) []string {
 	libs := []string{"pg_stat_statements"}
 	var settings []string
 	for _, e := range extensions {
@@ -121,11 +131,7 @@ func pgStartCommand(cmd, image string, extensions []string) string {
 		}
 		settings = append(settings, info.Settings...)
 	}
-	flags := " -c shared_preload_libraries=" + strings.Join(libs, ",")
-	for _, st := range settings {
-		flags += " -c " + st
-	}
-	return strings.Replace(cmd, startEntrypoint, startEntrypoint+flags, 1)
+	return append([]string{"shared_preload_libraries=" + strings.Join(libs, ",")}, settings...)
 }
 
 // pgPreloads are the start libraries a configuration asks for, sorted: when they change, the

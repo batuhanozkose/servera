@@ -3,13 +3,13 @@ import { ArrowRight, Check, Cloud, Hand } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
+import { Choice } from '@/components/ui/Choice'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Field, Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { api, errorMessage, isApiError } from '@/lib/api'
-import { cn } from '@/lib/cn'
 import { dnsState } from '@/lib/domainState'
 import { keys } from '@/lib/queries'
 import { toneText } from '@/lib/status'
@@ -182,28 +182,6 @@ export function CutoverDialog({
         </DialogFooter>
       </DialogContent>
     </DialogRoot>
-  )
-}
-
-function Choice({ on, onSelect, title, text, badge }: { on: boolean; onSelect: () => void; title: string; text: string; badge?: string }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={on}
-      onClick={onSelect}
-      className={cn(
-        'flex flex-col items-start gap-1 rounded-[14px] px-4 py-3.5 text-left transition-colors',
-        on ? 'bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-surface-2/60 hover:bg-surface-2',
-      )}
-    >
-      <span className="flex w-full items-center gap-2">
-        <span className="text-[13.5px] font-semibold">{title}</span>
-        {badge && <span className="text-[11.5px] font-medium text-fg-muted">{badge}</span>}
-        {on && <Check className="ml-auto size-4" aria-hidden />}
-      </span>
-      <span className="text-[12.5px] leading-snug text-fg-muted">{text}</span>
-    </button>
   )
 }
 

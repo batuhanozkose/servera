@@ -48,6 +48,14 @@ needs are different; the platform cannot be the reason one is not met.
    counting the rows of every table on both sides, and the service is switched to it. The previous
    directory and image stay until the person finishes the rebuild, so **Roll Back** is a restart.
    Writes are refused only while the copy runs; reads keep working.
+   In practice: the new cluster always gets a directory of its own
+   (`/var/lib/postgresql/<major>/rebuild-<id>`), because the official 18+ entrypoint refuses to
+   initialise its default directory while another cluster's data is on the volume. Each cluster has
+   its own WAL: the local archive of the previous one moves aside at the switch (the old container
+   stops before the new one starts, so neither ever archives into the other's directory), its last
+   segments are shipped under its own off-site prefix, and the new cluster ships under a new prefix.
+   Base backups record their cluster (image, data directory, WAL prefix), and point-in-time recovery
+   uses the cluster that ran at the target time, so a Roll Back never mixes two histories.
 6. **Any image that keeps the official contract.** A Postgres service can run a custom image (Citus,
    ParadeDB, PGroonga, a team's own build) as long as it uses the official entrypoint, variables and
    layout. Servera reads the image's major version before deploying it and refuses one that does not

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/tayfunerbilen/servera/internal/model"
 )
@@ -13,7 +14,7 @@ import (
 // are failures (red) and edits waiting for a deploy are changes (blue); these are amber
 // (experience.md, "Attention"). Each says where it is fixed, so the dashboard can take you there.
 type Attention struct {
-	Kind   string `json:"kind"` // domain | variables | source
+	Kind   string `json:"kind"` // domain | variables | source | database
 	Title  string `json:"title"`
 	Detail string `json:"detail,omitempty"`
 	// Tab is the inspector tab where it is fixed, Section the part of Settings (networking,
@@ -33,7 +34,15 @@ type attentionInput struct {
 	// cloudflareConnected: a Cloudflare token is configured, so a domain in one of its zones can
 	// be set up from the dashboard.
 	cloudflareConnected bool
+	// rebuild: the database's rebuild that is switched and not finished, if any; now: when the
+	// rules look.
+	rebuild *Rebuild
+	now     time.Time
 }
+
+// rebuildWait is how long a switched rebuild may keep the previous data before it is listed: the
+// person checks the rebuilt database first, but the previous data doubles what the volume holds.
+const rebuildWait = 7 * 24 * time.Hour
 
 // serviceAttention lists what needs a person, most pressing first. Only what someone can act on:
 // a domain still waiting for its first check, or one whose certificate is being issued, is not
@@ -72,6 +81,11 @@ func serviceAttention(in attentionInput) []Attention {
 		}
 		seen[w] = true
 		out = append(out, Attention{Kind: "variables", Title: "A variable does not resolve", Detail: upperFirst(w) + ".", Tab: "variables"})
+	}
+	if rb := in.rebuild; rb != nil && rb.Status == "switched" && rb.Step == "" && rb.SwitchedAt != nil && in.now.Sub(*rb.SwitchedAt) > rebuildWait {
+		out = append(out, Attention{Kind: "database", Title: "A rebuild waits to be finished",
+			Detail: fmt.Sprintf("The data from before the rebuild (%s) still takes space on the volume. Finish the rebuild, or Roll Back.", humanBytes(rb.Doc.SizeBytes)),
+			Tab:    "settings", Section: "database"})
 	}
 	var railway []string
 	for k, v := range in.resolved {

@@ -40,6 +40,7 @@ import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxi
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { DomainRow } from './DomainRow'
 import { ConnectionSetting, ExtensionsSetting } from '../database/DatabaseSection'
+import { VersionSetting } from '../database/VersionSetting'
 import { MonitorsSection } from './MonitorsSection'
 import type { ServicePanelContext } from './ServicePanel'
 import { SettingsFilter } from './settings/filter'
@@ -297,6 +298,7 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
               <>
                 <ConnectionSetting ctx={ctx} />
                 <PasswordSetting ctx={ctx} />
+                {ctx.node.service.template === 'postgres' && <VersionSetting ctx={ctx} />}
                 {ctx.node.service.template === 'postgres' && <ExtensionsSetting ctx={ctx} />}
               </>
             ),

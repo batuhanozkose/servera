@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tayfunerbilen/servera/internal/model"
@@ -189,13 +190,25 @@ func (s *Server) instantiate(t Template, version, slug, collation string) (model
 	}
 	cfg.Source.Image = s.postgresImage(version)
 	vars["PGDATA"] = "/var/lib/postgresql/" + version + "/docker"
-	switch {
-	case collation != "":
-		vars["POSTGRES_INITDB_ARGS"] = "--locale=" + collation + " --encoding=UTF8"
-	case version >= "17":
-		vars["POSTGRES_INITDB_ARGS"] = "--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8"
-	default:
-		vars["POSTGRES_INITDB_ARGS"] = "--locale=C.UTF-8 --encoding=UTF8"
-	}
+	vars["POSTGRES_INITDB_ARGS"] = pgInitDBArgs(version, collation)
 	return cfg, vars, nil
+}
+
+// pgInitDBArgs initialises a cluster of a major: with a libc locale when one is asked for (a
+// database that must sort as its source did), else with the code-point C.UTF-8 collation, the
+// builtin provider's from 17 on (ADR 0027).
+func pgInitDBArgs(major, locale string) string {
+	switch {
+	case locale != "":
+		return "--locale=" + locale + " --encoding=UTF8"
+	case pgMajorAtLeast(major, 17):
+		return "--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8"
+	default:
+		return "--locale=C.UTF-8 --encoding=UTF8"
+	}
+}
+
+func pgMajorAtLeast(major string, n int) bool {
+	v, err := strconv.Atoi(major)
+	return err == nil && v >= n
 }

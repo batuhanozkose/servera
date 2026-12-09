@@ -293,6 +293,7 @@ const (
 	RequestHTTPLogs      = "http_logs"     // recent edge access log entries of a service
 	RequestHTTPMetrics   = "http_metrics"  // per-minute request metrics of a service
 	RequestExecCapture   = "exec_capture"  // a command in a running container, its output captured (database browser)
+	RequestPGRebuild     = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -385,6 +386,22 @@ type ExecCaptureResult struct {
 // ImportDBResult is what an import verified: the rows of each table (documents of each
 // collection, keys of a Redis database) on the source and on the copy, -1 where a side could not
 // be counted. Older agents answer without it.
+// PGRebuildRequest copies the running Postgres in Container into a new cluster: a temporary
+// container of Image, on the same network and volume, initialises PGData with InitDBArgs and
+// loads every database, role and grant from it, then stops. Args are the extra start options
+// (shared_preload_libraries and the extensions' settings) the data needs to load.
+type PGRebuildRequest struct {
+	Container  string   `json:"container"`
+	Image      string   `json:"image"`
+	PGData     string   `json:"pgdata"`
+	InitDBArgs string   `json:"initdbArgs"`
+	Args       []string `json:"args,omitempty"`
+}
+
+type PGRebuildResult struct {
+	Counts []ImportCount `json:"counts"`
+}
+
 type ImportDBResult struct {
 	Counts []ImportCount `json:"counts"`
 }

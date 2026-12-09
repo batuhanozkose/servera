@@ -102,3 +102,25 @@ func testChecker(dns fakeDNS) domainChecker {
 		now:        time.Now,
 	}
 }
+
+// A rebuild that was switched a while ago and never finished keeps the previous data on the volume.
+func TestRebuildAttention(t *testing.T) {
+	db := Service{Kind: "database", Template: "postgres"}
+	now := time.Now()
+	switched := func(ago time.Duration) *Rebuild {
+		at := now.Add(-ago)
+		return &Rebuild{Status: "switched", SwitchedAt: &at, Doc: rebuildDoc{SizeBytes: 3 << 30}}
+	}
+	if got := serviceAttention(attentionInput{service: db, rebuild: switched(2 * 24 * time.Hour), now: now}); len(got) != 0 {
+		t.Fatalf("a fresh rebuild is listed: %+v", got)
+	}
+	got := serviceAttention(attentionInput{service: db, rebuild: switched(8 * 24 * time.Hour), now: now})
+	if len(got) != 1 || got[0].Kind != "database" || got[0].Section != "database" || !strings.Contains(got[0].Detail, "3.0 GB") {
+		t.Fatalf("an old rebuild: %+v", got)
+	}
+	rolling := switched(8 * 24 * time.Hour)
+	rolling.Step = "rolling-back"
+	if got := serviceAttention(attentionInput{service: db, rebuild: rolling, now: now}); len(got) != 0 {
+		t.Fatalf("a rebuild rolling back is listed: %+v", got)
+	}
+}

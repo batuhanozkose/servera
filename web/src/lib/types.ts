@@ -1217,6 +1217,47 @@ export interface RedisKeyDetail {
   partial: boolean
 }
 
+/** A rebuild of a Postgres database onto another image, major or collation (ADR 0027). */
+export interface DBRebuild {
+  id: UUID
+  status: 'running' | 'failed' | 'switched' | 'rolled-back' | 'finished'
+  step: '' | 'checking' | 'read-only' | 'copying' | 'verifying' | 'switching' | 'rolling-back'
+  detail: string
+  doc: {
+    fromImage: string
+    toImage: string
+    fromMajor: string
+    toMajor: string
+    fromVersion: string
+    fromCollation: string
+    toCollation: string
+    sizeBytes: number
+    tables: number
+    rows: number
+  }
+  createdAt: string
+  updatedAt: string
+  switchedAt: string | null
+  finishedAt: string | null
+}
+
+/** What a running Postgres is, and what it can be rebuilt to. */
+export interface PGVersionInfo {
+  major: string
+  version: string
+  image: string
+  serveraImage: boolean
+  collation: string
+  codePoint: boolean
+  keepLocale: string
+  sizeBytes: number
+  freeBytes: number
+  needBytes: number
+  targets: string[]
+  updateImage: string
+  rebuild: DBRebuild | null
+}
+
 export interface DBActionResult {
   pendingDeploy: boolean
   message: string

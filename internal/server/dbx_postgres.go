@@ -359,21 +359,35 @@ func (s *Server) pgQuery(ctx context.Context, t *dbTarget, sql string, write boo
 	if len(stmts) == 0 {
 		return nil, validationError{errors.New("there is no statement to run")}
 	}
-	begin := "begin read only;"
-	if write {
-		begin = "begin;"
+	run := func(tx bool) (string, bool, error) {
+		begin, commit := "begin read only;", "commit;"
+		if write {
+			begin = "begin;"
+		}
+		if !tx {
+			begin, commit = "", ""
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "\\pset format csv\n\\pset null '%s'\n\\o /dev/null\n%s\n", pgNull, begin)
+		for _, st := range stmts[:len(stmts)-1] {
+			b.WriteString(st + ";\n")
+		}
+		b.WriteString("\\o\n\\set QUIET off\n")
+		b.WriteString(stmts[len(stmts)-1] + ";\n")
+		b.WriteString("\\set QUIET on\n\\o /dev/null\n" + commit + "\n")
+		return s.pgRun(ctx, t, b.String(), 30*time.Second)
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "\\pset format csv\n\\pset null '%s'\n\\o /dev/null\n%s\n", pgNull, begin)
-	for _, st := range stmts[:len(stmts)-1] {
-		b.WriteString(st + ";\n")
+	out, truncated, err := run(true)
+	var ve validationError
+	if err != nil && write && errors.As(err, &ve) && strings.Contains(ve.Error(), "cannot run inside a transaction block") {
+		// CREATE DATABASE, VACUUM, CREATE INDEX CONCURRENTLY and the like run on their own, outside
+		// a transaction; the failed attempt changed nothing.
+		if len(stmts) > 1 {
+			return nil, validationError{errors.New(ve.Error() + "\nRun this statement on its own.")}
+		}
+		out, truncated, err = run(false)
 	}
-	b.WriteString("\\o\n\\set QUIET off\n")
-	b.WriteString(stmts[len(stmts)-1] + ";\n")
-	b.WriteString("\\set QUIET on\n\\o /dev/null\ncommit;\n")
-	out, truncated, err := s.pgRun(ctx, t, b.String(), 30*time.Second)
 	if err != nil {
-		var ve validationError
 		if !write && errors.As(err, &ve) && strings.Contains(ve.Error(), "read-only transaction") {
 			return nil, validationError{errors.New(ve.Error() + "\nThis query changes data: turn on Allow Writes to run it.")}
 		}

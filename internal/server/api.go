@@ -877,6 +877,7 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 	cf, _ := s.cloudflare(r.Context())
 	out := make([]node, 0, len(svcs))
 	present := make([]Service, 0, len(svcs))
+	rebuilds := s.store.SwitchedRebuilds(r.Context(), envID)
 	for _, sv := range svcs {
 		n := node{Service: sv, Domains: []Domain{}, Volumes: []Volume{}, Replicas: []protocol.WorkloadStatus{}}
 		inst, err := s.store.GetInstance(r.Context(), sv.ID, envID)
@@ -927,7 +928,10 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 				n.Volumes = append(n.Volumes, v)
 			}
 		}
-		in := attentionInput{service: sv, config: inst.Config, domains: n.Domains, cloudflareConnected: cf != nil}
+		in := attentionInput{service: sv, config: inst.Config, domains: n.Domains, cloudflareConnected: cf != nil, now: time.Now()}
+		if rb, ok := rebuilds[sv.ID]; ok {
+			in.rebuild = &rb
+		}
 		if sv.Kind != "bucket" {
 			in.resolved, in.warnings = resolve(sv.ID, nil)
 		}

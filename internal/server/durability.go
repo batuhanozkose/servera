@@ -151,6 +151,10 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 		return b, err
 	}
 	_ = s.store.FinishBackup(context.Background(), b.ID, "succeeded", "", res.Location, res.SHA256, res.SizeBytes)
+	if kind == "base" {
+		// The cluster it belongs to: point-in-time recovery reads it with this image and this WAL.
+		_ = s.store.SetBackupCluster(context.Background(), b.ID, dep.Image, pgDataOf(env), s.store.WALPrefix(context.Background(), serviceID, envID))
+	}
 	if req.Offsite != nil {
 		status, detail := "uploaded", ""
 		if res.OffsiteError != "" {
@@ -333,7 +337,7 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 			defer func() { <-slots; wg.Done() }()
 			retain := d.Config.Defaults().Backup.RetentionDays + 1
 			req := protocol.ShipWALRequest{Container: workloadName(sv.Slug, d.ID, 0), ArchiveDir: walArchiveDir,
-				Prefix: walPrefix(d.ServiceID, d.EnvironmentID), RetainDays: retain, Offsite: target}
+				Prefix: s.store.WALPrefix(ctx, d.ServiceID, d.EnvironmentID), RetainDays: retain, Offsite: target}
 			var res protocol.ShipWALResult
 			cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			err := s.hub.RequestOK(cctx, *d.NodeID, protocol.RequestShipWAL, req, nil, &res)
@@ -395,6 +399,20 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 	if image == "" {
 		image = s.postgresImage(pgLatest)
 	}
+	// A base backup taken before a rebuild belongs to the previous cluster: its image, its data
+	// directory and its WAL.
+	curPrefix := s.store.WALPrefix(ctx, src.ID, envID)
+	sameCluster := base.WALPrefix == "" || base.WALPrefix == curPrefix
+	prefix := curPrefix
+	if base.PGImage != "" {
+		image = base.PGImage
+	}
+	if base.WALPrefix != "" {
+		prefix = base.WALPrefix
+	}
+	if base.PGData != "" {
+		values["PGDATA"] = base.PGData
+	}
 	cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: image}
 	if !strings.Contains(cfg.Deploy.StartCommand, "archive_mode=on") {
 		cfg.Deploy.StartCommand = tpl.command
@@ -439,13 +457,16 @@ func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid
 			return nsv, errors.New("the base backup is on another node and has no off-site copy; configure off-site storage or restore on that node")
 		}
 	}
-	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.NodeID != nil && *dep.NodeID == node {
+	if dep, err := s.store.ActiveDeployment(ctx, src.ID, envID); err == nil && dep.NodeID != nil && *dep.NodeID == node && sameCluster {
 		req.SourceContainer = workloadName(src.Slug, dep.ID, 0)
 	}
 	if offTarget != nil {
-		req.WALOffsite, req.WALPrefix = offTarget, walPrefix(src.ID, envID)
+		req.WALOffsite, req.WALPrefix = offTarget, prefix
 	}
 	if req.SourceContainer == "" && req.WALOffsite == nil {
+		if !sameCluster {
+			return nsv, errors.New("that time is before the database was rebuilt: its WAL is only off-site, and no off-site storage is configured")
+		}
 		return nsv, errors.New("the WAL archive is not reachable: the source database is not running on this node and no off-site storage is configured")
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Hour)

@@ -66,8 +66,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
 - 🚧 Database images ([ADR 0027](adr/0027-database-images.md)): ✅ Servera's PostgreSQL 16/17/18
   images with ~95 extensions, built, tested and signed per release; ✅ version choice and a stable
   collation for new databases; ✅ declared extensions (loaded at start when needed, created after each
-  deploy, in `servera.ts` too); ○ rebuilds (image family, major upgrade, collation) with verification
-  and Roll Back; ○ custom images with compatibility checks; ○ Valkey bundle, MySQL/MariaDB and MongoDB
+  deploy, in `servera.ts` too); ✅ rebuilds (image family, major upgrade, collation) with verification,
+  Roll Back and Finish, and image updates; ○ custom images with compatibility checks; ○ Valkey bundle, MySQL/MariaDB and MongoDB
   versions
 - ✅ Moving from Railway: the move kept with the project, verified data copies (rows counted on both
   sides), a guided cutover (pause Railway's apps, last copy, DNS through Cloudflare, certificates)

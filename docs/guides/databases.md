@@ -13,9 +13,42 @@ never need rebuilding after an update. To sort by a language, use an ICU collati
 `ORDER BY name COLLATE "tr-x-icu"`, or a column created with one. A database imported from Railway
 keeps Railway's collation (`en_US.UTF-8`), so the imported app sorts as before.
 
-A database keeps the image it was deployed with; a newer Servera's image is applied by deploying.
-Databases created before Servera shipped its own image keep running `postgres:18-alpine`; moving
-them to Servera's image (a rebuild, verified and reversible) comes next.
+A database keeps the image it was deployed with. When a newer Servera ships a newer build of the
+same major, Settings → Database → **Version** offers **Update**: a change to deploy, with the same
+data. Databases created before Servera shipped its own image keep running `postgres:18-alpine` until
+they are rebuilt.
+
+## Rebuilds: another image, major or sorting
+
+Settings → Database → **Version** shows what the database runs (version, image, sorting, size and
+the free space on its volume) and **Rebuild…** moves it to Servera's image, to a newer major (16 to
+18, for example) or to another sorting, with the same mechanism:
+
+1. **Writes pause.** New transactions are read-only; sessions in the middle of a write are ended (their
+   transaction rolls back), so nothing commits after the copy starts. Reads keep working.
+2. **Every database is copied** into a new cluster, initialised by the new image in a directory of its
+   own on the same volume (`/var/lib/postgresql/<major>/rebuild-…`): roles with their passwords, every
+   database with its owner, settings, grants, extensions and data.
+3. **Every table is counted on both sides.** If a count differs, or anything fails, the new directory
+   is removed and the database is writable again, as it was.
+4. **The database restarts on the new data** (a few seconds), and a base backup of the new cluster is
+   taken right away, so point-in-time recovery covers it from the start.
+5. **The previous data stays** until you **Finish**: **Roll Back** restarts the database on it, as it
+   was at the switch (what was written since is lost). Finish removes it and frees the space; a
+   rebuild left unfinished for a week is listed as needing attention.
+
+The volume needs about the size of the data free (the Rebuild dialog says how much, and refuses when
+there is not enough). A major can only go up: a dump loads into the same or a newer PostgreSQL.
+
+**Sorting.** A rebuild sorts by code point (builtin `C.UTF-8`) unless the database sorts by a
+language's rules (a glibc locale such as `en_US.UTF-8`, as Railway imports do), in which case you
+choose to keep it. Databases on the Alpine image already sort by code point, whatever their locale
+says (musl has no language rules), so the order is unchanged.
+
+Each cluster has its own WAL: the previous cluster's archive and its off-site WAL stay under their
+own prefix, and point-in-time recovery picks the base backup of the cluster that ran at the time you
+ask for. For a very large database (hundreds of GB) the copy takes a while, during which writes wait;
+plan it for a quiet hour.
 
 ## Extensions
 
@@ -73,7 +106,9 @@ bytes. A string can be edited, any key can get an expiry or lose it, and **+ Key
 ### Query
 
 SQL for Postgres (several statements run in one transaction; the last one's result is shown), a
-command for Redis (`HGETALL session:9`, `SCAN 0 MATCH user:* COUNT 100`). ⌘↵ runs it.
+command for Redis (`HGETALL session:9`, `SCAN 0 MATCH user:* COUNT 100`). ⌘↵ runs it. A statement
+PostgreSQL runs only outside a transaction (`CREATE DATABASE`, `VACUUM`, `CREATE INDEX CONCURRENTLY`)
+runs on its own when it is the only one.
 
 Queries are **read-only** unless **Allow Writes** is on: PostgreSQL refuses a change in a read-only
 transaction, and a Redis command that Valkey marks as writing or administrative is refused before it
@@ -123,5 +158,9 @@ All under `/api/v1/services/{id}/database/…?environment={env}`:
 | `POST actions {action, table?}` | `vacuum`, `enable-statements`, `reset-statements`, `cancel:<pid>` |
 | `GET extensions`, `POST extensions {name, install}` | Postgres extensions |
 | `GET keys?pattern&cursor&limit`, `GET key?key=<hex>`, `POST key {op, key, value?, ttl?}` | Redis keys |
+| `GET version` | what a Postgres runs, its rebuild targets and the latest rebuild |
+| `POST rebuild {version, collation}` | start a rebuild (`collation`: `codepoint` or `keep`) |
+| `POST rebuild/rollback`, `POST rebuild/finish` | Roll Back or finish a switched rebuild |
+| `POST update-image` | stage the newer Servera image of the same major (applied by a deploy) |
 
 MySQL and MongoDB are next; until then use `servera connect`.

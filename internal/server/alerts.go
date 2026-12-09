@@ -43,6 +43,8 @@ const (
 	EventDeploymentRemoved   = "deployment.removed"
 	EventBackupFailed        = "backup.failed"
 	EventDrillFailed         = "backup.drill_failed"
+	EventRebuildSwitched     = "database.rebuilt"
+	EventRebuildFailed       = "database.rebuild_failed"
 	EventMonitorTriggered    = "monitor.triggered"
 	EventMonitorResolved     = "monitor.resolved"
 	EventTest                = "test"
@@ -68,6 +70,8 @@ var eventCatalog = []EventInfo{
 	{EventDeploymentRemoved, "Deployments", "Stopped", "info", "Someone stopped a running deployment"},
 	{EventBackupFailed, "Backups", "Backup failed", "critical", "A scheduled or manual database backup failed"},
 	{EventDrillFailed, "Backups", "Restore drill failed", "warning", "A backup could not be restored in the weekly drill"},
+	{EventRebuildFailed, "Databases", "Rebuild failed", "warning", "A database rebuild stopped; the database runs as before"},
+	{EventRebuildSwitched, "Databases", "Rebuilt", "info", "A database runs on its rebuilt data, verified; Roll Back stays possible until it is finished"},
 	{EventMonitorTriggered, "Monitors", "Triggered", "critical", "A monitor crossed its threshold"},
 	{EventMonitorResolved, "Monitors", "Resolved", "info", "A monitor is back within its threshold"},
 }
@@ -153,6 +157,20 @@ func (s *Server) emitBackupFailed(b Backup, detail string) {
 		}
 		ev.Backup = map[string]any{"id": b.ID, "kind": b.Kind, "trigger": b.Trigger, "detail": detail}
 		ev.Message = fmt.Sprintf("Backup of %s (%s/%s) failed: %s", ev.Service.Name, ev.Project.Name, ev.Environment.Name, truncate(detail, 200))
+		s.dispatch(ctx, ev)
+	}()
+}
+
+// emitRebuild sends a rebuild's outcome.
+func (s *Server) emitRebuild(typ string, rb Rebuild, message string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		ev, err := s.newServiceEvent(ctx, typ, rb.ServiceID, rb.EnvironmentID)
+		if err != nil {
+			return
+		}
+		ev.Message = fmt.Sprintf("%s (%s/%s): %s", ev.Service.Name, ev.Project.Name, ev.Environment.Name, truncate(message, 300))
 		s.dispatch(ctx, ev)
 	}()
 }
