@@ -77,13 +77,15 @@ api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/n
 
 step "Off-site target (SFTP)"
 docker rm -f servera-test-sftp >/dev/null 2>&1 || true
-docker run -d --name servera-test-sftp --network servera-system atmoz/sftp:alpine servera:servera:::backups >/dev/null
+# An SSH server built for every architecture: one run emulated fails its own sandbox.
+docker run -d --name servera-test-sftp --network servera-system -e PUID=1000 -e PGID=1000 -e PASSWORD_ACCESS=true \
+  -e USER_NAME=servera -e USER_PASSWORD=servera lscr.io/linuxserver/openssh-server:latest >/dev/null
 # By address: every node (including a simulated one) can reach it, like an internet host.
-# The image may run emulated and start slowly: retry until the server accepts the target.
+# The server takes a while to start: retry until it accepts the target.
 SAVED=""
 for _ in $(seq 1 30); do
   SFTP_IP=$(docker inspect servera-test-sftp -f '{{(index .NetworkSettings.Networks "servera-system").IPAddress}}' 2>/dev/null || true)
-  if [ -n "$SFTP_IP" ] && api PUT /settings/backup-target "{\"type\":\"sftp\",\"prefix\":\"backups/servera\",\"sftp\":{\"host\":\"$SFTP_IP\",\"port\":22,\"user\":\"servera\",\"password\":\"servera\",\"insecureIgnoreHostKey\":true}}" >/dev/null 2>&1; then
+  if [ -n "$SFTP_IP" ] && api PUT /settings/backup-target "{\"type\":\"sftp\",\"prefix\":\"backups/servera\",\"sftp\":{\"host\":\"$SFTP_IP\",\"port\":2222,\"user\":\"servera\",\"password\":\"servera\",\"insecureIgnoreHostKey\":true}}" >/dev/null 2>&1; then
     SAVED=1
     break
   fi

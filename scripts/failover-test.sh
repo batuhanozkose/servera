@@ -7,7 +7,8 @@
 #   1. while node 2 is connected, promotion is refused
 #   2. node 2 loses power (docker pause); once it is lost, the standby is promoted with a confirmation
 #   3. every commit the client was told succeeded is in the promoted database: nothing lost
-#   4. the client writes again through the same name, without a restart
+#   4. the client writes again through the same name, without a restart; point-in-time recovery
+#      reaches times after the failover
 #   5. node 2 comes back: its old primary never starts, its data stays as a detached volume
 #   6. a new standby follows the promoted database
 set -euo pipefail
@@ -151,6 +152,30 @@ for _ in $(seq 1 120); do [ "$(acked | wc -l)" -gt "$BEFORE" ] && break; sleep 1
 [ "$(acked | wc -l)" -gt "$BEFORE" ] || fail "the client did not write again: $(docker logs "$CLIENT" 2>&1 | tail -3)"
 TW=$(( $(date +%s) - T0 ))
 ok "writing again ${TW}s after the power cut, without restarting the client"
+
+step "4b. Point-in-time recovery reaches times after the failover"
+# The base backup and the WAL archive were on the lost server: the promoted database takes a base
+# backup on its new one at once, so recovery does not wait for the next daily one.
+for _ in $(seq 1 90); do
+  [ "$(api GET "/services/$PG/backups?environment=$ENV" | json "sum(1 for b in (d if isinstance(d,list) else d.get('backups',[])) if b['kind']=='base' and b['trigger']=='failover' and b['status']=='succeeded')")" -ge 1 ] && break
+  sleep 2
+done
+[ "$(api GET "/services/$PG/backups?environment=$ENV" | json "sum(1 for b in (d if isinstance(d,list) else d.get('backups',[])) if b['kind']=='base' and b['trigger']=='failover' and b['status']=='succeeded')")" -ge 1 ] ||
+  fail "no base backup after the failover"
+ok "a base backup was taken on node 1 after the failover"
+qw "$PG" "create table marks(name text)"
+qw "$PG" "insert into marks values ('A')"
+sleep 2
+TARGET=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 2
+qw "$PG" "insert into marks values ('B')"
+qw "$PG" "select pg_switch_wal()"
+R=$(api POST "/services/$PG/pitr?environment=$ENV" "{\"targetTime\":\"$TARGET\"}" | json 'd["id"]')
+wait_active "$R" >/dev/null
+for _ in $(seq 1 30); do q "$R" "select 1" >/dev/null 2>&1 && break; sleep 1; done
+ROWS=$(q "$R" "select string_agg(name, ',' order by name) from marks")
+[ "$ROWS" = "A" ] || fail "restored to $TARGET: rows '$ROWS', want A"
+ok "restored to $TARGET, after the failover: A and not B"
 
 step "5. Node 2 comes back: its old primary never starts, its data stays"
 docker unpause servera-node2 >/dev/null

@@ -53,7 +53,16 @@ Then Servera:
 3. keeps the lost server's data as a detached volume, `<name>-previous-<date>`. The High
    availability setting lists it with the command that removes it on its server
    (`docker volume rm servera-vol-…`) once you no longer need anything from it; Servera never
-   removes it on its own.
+   removes it on its own;
+4. takes a base backup on the new server as soon as the database runs there (it shows in the
+   Backups tab with the trigger `failover`).
+
+**Backups after a takeover.** Point-in-time recovery starts from a base backup and replays the WAL
+archived after it. The previous base backups and the WAL archive were on the lost server; the new
+server archives from the promotion on. The base backup in step 4 is what lets you restore to any
+time after the takeover right away, instead of after the next daily base backup. To restore to a
+time *before* the takeover you need those older files, which only an
+[off-site copy](backups.md) still has.
 
 Measured on the dev stack (`scripts/failover-test.sh`), with a client writing a row every 100 ms
 through the database's name: after a power cut on the database's server, every commit the client was
@@ -75,6 +84,8 @@ stops waiting for it. The database does not restart.
 
 ## Not yet
 
+- Restoring to a time before a takeover from the off-site copies (the old base backup and WAL, then
+  the new timeline) is not tested yet.
 - Automatic takeover with three or more servers (a majority decides; step 2b in the ADR).
 - Changing the database's major version while it has a standby: remove the standby, upgrade, add a
   standby again.
@@ -83,5 +94,6 @@ stops waiting for it. The database does not restart.
 
 ```bash
 scripts/standby-test.sh    # copy, follow, read-only, sync and its fallback, fencing, removal
-scripts/failover-test.sh   # power cut, promotion, no acknowledged commit lost, the old server back
+scripts/failover-test.sh   # power cut, promotion, no acknowledged commit lost, point-in-time
+                           # recovery after the takeover, the old server back
 ```

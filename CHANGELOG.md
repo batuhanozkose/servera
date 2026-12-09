@@ -19,8 +19,9 @@ How to write an entry:
   follows it, in sync: every commit waits for it, and stops waiting within about 10 seconds if the
   standby's server goes away. If the database's server is lost, one confirmed click makes the
   standby the database under the same name, address and variables, with no acknowledged commit lost;
-  the lost server never starts the old database again, and its data is kept. Settings → Database →
-  High availability.
+  the lost server never starts the old database again, and its data is kept; a base backup is taken
+  on the new server at once, so point-in-time recovery works from the takeover on. Settings →
+  Database → High availability.
 - **Backup schedules in words.** A database's backups can run every day (default), every 6 hours or
   every hour, or on a cron expression as before; the Backups tab says plainly how much losing the
   server could cost. Frequent backups are thinned after two days to one a day, and Postgres still

@@ -516,11 +516,46 @@ SELECT pg_is_in_recovery();
 	s.deployer.logf(d.ID, "build", "Failover: the standby on this server was promoted (it had replayed up to %s); the database's previous data stays on the lost server as %s",
 		strings.TrimSpace(info), previous)
 	s.hub.PushAll(ctx)
+	go s.baseBackupAfterFailover(context.Background(), d.ID, t.sv.ID, t.env.ID)
 	name := target.String()
 	if n, err := s.store.GetNode(ctx, target); err == nil {
 		name = n.Name
 	}
 	return map[string]any{"node": name, "replayed": strings.TrimSpace(info), "previousVolume": previous, "deployment": d.ID}, nil
+}
+
+// failoverBaseWait is how long the database may take to run on its new server before the base
+// backup after a failover is given up (the daily one takes over).
+const failoverBaseWait = 30 * time.Minute
+
+// baseBackupAfterFailover takes a base backup as soon as the promoted database runs. Point-in-time
+// recovery starts from a base backup and the WAL archived after it: the last base backup and the
+// archive were on the lost server, and the new server archives only from the promotion on. Without
+// this, recovery to a time after the failover would wait for the next daily base backup.
+func (s *Server) baseBackupAfterFailover(ctx context.Context, depID, serviceID, envID uuid.UUID) {
+	deadline := time.Now().Add(failoverBaseWait)
+	for {
+		d, err := s.store.GetDeployment(ctx, depID)
+		if err != nil {
+			return
+		}
+		switch d.Status {
+		case "active":
+			b, err := s.runBackupKind(ctx, serviceID, envID, "base", "failover")
+			if err != nil {
+				s.deployer.logf(depID, "build", "The base backup after the failover failed (%v): point-in-time recovery reaches times after the failover from the next daily base backup", err)
+				return
+			}
+			s.deployer.logf(depID, "build", "Took a base backup on this server (%s): point-in-time recovery reaches every time from now on", b.CreatedAt.UTC().Format(time.RFC3339))
+			return
+		case "failed", "crashed", "cancelled", "removed":
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(5 * time.Second)
+	}
 }
 
 // previousData lists the volumes failovers of this database left behind.

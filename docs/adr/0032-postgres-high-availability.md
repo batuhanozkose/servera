@@ -61,7 +61,11 @@ and a small witness), it can.
    after the lease has expired plus a safety margin. Losing the control plane's node then still
    fails over when the other two nodes are a majority. (Step 2b; it reuses everything from 1 and 2.)
 4. **Backups and PITR follow the primary**: WAL archiving runs on whichever node is primary, and a
-   promotion starts a new timeline that point-in-time recovery understands.
+   promotion starts a new timeline that point-in-time recovery understands. *Built:* the base
+   backups and the archive were on the lost node, so the promoted database takes a base backup as
+   soon as it runs on its new node (trigger `failover`); recovery to any later time works from
+   that node alone (`scripts/failover-test.sh`). Recovery to an earlier time needs the off-site
+   copies and the new timeline's history file; not tested yet.
 
 ### How it is built (step 2a)
 

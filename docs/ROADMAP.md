@@ -320,7 +320,8 @@ Adding servers should mean a lost server does not take the apps down, not only m
   [guide](guides/high-availability.md)): ✅ a standby on another node, synchronous with a fallback
   that never blocks the database (`scripts/standby-test.sh`); ✅ confirmed takeover when the
   database's server is lost, no acknowledged commit lost, fenced when the server returns
-  (`scripts/failover-test.sh`); ○ point-in-time recovery across a takeover's new timeline, tested;
+  (`scripts/failover-test.sh`); ✅ point-in-time recovery to times after a takeover (a base backup on
+  the new server at once); ○ recovery to times before a takeover from off-site copies, tested;
   ○ the standby following the database's image updates; ○ automatic takeover with three or more
   nodes (a majority lease)
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
