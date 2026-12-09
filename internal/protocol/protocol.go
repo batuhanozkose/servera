@@ -295,6 +295,7 @@ const (
 	RequestExecCapture   = "exec_capture"  // a command in a running container, its output captured (database browser)
 	RequestPGRebuild     = "pg_rebuild"    // copy a running Postgres into a new data directory on its volume (ADR 0027)
 	RequestPGProbe       = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
+	RequestRedisProbe    = "redis_probe"   // read a Redis/Valkey image and check a volume's data with it (ADR 0027)
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -423,6 +424,28 @@ type PGProbeResult struct {
 	// its command), which a start command must keep: Citus, for one, does not start without.
 	Preload  []string    `json:"preload"`
 	Clusters []PGCluster `json:"clusters"`
+}
+
+// RedisProbeRequest asks what a Redis or Valkey image is and whether it can load the data on a
+// volume (mounted read-only).
+type RedisProbeRequest struct {
+	Image  string `json:"image"`
+	Volume string `json:"volume,omitempty"`
+}
+
+type RedisProbeResult struct {
+	Server  string `json:"server"`  // valkey-server or redis-server
+	Version string `json:"version"` // e.g. 9.2.1
+	Bundle  bool   `json:"bundle"`  // the image loads its modules through bundle-docker-entrypoint.sh
+	// Entrypoint: the image has the official docker-entrypoint.sh, which drops to its own user.
+	Entrypoint bool     `json:"entrypoint"`
+	Modules    []string `json:"modules"` // module files the image ships
+	// The snapshot the server would load first (the AOF's base, else dump.rdb), as a path on the
+	// volume, its header, and whether the image's own check-rdb reads it.
+	RDB      string `json:"rdb,omitempty"`
+	RDBMagic string `json:"rdbMagic,omitempty"`
+	RDBOK    bool   `json:"rdbOk"`
+	RDBError string `json:"rdbError,omitempty"`
 }
 
 // PGCluster is a data directory found on a volume.

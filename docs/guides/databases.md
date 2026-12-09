@@ -110,6 +110,29 @@ A Postgres or Redis (Valkey) service has a **Database** tab next to Overview. It
 database's own container ([ADR 0026](../adr/0026-database-browser.md)): no port is opened and
 nothing is installed on your computer. The sheet widens while the tab is open, so the data has room.
 
+## Redis (Valkey) versions and modules
+
+A new Redis database runs Valkey's bundle (`valkey/valkey-bundle:9-alpine`, [ADR 0027](../adr/0027-database-images.md)):
+Valkey with its JSON, Search, Bloom filter and LDAP modules, loaded by the image's entrypoint,
+which also runs the server as the `valkey` user rather than root. Search for "redis 8" in the
+palette for Valkey 8 (config as code: `redis({ version: "8" })`).
+
+Settings → Database → **Version** shows the server, its image and the modules it loads. A database
+on another image (the plain `valkey/valkey`, or a Redis created before the bundle) is offered
+**Update** to Valkey's bundle: a change to deploy, with the same data.
+
+Before a deployment stops the database for another image, the database compacts its data into one
+snapshot (an AOF rewrite, as Valkey does on its own from time to time), and Servera checks the image
+can load it, refusing it otherwise (the database keeps running, the deployment says why):
+
+| Refused when | Why |
+| --- | --- |
+| The image's own `check-rdb` cannot read the snapshot on the volume | A server loads data written by the same or an older version of its own family: Valkey 8 cannot read Valkey 9's, and Redis cannot read Valkey's. |
+| The database holds keys of a module (JSON documents, Bloom filters, search indexes) the image does not load | The server would not start on data of a type it does not know. Delete that data first, or keep an image with the module. |
+
+A database started the way Servera used to start Valkey (the server itself, as root) moves to the
+image's entrypoint on its next deploy, without a change to its settings.
+
 ## Browse, query and check
 
 ### Data

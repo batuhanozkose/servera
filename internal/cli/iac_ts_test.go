@@ -148,4 +148,16 @@ export default defineConfig({ project: "shop", services: [redis({ extensions: ["
 	if _, err := evalServeraTS(bad, "production"); err == nil || !strings.Contains(err.Error(), "extensions are for Postgres") {
 		t.Fatalf("redis with extensions: %v", err)
 	}
+	cache := writeTS(t, map[string]string{"servera.ts": `
+import { defineConfig, redis } from "servera/config";
+export default defineConfig({ project: "shop", services: [redis({ version: "8" })] });`})
+	if doc, err := evalServeraTS(cache, "production"); err != nil || doc.Services["Redis"].Version != "8" {
+		t.Fatalf("redis with a version: %v", err)
+	}
+	old := writeTS(t, map[string]string{"servera.ts": `
+import { defineConfig, redis } from "servera/config";
+export default defineConfig({ project: "shop", services: [redis({ version: "7" })] });`})
+	if _, err := evalServeraTS(old, "production"); err == nil || !strings.Contains(err.Error(), "choose 9, 8") {
+		t.Fatalf("redis with an unknown version: %v", err)
+	}
 }

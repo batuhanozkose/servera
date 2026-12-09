@@ -50,67 +50,15 @@ var probeMajorRe = regexp.MustCompile(`\(PostgreSQL\)\s+(\d+)`)
 // PostgreSQL major, its libc, the extensions it ships and the clusters the volume holds (ADR 0027).
 // Nothing is written: the check runs before a deployment stops the database.
 func (r *Runtime) PGProbe(ctx context.Context, req protocol.PGProbeRequest, logf LogFunc) (*protocol.PGProbeResult, error) {
-	if err := r.ensureImage(ctx, req.Image); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
 	var env []string
 	if req.PGData != "" {
 		env = append(env, "PGDATA="+req.PGData)
 	}
-	// The volume is mounted at a path of its own: an image that declares a VOLUME inside the
-	// database's mount path (the official 17 and older declare /var/lib/postgresql/data) cannot
-	// have its mount point created in a read-only mount. Paths are translated back below.
-	const probeMount = "/servera-probe-volume"
-	mountArg := ""
-	if req.Volume != "" {
-		mountArg = probeMount
-	}
-	cfg := &container.Config{
-		Image: req.Image, Env: env, User: "0",
-		Entrypoint: []string{"/bin/sh", "-c", pgProbeScript, "probe"}, Cmd: []string{mountArg},
-		Labels: map[string]string{LabelManaged: "true", LabelKind: "probe"},
-	}
-	host := &container.HostConfig{
-		NetworkMode: "none", SecurityOpt: []string{"no-new-privileges:true"}, CapDrop: []string{"ALL"},
-		CapAdd: []string{"DAC_READ_SEARCH"}, // root reads a data directory owned by the postgres user
-	}
-	if req.Volume != "" {
-		host.Mounts = []mount.Mount{{Type: mount.TypeVolume, Source: req.Volume, Target: probeMount, ReadOnly: true}}
-	}
-	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: host})
+	out, errOut, err := r.runProbe(ctx, req.Image, env, pgProbeScript, req.Volume, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		// RemoveVolumes: the anonymous volumes of the image's VOLUME lines go with it.
-		_, _ = r.docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-	}()
-	wait := r.docker.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
-	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-		return nil, err
-	}
-	select {
-	case res := <-wait.Result:
-		if res.Error != nil && res.Error.Message != "" {
-			return nil, errors.New(res.Error.Message)
-		}
-	case err := <-wait.Error:
-		return nil, err
-	case <-ctx.Done():
-		return nil, errors.New("the image did not answer within 2 minutes")
-	}
-	rc, err := r.docker.ContainerLogs(ctx, created.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true})
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	var out, errb bytes.Buffer
-	if _, err := stdcopy.StdCopy(&out, &errb, rc); err != nil {
-		return nil, err
-	}
-	res := parsePGProbe(out.String())
+	res := parsePGProbe(out)
 	for i, c := range res.Clusters {
 		if rest, ok := strings.CutPrefix(c.Dir, probeMount); ok {
 			res.Clusters[i].Dir = path.Join(req.MountPath, rest)
@@ -125,13 +73,77 @@ func (r *Runtime) PGProbe(ctx context.Context, req protocol.PGProbeRequest, logf
 		}
 	}
 	if res.Major == "" && res.Version == "" {
-		msg := strings.TrimSpace(lastLines(errb.String(), 3))
+		msg := strings.TrimSpace(lastLines(errOut, 3))
 		if msg != "" {
 			msg = ": " + msg
 		}
 		return nil, fmt.Errorf("%s has no PostgreSQL server (no PG_MAJOR and no postgres binary)%s", req.Image, msg)
 	}
 	return res, nil
+}
+
+// probeMount is where a probe sees the volume. It is a path of its own: an image that declares a
+// VOLUME inside the database's mount path (the official PostgreSQL 17 and older declare
+// /var/lib/postgresql/data) cannot have its mount point created in a read-only mount.
+const probeMount = "/servera-probe-volume"
+
+// runProbe runs a script in an image once, as root without a network and with no capability but
+// reading any file, the volume mounted read-only at probeMount (passed as $1). It returns what the
+// script printed. Nothing is written: probes run before a deployment stops a database.
+func (r *Runtime) runProbe(ctx context.Context, image string, env []string, script, volume string, limit time.Duration) (string, string, error) {
+	if err := r.ensureImage(ctx, image); err != nil {
+		return "", "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	mountArg := ""
+	if volume != "" {
+		mountArg = probeMount
+	}
+	cfg := &container.Config{
+		Image: image, Env: env, User: "0",
+		Entrypoint: []string{"/bin/sh", "-c", script, "probe"}, Cmd: []string{mountArg},
+		Labels: map[string]string{LabelManaged: "true", LabelKind: "probe"},
+	}
+	host := &container.HostConfig{
+		NetworkMode: "none", SecurityOpt: []string{"no-new-privileges:true"}, CapDrop: []string{"ALL"},
+		CapAdd: []string{"DAC_READ_SEARCH"}, // root reads data owned by the database's own user
+	}
+	if volume != "" {
+		host.Mounts = []mount.Mount{{Type: mount.TypeVolume, Source: volume, Target: probeMount, ReadOnly: true}}
+	}
+	created, err := r.docker.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: host})
+	if err != nil {
+		return "", "", err
+	}
+	defer func() {
+		// RemoveVolumes: the anonymous volumes of the image's VOLUME lines go with it.
+		_, _ = r.docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	}()
+	wait := r.docker.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
+	if _, err := r.docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		return "", "", err
+	}
+	select {
+	case res := <-wait.Result:
+		if res.Error != nil && res.Error.Message != "" {
+			return "", "", errors.New(res.Error.Message)
+		}
+	case err := <-wait.Error:
+		return "", "", err
+	case <-ctx.Done():
+		return "", "", fmt.Errorf("the image did not answer within %s", limit)
+	}
+	rc, err := r.docker.ContainerLogs(ctx, created.ID, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true})
+	if err != nil {
+		return "", "", err
+	}
+	defer rc.Close()
+	var out, errb bytes.Buffer
+	if _, err := stdcopy.StdCopy(&out, &errb, rc); err != nil {
+		return "", "", err
+	}
+	return out.String(), errb.String(), nil
 }
 
 func parsePGProbe(out string) *protocol.PGProbeResult {

@@ -15,6 +15,11 @@ How to write an entry:
 
 ### Added
 
+- New Redis databases run Valkey's bundle: JSON documents, search and Bloom filters, with Valkey 9
+  by default and 8 on request (`redis({ version: "8" })`). Settings → Database → Version shows the
+  version and modules, and offers existing databases the bundle. Before another image replaces a
+  Redis database, Servera checks it can load the data (its version and the modules in use), and
+  the database keeps running if not.
 - PostgreSQL databases can run custom images built on the official one (Citus, ParadeDB, PGroonga,
   your own). Before a deployment stops the database, Servera checks the image can open its data:
   the same major, an existing data directory, a compatible libc for the database's sorting, and
@@ -96,6 +101,9 @@ How to write an entry:
 
 ### Fixed
 
+- Valkey ran as root: Servera's command started the server directly, skipping the image's
+  entrypoint. It now starts through the entrypoint, which runs it as the `valkey` user; existing
+  databases move on their next deploy.
 - A database keeps its private address when it is redeployed, restarted or rebuilt. Apps that
   cache a name's address (Bun, Java, nginx) used to keep connecting to the old container and fail
   until they were restarted.

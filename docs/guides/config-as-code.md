@@ -55,7 +55,7 @@ export default defineConfig(({ environment }) => {
 |---|---|
 | `defineConfig(config)` or `defineConfig(({ environment }) => config)` | the default export; the function form gets the environment being planned/applied |
 | `service(name, options)` | an app: `source` (`{ repo, branch?, rootDir?, watchPaths?, autoDeploy? }` or `{ image }`), `build`, `deploy`, `networking`, `variables`, `domains`, `volumes`, `tcpProxies` |
-| `postgres()`, `mysql()`, `redis()`, `mongo()` (optional name and options) | databases from templates; options `deploy`, `backup`, `variables`, `volumes`, `tcpProxy: true`; Postgres also `version` (`"16"`, `"17"`, `"18"`, for a new database) and `extensions` (`["vector", "postgis", "pg_cron"]`, see [databases](databases.md#extensions)) |
+| `postgres()`, `mysql()`, `redis()`, `mongo()` (optional name and options) | databases from templates; options `deploy`, `backup`, `variables`, `volumes`, `tcpProxy: true`; Postgres also `version` (`"16"`, `"17"`, `"18"`, for a new database) and `extensions` (`["vector", "postgis", "pg_cron"]`, see [databases](databases.md#extensions)); Redis also `version` (`"9"`, `"8"`) |
 | `svc.ref("VAR")`, `svc.privateDomain` | references resolved by Servera at deploy time |
 | `shared("VAR")` | a shared variable of the environment |
 | `secret("NAME")` | the value of `NAME` in the environment of `servera config plan/apply`; fails if unset |

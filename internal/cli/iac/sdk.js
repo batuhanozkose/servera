@@ -97,7 +97,11 @@ function toDocService(s) {
     if (s.template !== "postgres") throw new Error(`${s.name}: extensions are for Postgres databases`);
     config.database = { extensions: [...o.extensions].sort() };
   }
-  if (o.version !== undefined && s.template !== "postgres") throw new Error(`${s.name}: version is for Postgres databases`);
+  if (o.version !== undefined) {
+    const offered = { postgres: ["18", "17", "16"], valkey: ["9", "8"] }[s.template];
+    if (!offered) throw new Error(`${s.name}: version is for Postgres and Redis databases`);
+    if (!offered.includes(String(o.version))) throw new Error(`${s.name}: version ${o.version} is not offered; choose ${offered.join(", ")}`);
+  }
 
   const domains = (o.domains || []).map((d) => {
     if (typeof d === "string") return d === "generated" ? { generated: true } : { hostname: d };

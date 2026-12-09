@@ -29,3 +29,21 @@ cluster=/var/lib/postgresql/18/rebuild-abc|18
 		t.Fatalf("PG_MAJOR alone: %+v", got)
 	}
 }
+
+func TestParseRedisProbe(t *testing.T) {
+	res := parseRedisProbe(`server=valkey-server
+version=Valkey server v=9.2.1 sha=00000000:1 malloc=jemalloc-5.3.0 bits=64 build=dbde791601fbb32d
+bundle=1
+module=/usr/lib/valkey/libsearch.so
+module=/usr/lib/valkey/libjson.so
+rdb=appendonlydir/appendonly.aof.2.base.rdb
+magic=VALKEY081
+rdberr=
+`)
+	if res.Server != "valkey-server" || res.Version != "9.2.1" || !res.Bundle || len(res.Modules) != 2 || res.Modules[0] != "/usr/lib/valkey/libjson.so" {
+		t.Fatalf("got %+v", res)
+	}
+	if res.RDBOK || res.RDBError == "" || res.RDBMagic != "VALKEY081" {
+		t.Fatalf("an empty error still fails the check: %+v", res)
+	}
+}

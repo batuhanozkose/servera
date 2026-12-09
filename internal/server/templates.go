@@ -75,10 +75,12 @@ var templates = []Template{
 		},
 	},
 	{
-		Key: "valkey", Name: "Redis (Valkey)", Icon: "redis", Image: "valkey/valkey:9-alpine", License: "BSD-3-Clause",
-		Description: "Redis-compatible in-memory store (Valkey, BSD licensed). Persistence and daily backups enabled.",
-		Port:        6379, MountPath: "/data",
-		command: `exec valkey-server --requirepass "$REDIS_PASSWORD" --appendonly yes --save 60 1000 --dir /data`,
+		// Valkey's bundle (ADR 0027): the server with its JSON, Search, Bloom and LDAP modules,
+		// loaded by the image's entrypoint, which also drops to the valkey user.
+		Key: "valkey", Name: "Redis (Valkey)", Icon: "redis", Image: valkeyImage(valkeyLatest), License: "BSD-3-Clause",
+		Description: "Redis-compatible in-memory store (Valkey, BSD licensed) with JSON, Search and Bloom filters. Persistence and daily backups enabled.",
+		Port:        6379, MountPath: "/data", Versions: []string{"9", "8"},
+		command: valkeyCommand,
 		variables: func(slug string) map[string]string {
 			return map[string]string{
 				"REDIS_PASSWORD": password(32),
@@ -162,6 +164,16 @@ func (t Template) config() model.ServiceConfig {
 	}
 }
 
+// valkeyLatest is the Valkey major new Redis databases get unless another is chosen.
+const valkeyLatest = "9"
+
+// valkeyCommand starts Valkey through the bundle's entrypoint (modules, the valkey user). The
+// deploy fits it to the image it runs (redisStartCommand).
+const valkeyCommand = `exec bundle-docker-entrypoint.sh valkey-server --requirepass "$REDIS_PASSWORD" --appendonly yes --save 60 1000 --dir /data`
+
+// valkeyImage is Valkey's bundle image of a major.
+func valkeyImage(major string) string { return "valkey/valkey-bundle:" + major + "-alpine" }
+
 // pgLatest is the PostgreSQL major new databases get unless another is chosen.
 const pgLatest = "18"
 
@@ -179,6 +191,16 @@ func (s *Server) postgresImage(major string) string {
 // operating system update can change (ADR 0027), unless an import asks for the source's.
 func (s *Server) instantiate(t Template, version, slug, collation string) (model.ServiceConfig, map[string]string, error) {
 	cfg, vars := t.config(), t.variables(slug)
+	if t.Key == "valkey" {
+		if version == "" {
+			version = valkeyLatest
+		}
+		if !slices.Contains(t.Versions, version) {
+			return cfg, nil, validationError{fmt.Errorf("Valkey %s is not offered; choose %s", version, strings.Join(t.Versions, ", "))}
+		}
+		cfg.Source.Image = valkeyImage(version)
+		return cfg, vars, nil
+	}
 	if t.Key != "postgres" {
 		return cfg, vars, nil
 	}

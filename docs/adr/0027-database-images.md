@@ -69,6 +69,16 @@ needs are different; the platform cannot be the reason one is not met.
    first (Citus requires it). A rebuild can target a custom image the same way.
 7. **The other engines.** Redis uses Valkey's bundle image (JSON, Bloom, Search, LDAP modules); MySQL
    offers 8.4 LTS and MariaDB; MongoDB offers its supported majors.
+   In practice for Redis: `valkey/valkey-bundle:<major>-alpine`, 9 by default and 8 on request,
+   started through `bundle-docker-entrypoint.sh`, which loads the modules and drops to the `valkey`
+   user (Servera's earlier command ran `valkey-server` directly, as root; a deploy moves it to the
+   image's entrypoint). Before another image replaces a database, the running server compacts its
+   data into one snapshot (`BGREWRITEAOF`, or `BGSAVE` without AOF): an AOF's increments are
+   commands the next server replays, a module's among them even for keys since deleted. Then the
+   image runs once against the volume, read-only, and its own `check-rdb` reads that snapshot (the
+   AOF's base, else `dump.rdb`): an RDB from a newer server or another family is refused there. `check-rdb`
+   reads module data without the module, so the running server is asked instead which loaded
+   modules hold keys (`SCAN TYPE`, `FT._LIST`), and an image without one of them is refused.
 
 ## Alternatives considered
 

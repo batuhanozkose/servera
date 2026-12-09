@@ -324,6 +324,10 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.fail(dep, err)
 		return
 	}
+	if err := d.checkRedisImage(ctx, &dep, &cfg, sv, nodeID); err != nil {
+		d.fail(dep, err)
+		return
+	}
 	if err := d.srv.store.SetDeploymentBuilt(ctx, dep.ID, dep.Image, dep.Source); err != nil {
 		d.fail(dep, err)
 		return

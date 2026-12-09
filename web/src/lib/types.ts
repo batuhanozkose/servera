@@ -1258,6 +1258,16 @@ export interface PGVersionInfo {
   rebuild: DBRebuild | null
 }
 
+export interface RedisVersionInfo {
+  server: 'valkey' | 'redis'
+  version: string
+  image: string
+  /** Loaded modules, as MODULE LIST names them (json, search, bf, ldap). */
+  modules: string[]
+  /** Valkey's bundle to move to, else "". */
+  updateImage: string
+}
+
 export interface DBActionResult {
   pendingDeploy: boolean
   message: string

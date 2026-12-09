@@ -85,6 +85,14 @@ declare module "servera/config" {
     tcpProxy?: boolean;
   }
 
+  interface RedisOptions extends Omit<DatabaseOptions, "version" | "extensions"> {
+    /**
+     * The Valkey major a new database runs ("9" by default), from Valkey's bundle with its JSON,
+     * Search and Bloom modules. An existing database keeps its own.
+     */
+    version?: "9" | "8";
+  }
+
   interface Service {
     readonly name: string;
     /** Reference one of this service's variables, e.g. db.ref("DATABASE_URL"). */
@@ -109,7 +117,7 @@ declare module "servera/config" {
   function service(name: string, options?: ServiceOptions): Service;
   function postgres(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
   function mysql(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
-  function redis(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
+  function redis(name?: string | RedisOptions, options?: RedisOptions): Service;
   function mongo(name?: string | DatabaseOptions, options?: DatabaseOptions): Service;
   /** Reference a shared variable of the environment. */
   function shared(variable: string): Reference;
