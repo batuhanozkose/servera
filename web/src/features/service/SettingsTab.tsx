@@ -37,6 +37,7 @@ import { cn } from '@/lib/cn'
 import { ImageUpdate } from './settings/ImageUpdate'
 import { bytes, relativeTime } from '@/lib/format'
 import { isTypingTarget } from '@/lib/platform'
+import { presetOf, SCHEDULE_PRESETS } from '@/lib/backupSchedule'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
 import type { Builder, RestartPolicy, ServiceConfig } from '@/lib/types'
 import { DomainRow } from './DomainRow'
@@ -1037,11 +1038,41 @@ function VolumeSettings({ ctx }: { ctx: ServicePanelContext }) {
 
 function DatabaseSettings({ draft }: { draft: Draft }) {
   const { c, set } = draft
+  const preset = presetOf(c.backup.schedule)
+  const [custom, setCustom] = useState(preset === 'custom')
   return (
     <>
-      <Setting title="Schedule" description="Logical backups on this cron schedule. Empty turns them off." keywords="backup cron">
+      <Setting
+        title="Schedule"
+        description="How often backups are taken (UTC). More often means less to lose; frequent backups are thinned after two days to one a day."
+        keywords="backup cron schedule hourly daily"
+      >
         <div className="grid grid-cols-[1fr_9rem] gap-3">
-          <Input aria-label="Backup schedule" spellCheck={false} placeholder="17 3 * * *" className="font-mono" value={c.backup.schedule ?? ''} onChange={(e) => set('backup', { schedule: e.target.value })} />
+          <div className="flex flex-col gap-2">
+            <Select
+              aria-label="Backup frequency"
+              value={custom ? 'custom' : preset}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v === 'custom') {
+                  setCustom(true)
+                  return
+                }
+                setCustom(false)
+                set('backup', { schedule: SCHEDULE_PRESETS.find((p) => p.id === v)?.cron ?? '' })
+              }}
+            >
+              {SCHEDULE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+              <option value="custom">Custom (cron)</option>
+            </Select>
+            {custom && (
+              <Input aria-label="Backup schedule" spellCheck={false} placeholder="17 3 * * *" className="font-mono" value={c.backup.schedule ?? ''} onChange={(e) => set('backup', { schedule: e.target.value })} />
+            )}
+          </div>
           <label className="relative">
             <Input aria-label="Retention in days" type="number" min={1} placeholder="14" className="pr-12" value={c.backup.retentionDays ?? ''} onChange={(e) => set('backup', { retentionDays: num(e.target.value) })} />
             <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12px] text-fg-subtle">days</span>

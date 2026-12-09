@@ -168,10 +168,18 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 }
 
 // scheduledBackup runs a service's scheduled backups. Postgres gets a logical dump
-// (portable) and a base backup (the starting point for point-in-time recovery).
+// (portable) and, once a day whatever the schedule, a base backup (the starting point for
+// point-in-time recovery, which covers the time in between: a base backup every hour would copy the
+// whole cluster each hour for nothing).
 func (s *Server) scheduledBackup(ctx context.Context, si ServiceInstance) {
 	if _, err := s.runBackupKind(ctx, si.ServiceID, si.EnvironmentID, "logical", "schedule"); err != nil {
 		s.log.Warn("scheduled backup failed", "service", si.ServiceID, "err", err)
+	}
+	var lastBase *time.Time
+	_ = s.store.db.QueryRow(ctx, `SELECT max(created_at) FROM backups WHERE service_id=$1 AND environment_id=$2
+		AND kind='base' AND trigger='schedule' AND status='succeeded'`, si.ServiceID, si.EnvironmentID).Scan(&lastBase)
+	if lastBase != nil && time.Since(*lastBase) < 20*time.Hour {
+		return
 	}
 	if sv, err := s.store.GetService(ctx, si.ServiceID); err == nil && engineOf(sv.Template) == "postgres" {
 		if _, err := s.runBackupKind(ctx, si.ServiceID, si.EnvironmentID, "base", "schedule"); err != nil {

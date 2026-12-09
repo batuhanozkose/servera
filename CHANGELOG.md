@@ -15,6 +15,13 @@ How to write an entry:
 
 ### Added
 
+- **Backup schedules in words.** A database's backups can run every day (default), every 6 hours or
+  every hour, or on a cron expression as before; the Backups tab says plainly how much losing the
+  server could cost. Frequent backups are thinned after two days to one a day, and Postgres still
+  takes its base backup once a day.
+- **A notice when databases have no off-site copy.** Projects tells owners, once databases run, that
+  their backups live only on this server, with a way to set up off-site storage or to dismiss it for
+  good.
 - **Old images are cleaned up.** Every 6 hours each server removes the images of old deploys it no
   longer needs, keeping what runs, the last 24 hours and each service's last three live deploys.
   Until now they piled up on the disk.

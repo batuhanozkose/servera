@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowUpDown, Check, ChevronDown, Download, LayoutGrid, List, Plus, Search, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
+import { OffsiteNotice } from '@/features/welcome/OffsiteNotice'
 import { SetupChecklist } from '@/features/welcome/SetupChecklist'
 import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
@@ -92,6 +93,7 @@ export function ProjectsPage() {
       <div className="mx-auto max-w-[1240px] px-10 pt-8 pb-24">
         <h1 className="sr-only">Projects</h1>
         <SetupChecklist />
+        <OffsiteNotice />
         {all.length > 0 && (
           <div className="mb-8 flex items-center gap-2 text-[13px]">
             <div className="relative w-72">

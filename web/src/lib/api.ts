@@ -304,6 +304,8 @@ export const api = {
   upgradeNodes: (password: string) => request<void>('POST', '/system/upgrade/nodes', { body: { password } }),
   checklist: () => request<SetupChecklist>('GET', '/setup/checklist'),
   setChecklistDismissed: (dismissed: boolean) => request<SetupChecklist>('PUT', '/setup/checklist', { body: { dismissed } }),
+  setOffsiteNoticeDismissed: (dismissed: boolean) =>
+    request<SetupChecklist>('PUT', '/setup/checklist', { body: { offsiteNoticeDismissed: dismissed } }),
   cloudflare: () => request<CloudflareStatus>('GET', '/settings/cloudflare'),
   saveCloudflare: (token: string) => request<CloudflareStatus>('PUT', '/settings/cloudflare', { body: { token } }),
   disconnectCloudflare: () => request<void>('DELETE', '/settings/cloudflare'),

@@ -12,6 +12,10 @@ import (
 
 const settingChecklistDismissed = "setup_checklist_dismissed"
 
+// settingOffsiteNoticeDismissed: the owner said they keep backups another way; the notice that
+// databases have no off-site copies stays hidden (nothing is ever required).
+const settingOffsiteNoticeDismissed = "offsite_notice_dismissed"
+
 type checklistItem struct {
 	ID   string `json:"id"`
 	Done bool   `json:"done"`
@@ -20,6 +24,9 @@ type checklistItem struct {
 type checklist struct {
 	Items     []checklistItem `json:"items"`
 	Dismissed bool            `json:"dismissed"`
+	// OffsiteNotice: databases run and no off-site target is set, so losing the server loses their
+	// data; shown until a target is set or the owner dismisses it.
+	OffsiteNotice bool `json:"offsiteNotice"`
 }
 
 func (s *Server) exists(ctx context.Context, query string, args ...any) bool {
@@ -42,6 +49,11 @@ func (s *Server) setupChecklist(ctx context.Context) checklist {
 	if err := s.store.GetSetting(ctx, settingChecklistDismissed, &dismissed); err == nil {
 		c.Dismissed = dismissed
 	}
+	var noticeDismissed bool
+	_ = s.store.GetSetting(ctx, settingOffsiteNoticeDismissed, &noticeDismissed)
+	c.OffsiteNotice = !noticeDismissed && !setting(settingBackupTarget) &&
+		s.exists(ctx, `SELECT 1 FROM deployments d JOIN services sv ON sv.id = d.service_id
+			WHERE sv.kind = 'database' AND d.status IN ('active','crashed')`)
 	return c
 }
 
@@ -54,22 +66,33 @@ func (s *Server) getChecklist(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.setupChecklist(r.Context()))
 }
 
-// PUT /setup/checklist {dismissed}: hide the checklist on Projects (or show it again).
+// PUT /setup/checklist {dismissed?, offsiteNoticeDismissed?}: hide the checklist on Projects, or the
+// off-site notice (or show either again).
 func (s *Server) putChecklist(w http.ResponseWriter, r *http.Request) {
 	if !s.isInstanceAdmin(r) {
 		s.fail(w, errForbidden)
 		return
 	}
 	var in struct {
-		Dismissed bool `json:"dismissed"`
+		Dismissed              *bool `json:"dismissed"`
+		OffsiteNoticeDismissed *bool `json:"offsiteNoticeDismissed"`
 	}
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if err := s.store.SetSetting(r.Context(), settingChecklistDismissed, in.Dismissed); err != nil {
-		s.fail(w, err)
-		return
+	if in.Dismissed != nil {
+		if err := s.store.SetSetting(r.Context(), settingChecklistDismissed, *in.Dismissed); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	if in.OffsiteNoticeDismissed != nil {
+		if err := s.store.SetSetting(r.Context(), settingOffsiteNoticeDismissed, *in.OffsiteNoticeDismissed); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.audit(r, nil, "settings.offsite_notice", "settings", nil, map[string]bool{"dismissed": *in.OffsiteNoticeDismissed})
 	}
 	writeJSON(w, http.StatusOK, s.setupChecklist(r.Context()))
 }

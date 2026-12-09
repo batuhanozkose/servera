@@ -1419,8 +1419,14 @@ func (s *Store) ExpiredBackups(ctx context.Context) ([]Backup, error) {
 	rows, err := s.db.Query(ctx, `SELECT b.id,b.service_id,b.environment_id,b.kind,b.trigger,b.status,b.status_detail,b.location,b.size_bytes,b.sha256,b.created_at,b.finished_at,
 		b.offsite_key,b.offsite_status,b.offsite_detail,b.offsite_at,b.node_id
 		FROM backups b JOIN service_instances si ON si.service_id=b.service_id AND si.environment_id=b.environment_id
-		WHERE b.status IN ('succeeded','failed') AND b.trigger='schedule'
-		AND b.created_at < now() - make_interval(days => coalesce((si.config->'backup'->>'retentionDays')::int, 14))`)
+		WHERE b.status IN ('succeeded','failed') AND b.trigger='schedule' AND (
+			b.created_at < now() - make_interval(days => coalesce((si.config->'backup'->>'retentionDays')::int, 14))
+			-- More than one a day (hourly, every 6 hours): all of the last 48 hours stay, then the
+			-- newest of each day (UTC).
+			OR (b.status = 'succeeded' AND b.created_at < now() - interval '48 hours' AND EXISTS (
+				SELECT 1 FROM backups n WHERE n.service_id = b.service_id AND n.environment_id = b.environment_id
+					AND n.kind = b.kind AND n.trigger = 'schedule' AND n.status = 'succeeded' AND n.created_at > b.created_at
+					AND (n.created_at AT TIME ZONE 'UTC')::date = (b.created_at AT TIME ZONE 'UTC')::date)))`)
 	if err != nil {
 		return nil, err
 	}

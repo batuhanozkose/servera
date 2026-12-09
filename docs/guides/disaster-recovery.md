@@ -54,7 +54,7 @@ cannot be decrypted at all.
 
 | | Postgres | MySQL / MongoDB / Redis |
 |---|---|---|
-| Data loss (RPO) | about 1 minute (WAL shipping interval) | up to 24 hours (daily backups) |
+| Data loss (RPO) | about 1 minute (WAL shipping interval) | up to the backup schedule: a day by default, an hour when hourly ([how often](backups.md#how-often)) |
 | Time to recover (RTO) | server provisioning + install + restore time; minutes for small databases | same |
 
 A synchronous replica on a second server (planned) reduces Postgres data loss to zero.

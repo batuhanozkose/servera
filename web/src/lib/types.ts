@@ -1116,6 +1116,8 @@ export interface CloudflareStatus {
 export interface SetupChecklist {
   items: Array<{ id: SetupItemId; done: boolean }>
   dismissed: boolean
+  /** Databases run and nothing is copied off the server; until set up or dismissed. */
+  offsiteNotice: boolean
 }
 export type SetupItemId = 'backups' | 'recovery-key' | 'notifications' | 'cloudflare' | 'github' | 'project'
 

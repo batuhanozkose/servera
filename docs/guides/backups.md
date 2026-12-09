@@ -22,6 +22,19 @@ storage and keep the recovery key.
 
 Every backup file has a SHA-256 checksum. A restore refuses a file whose checksum does not match.
 
+## How often
+
+Settings → Backups → **Schedule** of a database: every day (the default, at 03:17 UTC), every 6
+hours, every hour, off, or a custom cron expression in UTC. More often means less to lose when
+something goes wrong; the Backups tab says how much, in words ("If this server is lost, you can
+lose up to an hour of writes").
+
+- **Postgres** takes a logical dump on every scheduled run, and a base backup (the starting point of
+  point-in-time recovery) once a day whatever the schedule: point-in-time recovery covers the time
+  in between, so an hourly base backup would copy the whole cluster for nothing.
+- **Thinning:** with more than one backup a day, all of the last 48 hours are kept, then the newest
+  of each day (UTC) until the retention ends. Manual and safety backups are never thinned.
+
 ## Off-site storage
 
 Settings → Backups. Supported targets:
@@ -48,6 +61,11 @@ with the standard `age` tool, even without Servera:
 age -d -i recovery-key.txt -o app.dump 20261207T130842Z-….dump.age
 pg_restore -d "$DATABASE_URL" --clean --if-exists app.dump
 ```
+
+
+**When none is set up**, Projects shows owners, once databases run, that their backups are only on
+this server. It is a notice, not a requirement: **I keep backups another way** hides it for good
+(Settings → Backups can set a target at any time).
 
 ## Point-in-time recovery (Postgres)
 

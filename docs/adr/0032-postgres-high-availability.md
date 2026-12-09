@@ -1,0 +1,85 @@
+# 0032. Highly available Postgres
+
+- **Status:** Proposed
+- **Date:** 2026-12-09
+
+## Context
+
+Step 2 of [ADR 0031](0031-surviving-a-node-loss.md). Stateless services now survive the loss of a
+node; a database does not: its data is on one node's volume, and losing the node leaves it down
+until the node comes back or a backup is restored elsewhere (minutes to hours, and point-in-time
+recovery loses up to the last archived WAL segment, at most a minute).
+
+Postgres already runs with `wal_level=replica` and archives WAL continuously, so a streaming standby
+on another node is mostly configuration. The hard part is deciding **when to promote it**, safely.
+
+### The constraint that decides the design
+
+Promoting a standby is only safe when the old primary can no longer accept writes. Otherwise both
+take writes (split brain) and committed data diverges with no way to merge it. A node that stopped
+answering may be dead, or alive and only cut off: from outside, the two look the same.
+
+Every safe automatic failover therefore needs a **majority** that can tell the old primary to stop,
+or that the old primary itself consults before writing:
+
+- Patroni keeps a leader lease in a consensus store (etcd, Consul): the primary demotes itself when
+  it cannot renew the lease; the standby is promoted only after the lease expired. Railway runs it
+  with 3 data nodes, 3 etcd members and 3 HAProxies.
+- pg_auto_failover uses a separate monitor; with two data nodes and a monitor, the monitor is the
+  third vote.
+
+Servera's control plane runs on one node. With **two nodes**, the control plane's node plus one
+other, there is no majority anywhere:
+
+- If the primary runs beside the control plane and that node dies, nothing is left to promote the
+  standby.
+- If the primary runs on the other node and that node is only cut off from the control plane, the
+  control plane cannot tell it from a dead one. Promoting the standby would be split brain unless
+  the old primary stops writing on its own when it loses the control plane, but then losing the
+  control plane's node also stops the database on the healthy node, which is worse than no HA.
+
+So with two nodes, **automatic failover cannot be both safe and useful**. With three nodes (or two
+and a small witness), it can.
+
+## Proposed decision
+
+1. **A standby for every Postgres that asks for it** (Settings → Database → High availability), on
+   another node: streamed from the primary over the mesh, synchronous while it is connected (no
+   committed transaction is lost on failover), asynchronous while it is not (the primary never
+   blocks waiting for a standby that is gone). Its lag is shown. It serves reads at
+   `<name>-replica` if wanted.
+2. **Two nodes: failover is one confirmed click.** When the primary's node is lost, the database
+   page says so and offers **Promote the standby**, with what it knows (the standby's lag when the
+   node was last heard from: zero while synchronous). The person confirms that the old node is
+   really gone or switched off. The service's private address (ADR 0028) moves to the new primary,
+   so clients reconnect to the same name. When the old node comes back, its old primary is
+   stopped before it can start, kept as a volume until the person discards it, and a new standby
+   is built from the new primary.
+3. **Three or more nodes: failover is automatic**, with a lease: the primary's agent holds a lease
+   granted by a majority of the nodes' agents (not the control plane alone), and Postgres is
+   stopped from writing on its node when the lease cannot be renewed. The standby is promoted only
+   after the lease has expired plus a safety margin. Losing the control plane's node then still
+   fails over when the other two nodes are a majority. (Step 2b; it reuses everything from 1 and 2.)
+4. **Backups and PITR follow the primary**: WAL archiving runs on whichever node is primary, and a
+   promotion starts a new timeline that point-in-time recovery understands.
+
+### Alternatives
+
+- **Patroni with etcd.** Proven, and what Railway runs. It needs three etcd members, so three
+  nodes, for any failover at all; it brings its own configuration, REST API and restart logic
+  next to Servera's agent, and every database container grows a Patroni process. Servera already
+  places, starts, addresses and fences containers; a lease among its own agents does what etcd
+  would do here, for the one thing it is needed for.
+- **pg_auto_failover.** Needs a monitor that must itself not be a single point of failure.
+- **Automatic failover with two nodes, decided by the control plane.** Rejected: split brain on a
+  partition, or a stopped database when the control plane's node dies (above).
+
+## Consequences
+
+- With two servers, a database survives the loss of either node with one confirmed click and no
+  lost transaction (while the standby was in sync), instead of a restore.
+- Automatic failover needs a third server. The dashboard says so where it offers HA.
+- A standby doubles the database's memory and disk on its node.
+- Tests: a database under write load from long-running clients (scripts/client-matrix), a node
+  frozen as in scripts/node-loss-test.sh, promotion, the old node returning and being turned into
+  a standby, PITR across the new timeline, and that a returning old primary never accepts a write.

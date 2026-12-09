@@ -10,6 +10,7 @@ import { Field, Input } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { api, errorMessage } from '@/lib/api'
+import { describeSchedule, lossIfServerLost } from '@/lib/backupSchedule'
 import { absoluteTime, bytes, relativeTime } from '@/lib/format'
 import { finishedBackup, keys, useBackups, useRecovery, type BackupWatch } from '@/lib/queries'
 import { backupStatusInfo, type Tone } from '@/lib/status'
@@ -74,17 +75,20 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
           <p className="mt-0.5 text-[13px] text-fg-muted">
             {config.backup.schedule ? (
               <>
-                Scheduled <code className="font-mono text-[12px]">{config.backup.schedule}</code>, kept for{' '}
-                {config.backup.retentionDays ?? 14} days. Change it in Settings.
+                Backed up {describeSchedule(config.backup.schedule)}, kept for {config.backup.retentionDays ?? 14} days. Change it in
+                Settings.
               </>
             ) : (
               'No schedule configured. Set one in Settings to back up automatically.'
             )}{' '}
-            {recovery.data &&
-              (recovery.data.offsite
-                ? 'Copies are encrypted and uploaded off-site.'
-                : 'Off-site copies are off: an owner can set a target under Settings → Backups.')}
+            {recovery.data?.offsite && 'Copies are encrypted and uploaded off-site.'}
           </p>
+          {recovery.data && (
+            <p className="mt-1.5 text-[13px] text-fg-muted">
+              <span className="font-medium text-fg">If this server is lost,</span> you can lose{' '}
+              {lossIfServerLost(config.backup.schedule, recovery.data.pitr, recovery.data.offsite)}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 gap-2">
           {isPostgres && (
