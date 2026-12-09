@@ -173,6 +173,18 @@ func (s *Server) routes() http.Handler {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		_, _ = w.Write(scripts.Installer)
 	})
+	r.Get("/cli/install.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		base := s.cfg.PublicURL
+		if base == "" { // the address it was asked at: what the person's browser uses
+			scheme := "https"
+			if r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https" {
+				scheme = "http"
+			}
+			base = scheme + "://" + r.Host
+		}
+		_, _ = w.Write(cliInstaller(s.cfg.Version, base))
+	})
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.getSetup)

@@ -177,7 +177,7 @@ jobs:
             cp README.md "build/$name/"
             if [ "$os" = windows ]; then (cd build && zip -qr "../dist/$name.zip" "$name"); else tar -C build -czf "dist/$name.tar.gz" "$name"; fi
           done
-          cp scripts/install.sh scripts/upgrade.sh dist/
+          cp scripts/install.sh scripts/install-cli.sh scripts/upgrade.sh dist/
           (cd dist && sha256sum * > checksums.txt)
       - name: Publish the GitHub release
         env:

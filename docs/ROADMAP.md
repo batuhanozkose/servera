@@ -93,6 +93,8 @@ parts of M1-M8; each milestone below lists what is done (✅) and what remains.
   `api`) and a local MCP server with Railway's tool names plus Postgres tuning tools
   ([CLI guide](guides/cli.md), [MCP guide](guides/mcp.md), [parity matrix](research/railway-cli-mcp-parity.md),
   [ADR 0012](adr/0012-cli-and-mcp.md))
+- ✅ An Agents page with a set-up prompt for AI agents, a CLI installer served by every installation,
+  and `mcp install` for Claude Code, Cursor, VS Code, Codex, Gemini CLI and Windsurf ([guide](guides/agents.md))
 - ✅ TCP proxies with Railway's variables and `*_PUBLIC_URL` connection strings ([guide](guides/tcp-proxy.md))
 - ✅ HTTP logs with request IDs, request/error-rate/latency metrics ([guide](guides/http-logs.md))
 - ✅ Webhooks (Slack, Discord, signed JSON) for deploy, crash, OOM, backup and monitor events, with

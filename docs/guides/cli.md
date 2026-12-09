@@ -8,7 +8,15 @@ logs -b` becomes `servera logs -b`, and so on. The full mapping is in the
 
 ## Install
 
-Build it from the repository (a single static binary, no runtime dependencies):
+From your installation, which serves an installer for the CLI that matches its version (the release
+is checked against its SHA-256 checksums):
+
+```bash
+curl -fsSL https://servera.example.com/cli/install.sh | sh
+```
+
+Or download it from the [GitHub releases](https://github.com/tayfunerbilen/servera/releases), or
+build it from the repository (a single static binary, no runtime dependencies):
 
 ```bash
 make build-cli            # → bin/servera

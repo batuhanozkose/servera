@@ -170,7 +170,7 @@ A generated domain outside the main environment gets the environment's name:
 |---|---|
 | GitHub source (repo, branch, root directory, watch paths) | repository source, auto-deploy on |
 | Docker image | image source |
-| Postgres / Redis / MySQL / Mongo template images | Servera database templates (Postgres 18, Valkey, MySQL 8.4, MongoDB 8) with the **same user names, passwords and database names**, so connection strings stay valid |
+| Postgres / Redis / MySQL / MariaDB / Mongo template images | Servera database templates (Servera's PostgreSQL 18, Valkey 9 with its modules, MySQL 9.7, MariaDB 12.3, MongoDB 8) with the **same user names, passwords and database names**, so connection strings stay valid. A MariaDB stays MariaDB: MySQL cannot open its data. Data is copied for Postgres, Redis and MongoDB; MySQL and MariaDB data copying is next (until then, dump and restore it) |
 | Builder `RAILPACK` / `DOCKERFILE` (+ path) / `NIXPACKS` | Railpack / Dockerfile / Railpack (with a warning) |
 | `RAILWAY_DOCKERFILE_PATH` variable | Dockerfile build with that path (Railway uses it whatever the builder setting says) |
 | Build, start and pre-deploy commands | same (multiple pre-deploy commands are joined with `&&`) |

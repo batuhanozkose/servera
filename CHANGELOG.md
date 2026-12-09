@@ -15,6 +15,14 @@ How to write an entry:
 
 ### Added
 
+- An **Agents** page: a prompt to paste into Claude Code, Cursor, Codex or any agent that has it
+  install the CLI, ask you to approve its sign-in and deploy your project; the same steps by hand
+  for each agent; tokens for agents without a browser; what to put in a repository
+  (`servera.ts`, `AGENTS.md`); and who is signed in.
+- `curl -fsSL https://<your-servera>/cli/install.sh | sh` installs the CLI that matches your
+  installation, checked against the release's SHA-256 checksums.
+- `servera mcp install --agent codex|gemini|windsurf`, besides Claude Code, Cursor and VS Code.
+
 - MySQL and MariaDB with their LTS releases: MySQL 9.7 (default) and 8.4, and MariaDB 12.3
   (default), 11.8, 11.4 and 10.11 as a database of its own. Settings → Database → Version offers
   the next LTS release as an in-place upgrade, with a backup first. A deploy refuses an image that

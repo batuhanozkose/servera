@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +29,12 @@ func TestClientIP(t *testing.T) {
 		if got := s.clientIP(r); got != c.want {
 			t.Errorf("clientIP(%s, %q) = %s, want %s", c.remote, c.xff, got, c.want)
 		}
+	}
+}
+
+func TestCLIInstaller(t *testing.T) {
+	got := string(cliInstaller("v0.2.0", "https://servera.example.com/"))
+	if !strings.Contains(got, `VERSION="v0.2.0"`) || !strings.Contains(got, `URL="https://servera.example.com"`) || strings.Contains(got, "__SERVERA_") {
+		t.Fatalf("placeholders not filled:\n%s", got[:400])
 	}
 }

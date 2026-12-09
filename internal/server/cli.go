@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tayfunerbilen/servera/internal/ids"
+	"github.com/tayfunerbilen/servera/scripts"
 )
 
 // ---- CLI login (device authorization flow) ---------------------------------------------------
@@ -301,3 +302,10 @@ func (s *Server) pruneUploads(ctx context.Context) {
 }
 
 // ---- JSON log snapshots (CLI and MCP) ------------------------------------------------------------
+
+// cliInstaller is the CLI's install script with this installation's version and address, so
+// `curl …/cli/install.sh | sh` installs the CLI that matches the server.
+func cliInstaller(version, publicURL string) []byte {
+	return []byte(strings.NewReplacer("__SERVERA_VERSION__", version, "__SERVERA_URL__", strings.TrimRight(publicURL, "/")).
+		Replace(string(scripts.CLIInstaller)))
+}

@@ -247,7 +247,7 @@ func apiCmd() *cobra.Command {
 func mcpInstallCmd() *cobra.Command {
 	var agent string
 	var project bool
-	c := &cobra.Command{Use: "install", Short: "Add the Servera MCP server to Claude Code, Cursor or VS Code", RunE: func(cmd *cobra.Command, _ []string) error {
+	c := &cobra.Command{Use: "install", Short: "Add the Servera MCP server to an AI agent: Claude Code, Cursor, VS Code, Codex, Gemini CLI or Windsurf", RunE: func(cmd *cobra.Command, _ []string) error {
 		self, err := os.Executable()
 		if err != nil {
 			self = "servera"
@@ -282,12 +282,56 @@ func mcpInstallCmd() *cobra.Command {
 				file = filepath.Join(home, file)
 			}
 			return mergeMCPConfig(file, key, self)
+		case "codex":
+			// Codex reads TOML; the table is appended once.
+			home, _ := os.UserHomeDir()
+			file := filepath.Join(home, ".codex", "config.toml")
+			if project {
+				file = filepath.Join(".codex", "config.toml")
+			}
+			return appendCodexConfig(file, self)
+		case "gemini":
+			home, _ := os.UserHomeDir()
+			file := filepath.Join(home, ".gemini", "settings.json")
+			if project {
+				file = filepath.Join(".gemini", "settings.json")
+			}
+			return mergeMCPConfig(file, "mcpServers", self)
+		case "windsurf":
+			home, _ := os.UserHomeDir()
+			return mergeMCPConfig(filepath.Join(home, ".codeium", "windsurf", "mcp_config.json"), "mcpServers", self)
 		}
-		return fmt.Errorf("unknown agent %q (claude, cursor, vscode)", agent)
+		return fmt.Errorf("unknown agent %q (%s)", agent, strings.Join(mcpAgents, ", "))
 	}}
-	c.Flags().StringVar(&agent, "agent", "claude", "claude, cursor or vscode")
+	c.Flags().StringVar(&agent, "agent", "claude", strings.Join(mcpAgents, ", "))
 	c.Flags().BoolVar(&project, "project", false, "Install for this project only instead of for your user")
 	return c
+}
+
+// mcpAgents are the agents `servera mcp install --agent` knows.
+var mcpAgents = []string{"claude", "cursor", "vscode", "codex", "gemini", "windsurf"}
+
+// appendCodexConfig adds the server to Codex's config.toml unless it is there already.
+func appendCodexConfig(file, self string) error {
+	raw, _ := os.ReadFile(file)
+	if strings.Contains(string(raw), "[mcp_servers.servera]") {
+		fmt.Println("The servera MCP server is already in", file)
+		return nil
+	}
+	block := fmt.Sprintf("\n[mcp_servers.servera]\ncommand = %q\nargs = [\"mcp\"]\n", self)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(block); err != nil {
+		return err
+	}
+	fmt.Println("Added the servera MCP server to", file)
+	return nil
 }
 
 func mergeMCPConfig(file, key, self string) error {

@@ -131,6 +131,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 })
 
+const agentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/agents',
+  component: lazyRouteComponent(() => import('@/features/agents/AgentsPage'), 'AgentsPage'),
+})
+
 export const SERVICE_TABS = ['overview', 'database', 'deployments', 'logs', 'variables', 'metrics', 'settings', 'backups', 'bucket'] as const
 export type ServiceTab = (typeof SERVICE_TABS)[number]
 
@@ -213,6 +219,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     projectsRoute,
     nodesRoute,
+    agentsRoute,
     settingsRoute,
     projectRoute,
     projectSettingsRoute,

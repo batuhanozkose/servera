@@ -239,4 +239,4 @@ All under `/api/v1/services/{id}/database/…?environment={env}`:
 | `POST rebuild/rollback`, `POST rebuild/finish` | Roll Back or finish a switched rebuild |
 | `POST update-image` | stage the newer Servera image of the same major (applied by a deploy) |
 
-MySQL and MongoDB are next; until then use `servera connect`.
+MySQL, MariaDB and MongoDB are next; until then use `servera connect`.

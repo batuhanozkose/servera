@@ -2,7 +2,7 @@ import * as RD from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ArrowRight, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings } from 'lucide-react'
+import { ArrowRight, Bot, CircleCheck, Download, FolderKanban, Plus, Search, Server, Settings } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ServiceIcon } from '@/components/ServiceIcon'
 import { Kbd } from '@/components/ui/Kbd'
@@ -40,9 +40,10 @@ export function HomeBar({ onShortcuts, onNewProject, onImport }: { onShortcuts: 
   // A newer release marks Settings with a dot, as a status: no count, nothing red (ADR 0021).
   const version = useQuery({ ...versionQuery, enabled: isOwner })
   const update = version.data?.updateAvailable ? version.data.latest?.version : undefined
-  const tabs: Array<{ to: '/' | '/nodes' | '/settings'; label: string; active: boolean; hash?: string; note?: string }> = [
+  const tabs: Array<{ to: '/' | '/nodes' | '/agents' | '/settings'; label: string; active: boolean; hash?: string; note?: string }> = [
     { to: '/', label: 'Projects', active: path === '/' },
     { to: '/nodes', label: 'Servers', active: path.startsWith('/nodes') },
+    { to: '/agents', label: 'Agents', active: path.startsWith('/agents') },
     ...(isOwner
       ? [{ to: '/settings' as const, label: 'Settings', active: path.startsWith('/settings'), hash: update ? 'updates' : undefined, note: update && `Servera ${update} is available` }]
       : []),
@@ -288,6 +289,10 @@ function GlobalSearch({
                 <SearchItem value="go servers nodes" onSelect={() => go(() => void navigate({ to: '/nodes' }))}>
                   <Server className="size-4 text-fg-muted" />
                   Servers
+                </SearchItem>
+                <SearchItem value="go agents ai mcp claude cursor codex" onSelect={() => go(() => void navigate({ to: '/agents' }))}>
+                  <Bot className="size-4 text-fg-muted" />
+                  Agents
                 </SearchItem>
                 <SearchItem value="go settings" onSelect={() => go(() => void navigate({ to: '/settings' }))}>
                   <Settings className="size-4 text-fg-muted" />
