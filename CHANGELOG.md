@@ -13,6 +13,10 @@ How to write an entry:
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.1.0-rc.5 (2026-12-09)
+
 ### Added
 
 - **A new way to start a project.** New opens one palette over the Servera mark: a GitHub repository
