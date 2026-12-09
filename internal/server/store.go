@@ -1082,6 +1082,35 @@ func (s *Store) CreateDeployment(ctx context.Context, d *Deployment) error {
 		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
 }
 
+// SetDeploymentSettings records the service settings a deployment was made from, when they differ
+// from its config (a restore keeps the settings of the deployment it restores).
+func (s *Store) SetDeploymentSettings(ctx context.Context, id uuid.UUID, cfg model.ServiceConfig) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE deployments SET settings_config=$2 WHERE id=$1`, id, raw)
+	return err
+}
+
+// RestorableDeployment is the deployment that was live before a failed one and was stopped for it,
+// unless something else is running or on its way: then there is nothing to restore (ErrNotFound).
+func (s *Store) RestorableDeployment(ctx context.Context, failed Deployment) (Deployment, error) {
+	var busy bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE service_id=$1 AND environment_id=$2 AND id<>$3
+		AND (status IN ('active','deploying') OR (created_at > $4 AND status IN ('queued','building'))))`,
+		failed.ServiceID, failed.EnvironmentID, failed.ID, failed.CreatedAt).Scan(&busy); err != nil {
+		return Deployment{}, err
+	}
+	if busy {
+		return Deployment{}, ErrNotFound
+	}
+	return scanDeployment(s.db.QueryRow(ctx, `SELECT `+deploymentCols+` FROM deployments
+		WHERE service_id=$1 AND environment_id=$2 AND id<>$3 AND created_at < $4 AND live_at IS NOT NULL
+		  AND status='removed' AND status_detail='replaced by a newer deployment'
+		ORDER BY live_at DESC LIMIT 1`, failed.ServiceID, failed.EnvironmentID, failed.ID, failed.CreatedAt))
+}
+
 func (s *Store) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, error) {
 	return scanDeployment(s.db.QueryRow(ctx, `SELECT `+deploymentCols+` FROM deployments WHERE id=$1`, id))
 }

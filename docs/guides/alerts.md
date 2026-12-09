@@ -78,6 +78,7 @@ MCP tools: `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`
 | `deployment.crashed` | a running deployment's containers stopped |
 | `deployment.oom_killed` | a replica was killed for using more memory than its limit (also sent as `deployment.crashed`) |
 | `deployment.recovered` | a crashed deployment is healthy again |
+| `deployment.restored` | a deployment of a service with a volume failed after its previous one stopped, so the previous one is running again |
 | `deployment.removed` | someone stopped a running deployment |
 | `backup.failed` | a database backup failed, or its off-site copy failed |
 | `backup.drill_failed` | a [restore drill](backups.md#restore-drills) could not restore the latest backup |

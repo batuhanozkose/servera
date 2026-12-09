@@ -396,6 +396,40 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 	d.watch(parent, dep)
 }
 
+// restorePrevious runs the last deployment that was live again when a deployment of a service with
+// a volume fails: that deployment stopped the previous one before it started (two processes must
+// never open one data directory), so without this the database would stay down until someone
+// acts. The restore is a new deployment of the previous one's image and settings, with trigger
+// "restore"; the data was never touched. A failed restore is not restored again, a rebuild's
+// switch restores itself, and a newer deployment the person started takes precedence.
+func (d *deployer) restorePrevious(ctx context.Context, failed Deployment) {
+	if failed.Trigger == "restore" || failed.Trigger == "rebuild" {
+		return
+	}
+	if vols, _ := d.srv.store.ServiceVolumes(ctx, failed.ServiceID, failed.EnvironmentID); len(vols) == 0 {
+		return // without a volume the previous deployment kept running
+	}
+	prev, err := d.srv.store.RestorableDeployment(ctx, failed)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) {
+			d.logf(failed.ID, "deploy", "warning: could not look for the previous deployment to restore: %v", err)
+		}
+		return
+	}
+	r := Deployment{ServiceID: prev.ServiceID, EnvironmentID: prev.EnvironmentID, Trigger: "restore", Config: prev.Config,
+		Source: DeploymentSource{Commit: prev.Source.Commit, Upload: prev.Source.Upload, UploadSHA256: prev.Source.UploadSHA256, Message: prev.Source.Message},
+		NodeID: prev.NodeID}
+	if err := d.srv.store.CreateDeployment(ctx, &r); err != nil {
+		d.logf(failed.ID, "deploy", "warning: could not restore the previous deployment: %v", err)
+		return
+	}
+	_ = d.srv.store.SetDeploymentSettings(ctx, r.ID, prev.Settings)
+	d.logf(failed.ID, "deploy", "Restoring the previous deployment (%s), unchanged, so the service keeps running", compactID(prev.ID)[:8])
+	d.logf(r.ID, "build", "Restoring %s after %s failed", compactID(prev.ID)[:8], compactID(failed.ID)[:8])
+	d.srv.emitDeployment(failed, EventDeploymentRestored, "the previous deployment is being restored")
+	d.kick()
+}
+
 // appendContainerLogs copies the last lines of a failed deployment's containers into its
 // deploy log, so the reason is visible after the containers are removed.
 func (d *deployer) appendContainerLogs(ctx context.Context, dep Deployment) {
@@ -503,6 +537,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 		case failed:
 			d.appendContainerLogs(ctx, cur)
 			d.fail(cur, fmt.Errorf("deployment failed: %s", detail))
+			d.restorePrevious(ctx, cur)
 			return
 		case healthy >= want:
 			if err := d.srv.store.ActivateDeployment(ctx, cur); err != nil {
@@ -527,6 +562,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 			return
 		case time.Now().After(deadline):
 			d.fail(cur, errors.New("deployment did not become healthy in time"))
+			d.restorePrevious(ctx, cur)
 			return
 		}
 		select {

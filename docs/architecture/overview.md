@@ -85,6 +85,11 @@ queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ activ
 5. **Pre-deploy command** (migrations) in a one-off container on the environment network.
 6. **Deploy**: new containers start next to the old ones (zero downtime). Services with a
    volume stop the old container first, so two database processes never share a data directory.
+   A database image is checked against the data before that (ADR 0027): one that cannot open it
+   fails the deployment while the old container still runs. If the new container still does not
+   become healthy, the deployment that was live is restored (a new deployment with trigger
+   `restore`, its image and settings unchanged; the data was not touched) and
+   `deployment.restored` is sent. A failed restore is not retried.
 7. **Health**: HTTP health path → 2xx, else TCP port open, else running for 3 s.
 8. **Switch**: the deployment becomes active, routes move to it, the previous one drains for
    `drainSeconds` and is removed.

@@ -101,6 +101,9 @@ How to write an entry:
 
 ### Fixed
 
+- A database (any service with a volume) whose new deployment did not start stayed down: its
+  previous deployment had been stopped first, so two processes never share its data. The previous
+  deployment is now restored automatically, unchanged, and a `deployment.restored` webhook is sent.
 - Valkey ran as root: Servera's command started the server directly, skipping the image's
   entrypoint. It now starts through the entrypoint, which runs it as the `valkey` user; existing
   databases move on their next deploy.

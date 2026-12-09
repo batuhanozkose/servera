@@ -116,7 +116,7 @@ func webhookCmd() *cobra.Command {
 		fmt.Println(dim("Verify X-Servera-Signature = sha256=HMAC_SHA256(secret, X-Servera-Timestamp + \".\" + body)."))
 		return nil
 	}}
-	add.Flags().StringArrayVar(&events, "event", nil, "Event to send (repeatable): deployment.succeeded, deployment.failed, deployment.crashed, deployment.recovered, backup.failed, monitor.triggered, monitor.resolved")
+	add.Flags().StringArrayVar(&events, "event", nil, "Event to send (repeatable): deployment.succeeded, deployment.failed, deployment.crashed, deployment.recovered, deployment.restored, backup.failed, monitor.triggered, monitor.resolved")
 	test := &cobra.Command{Use: "test [ID]", Short: "Send a test event", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		tg, err := resolve(cmd.Context(), t, false)
 		if err != nil {
@@ -278,7 +278,7 @@ func registerAlertTools(s *mcp.Server) {
 	type createHookIn struct {
 		projectIn
 		URL    string   `json:"url" jsonschema:"Receiver URL; Slack and Discord webhook URLs get their own message format"`
-		Events []string `json:"events,omitempty" jsonschema:"Events to send (default: all): deployment.succeeded, deployment.failed, deployment.crashed, deployment.recovered, backup.failed, monitor.triggered, monitor.resolved"`
+		Events []string `json:"events,omitempty" jsonschema:"Events to send (default: all): deployment.succeeded, deployment.failed, deployment.crashed, deployment.recovered, deployment.restored, backup.failed, monitor.triggered, monitor.resolved"`
 	}
 	tool(s, "create-webhook", "Add a webhook to a project. Returns the signing secret once.", func(ctx context.Context, in createHookIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), false)

@@ -7,6 +7,8 @@ export function triggerName(trigger: string): string {
     import: 'imported',
     redeploy: 'redeployed',
     rollback: 'rolled back',
+    restore: 'restored after a failed deployment',
+    rebuild: 'by a database rebuild',
     config: 'after a settings change',
     move: 'moved to another server',
     schedule: 'on schedule',
