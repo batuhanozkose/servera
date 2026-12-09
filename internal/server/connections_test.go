@@ -65,10 +65,10 @@ func TestServiceConnections(t *testing.T) {
 func TestQuotedReferenceScope(t *testing.T) {
 	for raw, want := range map[string]string{
 		`"shop.example.com"`: "shop.example.com",
-		` 'My App' `:          "My App",
-		` Postgres `:          "Postgres",
-		`"unbalanced`:         `"unbalanced`,
-		``:                    "",
+		` 'My App' `:         "My App",
+		` Postgres `:         "Postgres",
+		`"unbalanced`:        `"unbalanced`,
+		``:                   "",
 	} {
 		if got := refScope(raw); got != want {
 			t.Errorf("refScope(%q) = %q, want %q", raw, got, want)

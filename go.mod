@@ -2,6 +2,8 @@ module github.com/tayfunerbilen/servera
 
 go 1.27.2
 
+toolchain go1.27.4
+
 require (
 	filippo.io/age v1.4.0
 	github.com/BurntSushi/toml v1.6.0

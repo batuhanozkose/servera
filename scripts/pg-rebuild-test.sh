@@ -12,6 +12,8 @@
 #
 # Usage: scripts/pg-rebuild-test.sh
 set -euo pipefail
+# shellcheck source=scripts/lib/dev-docker.sh
+source "$(dirname "$0")/lib/dev-docker.sh"
 
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
@@ -39,10 +41,7 @@ wait_active() { # and accepting queries
   done
   fail "the database did not become active"
 }
-addr() { # the database container's address on its environment network
-  docker ps -q --filter "label=dev.servera.service=$1" | head -n 1 | xargs docker inspect |
-    python3 -c "import sys,json; print(''.join(v['IPAddress'] for k, v in json.load(sys.stdin)[0]['NetworkSettings']['Networks'].items() if k.startswith('servera-env-')))"
-}
+addr() { env_addr "$1"; }
 version() { api GET "/services/$1/database/version?environment=$ENV" | json "$2"; }
 wait_rebuild() { # service id, wanted status
   local st=""
@@ -58,7 +57,7 @@ wait_rebuild() { # service id, wanted status
 }
 
 cleanup() {
-  docker rm -f pg-rebuild-test-legacy >/dev/null 2>&1 || true
+  [ -n "${PG:-}" ] && dkr "$PG" rm -f pg-rebuild-test-legacy >/dev/null 2>&1 || true
   [ -n "$P" ] && api DELETE "/projects/$P" '{"confirmName":"pg-rebuild-test","skipFinalBackup":true}' >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -83,15 +82,15 @@ done
 case "$ST" in *"would start an empty database"*) ok "an image pointed beside the volume's cluster is refused" ;; *) fail "the deployment was not refused: $ST" ;; esac
 # A legacy database: initialised by the Alpine image itself, in its old default directory, the
 # way databases were before Servera had its own image (the template's cluster stays beside it).
-C=$(docker ps -q --filter "label=dev.servera.service=$PG" | head -n 1)
-VOL=$(docker inspect "$C" | python3 -c "import sys,json; print([m['Name'] for m in json.load(sys.stdin)[0]['Mounts'] if m['Type'] == 'volume'][0])")
-docker rm -f pg-rebuild-test-legacy >/dev/null 2>&1 || true
-docker run -d --name pg-rebuild-test-legacy -v "$VOL:/var/lib/postgresql" -e PGDATA=/var/lib/postgresql/data \
-  $(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$C" | grep -E '^POSTGRES_(USER|PASSWORD|DB)=' | sed 's/^/-e /' | tr '\n' ' ') \
-  postgres:18-alpine >/dev/null
-for _ in $(seq 1 60); do docker logs pg-rebuild-test-legacy 2>&1 | grep -q "init process complete" && break; sleep 1; done
+C=$(container_of "$PG")
+VOL=$(dkr "$PG" inspect "$C" | python3 -c "import sys,json; print([m['Name'] for m in json.load(sys.stdin)[0]['Mounts'] if m['Type'] == 'volume'][0])")
+dkr "$PG" rm -f pg-rebuild-test-legacy >/dev/null 2>&1 || true
+LEGACY_ENV=()
+while IFS= read -r kv; do LEGACY_ENV+=(-e "$kv"); done < <(dkr "$PG" inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$C" | grep -E '^POSTGRES_(USER|PASSWORD|DB)=')
+dkr "$PG" run -d --name pg-rebuild-test-legacy -v "$VOL:/var/lib/postgresql" -e PGDATA=/var/lib/postgresql/data "${LEGACY_ENV[@]}" postgres:18-alpine >/dev/null
+for _ in $(seq 1 60); do grep -q "init process complete" <<<"$(dkr "$PG" logs pg-rebuild-test-legacy 2>&1)" && break; sleep 1; done
 sleep 2
-docker stop -t 30 pg-rebuild-test-legacy >/dev/null && docker rm pg-rebuild-test-legacy >/dev/null
+dkr "$PG" stop -t 30 pg-rebuild-test-legacy >/dev/null && dkr "$PG" rm pg-rebuild-test-legacy >/dev/null
 api POST "/services/$PG/deployments?environment=$ENV" >/dev/null
 for _ in $(seq 1 60); do [ "$(version "$PG" 'd["image"]' 2>/dev/null || true)" = postgres:18-alpine ] && break; sleep 2; done
 wait_active "$PG"

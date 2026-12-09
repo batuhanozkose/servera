@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest steps that show it. Leave out secrets and private data.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Servera version
+      description: Settings → Updates, or `servera version`.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: One server or several, operating system, the service types involved (app, Postgres, Redis…), imported from Railway or not.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant deployment or server logs (`docker logs servera-server`, `docker logs servera-agent`), with secrets removed.
+      render: text

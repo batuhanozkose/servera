@@ -9,6 +9,8 @@
 #
 # Usage: scripts/redis-image-test.sh
 set -euo pipefail
+# shellcheck source=scripts/lib/dev-docker.sh
+source "$(dirname "$0")/lib/dev-docker.sh"
 
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
@@ -51,7 +53,7 @@ deploy() { # → "status|detail" of the deployment
   echo "timeout|$st"
 }
 server_user() { # the user valkey-server runs as
-  docker exec "$(docker ps -q --filter "label=dev.servera.service=$RD" | head -n 1)" ps -o user,comm | awk '$2 == "valkey-server" { print $1; exit }'
+  dkr "$RD" exec "$(container_of "$RD")" ps -o user,comm | awk '$2 == "valkey-server" { print $1; exit }'
 }
 
 cleanup() {

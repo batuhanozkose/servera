@@ -42,16 +42,16 @@ func TestMapRailwayServicePrivateNameAlias(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &rs); err != nil {
 		t.Fatal(err)
 	}
-	sp := mapRailwayService("Kultur Turk - MCP", rs)
+	sp := mapRailwayService("Acme - MCP", rs)
 	if got := sp.Config.Networking.Aliases; len(got) != 1 || got[0] != "precious-elegance" {
 		t.Fatalf("aliases = %v", got)
 	}
 	if err := sp.Config.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"kultur-turk-mcp", "kultur-turk-mcp.servera.internal", "kultur-turk-mcp.railway.internal",
+	want := []string{"acme-mcp", "acme-mcp.servera.internal", "acme-mcp.railway.internal",
 		"precious-elegance", "precious-elegance.servera.internal", "precious-elegance.railway.internal"}
-	if got := serviceAliases("kultur-turk-mcp", sp.Config.Networking.Aliases); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := serviceAliases("acme-mcp", sp.Config.Networking.Aliases); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("serviceAliases = %v", got)
 	}
 }

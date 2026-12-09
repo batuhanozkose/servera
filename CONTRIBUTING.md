@@ -1,0 +1,66 @@
+# Contributing to Servera
+
+Thanks for helping. Servera runs other people's apps and databases, so the bar is "it keeps working
+for everyone who depends on it": every change comes with its tests and its documentation.
+
+## Getting started
+
+```bash
+make dev          # the local stack: control plane, agent, edge, BuildKit (needs Docker, Go, Node.js)
+make test         # unit tests
+```
+
+Open http://servera.localhost. [Local development](docs/guides/local-development.md) covers the
+stack, a second node (`scripts/dev-node.sh up`), and how to reset it.
+
+## Before you write code
+
+- **Read the relevant [ADR](docs/adr/README.md).** A decision that is expensive to reverse (a data
+  format, a network layout, a public API) gets a new ADR in the same pull request, with the
+  alternatives you considered.
+- **For anything that touches how services start, stop, move or are reached**, write down what an
+  app connected to them goes through first (see [ADR 0028](docs/adr/0028-stable-service-addresses.md)).
+- **Open an issue first** for a larger change, so we can agree on the approach.
+
+## Tests
+
+| What | Command | When |
+| --- | --- | --- |
+| Unit tests, vet, formatting | `make test`, `go vet ./...`, `gofmt -l ./cmd ./internal` | always |
+| Dashboard | `cd web && npx tsc -b && npx eslint src` | when `web/` changes |
+| Scripts | `shellcheck -S warning scripts/*.sh` | when `scripts/` changes |
+| End to end | `scripts/<area>-test.sh` against `make dev` | for the area you change (databases, backups, domains, imports…) |
+| Client matrix | `scripts/client-matrix-test.sh` | for any change to deploys, restarts, networking or database images |
+
+The client matrix runs long-lived clients in Node, Bun, Python, Go and Java with their common
+Postgres, MySQL and Redis libraries, plus nginx, through redeploys, restarts, upgrades, rebuilds and
+moves. A change passes when no service name ever fails to resolve and every client recovers on
+its own. CI runs the unit tests, linters, migration compatibility and a vulnerability scan on every
+pull request.
+
+## Conventions
+
+- **English everywhere** in the repository: code, comments, docs, commit messages.
+- **Docs are part of the change.** A feature or an operational step is not done until it is in
+  [`docs/`](docs). Keep [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`CHANGELOG.md`](CHANGELOG.md)
+  (under **Unreleased**, written from the user's side) current.
+- **Commits:** imperative mood, a subject of 72 characters or less, a body that explains why.
+- **No secrets** in commits: tokens, passwords, private keys, `.env` files. Examples use
+  `example.com` and documentation addresses (`192.0.2.0/24`).
+- **Database migrations** must stay compatible with the last release (`scripts/check-migrations.sh`,
+  [ADR 0021](docs/adr/0021-upgrade-compatibility.md)): add, never rename or drop in the same release.
+- **UI** follows [the experience design](docs/design/experience.md): check every state (empty,
+  loading, error, long content, both themes) before calling a screen done.
+
+## Pull requests
+
+Keep a pull request to one change. Describe what it does, why, how you tested it (which scripts,
+on what), and anything a reviewer should look at closely. Screenshots for UI changes.
+
+## Security
+
+Please do not open public issues for vulnerabilities: see [SECURITY.md](SECURITY.md).
+
+## Code of conduct
+
+Everyone taking part follows our [Code of Conduct](CODE_OF_CONDUCT.md).

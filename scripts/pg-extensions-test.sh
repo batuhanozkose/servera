@@ -64,7 +64,7 @@ expect "16 runs PostgreSQL 16" "$(sql "$PG16" "select current_setting('server_ve
 expect "in its own data directory" "$(sql "$PG16" "select current_setting('data_directory')")" "/var/lib/postgresql/16/docker"
 
 step "An extension that needs nothing at start"
-api POST "/services/$PG/database/extensions?environment=$ENV" '{"name":"vector","install":true}' | json 'd["pendingDeploy"]' | grep -q False && ok "vector is created at once" || fail "vector waited"
+grep -q False <<<"$(api POST "/services/$PG/database/extensions?environment=$ENV" '{"name":"vector","install":true}' | json 'd["pendingDeploy"]')" && ok "vector is created at once" || fail "vector waited"
 expect "it exists" "$(sql "$PG" "select extname from pg_extension where extname = 'vector'")" "vector"
 expect "it is declared" "$(api GET "/services/$PG/config?environment=$ENV" | json 'd["database"]["extensions"]')" "['vector']"
 expect "and there is nothing to deploy" "$(node "$PG" '["settingsChanged"]')" "False"

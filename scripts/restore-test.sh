@@ -7,6 +7,8 @@
 #
 # Usage: scripts/restore-test.sh
 set -euo pipefail
+# shellcheck source=scripts/lib/dev-docker.sh
+source "$(dirname "$0")/lib/dev-docker.sh"
 
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
@@ -35,10 +37,7 @@ wait_active() {
   done
   fail "the database did not become active"
 }
-addr() {
-  docker ps -q --filter "label=dev.servera.service=$PG" | head -n 1 | xargs docker inspect |
-    python3 -c "import sys,json; print(''.join(v['IPAddress'] for k, v in json.load(sys.stdin)[0]['NetworkSettings']['Networks'].items() if k.startswith('servera-env-')))"
-}
+addr() { env_addr "$PG"; }
 deploy() { # → the deployment's id; waits until it is no longer on its way
   local id st
   id=$(api POST "/services/$PG/deployments?environment=$ENV" | json 'd["id"]')

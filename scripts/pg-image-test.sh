@@ -49,7 +49,7 @@ for e in $(psql -c "select name from pg_available_extensions where name !~ '-[0-
 done
 [ -z "$failed" ] && ok "$n extensions created" || fail "extensions failed:$failed"
 for e in vector postgis pg_cron timescaledb age pg_partman h3 pgrouting; do
-  psql -c "select 1 from pg_extension where extname = '$e'" | grep -q 1 || fail "$e is missing"
+  grep -q 1 <<<"$(psql -c "select 1 from pg_extension where extname = '$e'")" || fail "$e is missing"
 done
 ok "pgvector, PostGIS, pg_cron, TimescaleDB, AGE, pg_partman, H3, pgRouting"
 

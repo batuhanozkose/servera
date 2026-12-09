@@ -62,7 +62,7 @@ wait_active() {
 }
 wait_log() { # service-id pattern seconds
   for _ in $(seq 1 "$3"); do
-    log_of "$1" | grep -q -- "$2" && return 0
+    grep -q -- "$2" <<<"$(log_of "$1")" && return 0
     sleep 1
   done
   return 1

@@ -249,8 +249,8 @@ func NormalizeRepoURL(repo string) (string, error) {
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // Slugify turns a display name into a DNS-safe label (max 48 chars).
-// latinFold spells common accented Latin letters in plain ASCII, so "Kültür Türk" becomes
-// "kultur-turk" rather than "k-lt-r-t-rk".
+// latinFold spells common accented Latin letters in plain ASCII, so "Kültür" becomes
+// "kultur" rather than "k-lt-r".
 var latinFold = strings.NewReplacer(
 	"ç", "c", "ğ", "g", "ı", "i", "ö", "o", "ş", "s", "ü", "u", "â", "a", "î", "i", "û", "u",
 	"á", "a", "à", "a", "ä", "a", "ã", "a", "å", "a", "é", "e", "è", "e", "ê", "e", "ë", "e",

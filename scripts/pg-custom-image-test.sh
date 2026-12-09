@@ -10,6 +10,8 @@
 #
 # Usage: scripts/pg-custom-image-test.sh
 set -euo pipefail
+# shellcheck source=scripts/lib/dev-docker.sh
+source "$(dirname "$0")/lib/dev-docker.sh"
 
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
@@ -40,10 +42,7 @@ wait_active() {
   done
   fail "the database did not become active"
 }
-addr() {
-  docker ps -q --filter "label=dev.servera.service=$1" | head -n 1 | xargs docker inspect |
-    python3 -c "import sys,json; print(''.join(v['IPAddress'] for k, v in json.load(sys.stdin)[0]['NetworkSettings']['Networks'].items() if k.startswith('servera-env-')))"
-}
+addr() { env_addr "$1"; }
 set_image() {
   local cfg
   cfg=$(api GET "/services/$1/config?environment=$ENV" | python3 -c "import sys,json; d=json.load(sys.stdin); d['source']['image']=sys.argv[1]; print(json.dumps(d))" "$2")
@@ -148,11 +147,11 @@ expect "the image's own library loads first" "$(sql "$PG17" "show shared_preload
 write "$PG17" "create extension citus"
 contains "so the extension works" "$(sql "$PG17" "select citus_version()")" "Citus"
 expect "on the same data" "$(sql "$PG17" "select count(*) from events")" "900"
-ANON=$(docker volume ls -q --filter dangling=true | grep -cE '^[0-9a-f]{64}$' || true)
+ANON=$(dkr "$PG17" volume ls -q --filter dangling=true | grep -cE '^[0-9a-f]{64}$' || true)
 set_image "$PG17" "postgres:17"
 contains "an image without Citus is refused while it is in use" "$(deploy "$PG17")" "uses citus"
 write "$PG17" "drop extension citus"
 contains "and accepted once it is dropped" "$(deploy "$PG17")" "active|"
-expect "leaves no unnamed volume behind" "$(docker volume ls -q --filter dangling=true | grep -cE '^[0-9a-f]{64}$' || true)" "$ANON"
+expect "leaves no unnamed volume behind" "$(dkr "$PG17" volume ls -q --filter dangling=true | grep -cE '^[0-9a-f]{64}$' || true)" "$ANON"
 
 printf '\n\033[1;32mCustom PostgreSQL images work.\033[0m\n'
