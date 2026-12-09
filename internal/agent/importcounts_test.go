@@ -34,3 +34,26 @@ func TestParseImportWarnings(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestRepoDigest(t *testing.T) {
+	d := "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f"
+	other := "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	for _, c := range []struct {
+		ref     string
+		digests []string
+		want    string
+	}{
+		{"valkey/valkey:8-alpine", []string{"valkey/valkey@" + d}, d},
+		{"mysql:9.7", []string{"mysql@" + d}, d},
+		{"mysql:9.7", []string{"docker.io/library/mysql@" + d}, d},
+		{"mysql:9.7", []string{"mariadb@" + other, "mysql@" + d}, d},
+		{"ghcr.io/acme/api:latest", []string{"ghcr.io/acme/api@" + d}, d},
+		{"mysql:9.7@" + d, nil, d},
+		{"servera/abc:def", nil, ""},
+		{"mysql:9.7", []string{"mariadb@" + d}, ""},
+	} {
+		if got := repoDigest(c.ref, c.digests); got != c.want {
+			t.Errorf("%s %v: %q, want %q", c.ref, c.digests, got, c.want)
+		}
+	}
+}

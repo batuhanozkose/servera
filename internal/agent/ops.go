@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/distribution/reference"
 	"io"
 	"net/url"
 	"os"
@@ -716,18 +717,38 @@ func parseImportCounts(out string) []protocol.ImportCount {
 }
 
 // InspectImage pulls the image if needed and returns its exposed TCP ports, lowest first.
-func (r *Runtime) InspectImage(ctx context.Context, ref string, logf LogFunc) (*protocol.InspectImageResult, error) {
-	if _, err := r.docker.ImageInspect(ctx, ref); err != nil {
+func (r *Runtime) InspectImage(ctx context.Context, ref string, pull bool, logf LogFunc) (*protocol.InspectImageResult, error) {
+	if pull && !strings.Contains(ref, "@") {
+		// The newest image the tag names, even if the node has an older one (ADR 0029).
 		logf("system", "Pulling "+ref)
-	}
-	if err := r.ensureImage(ctx, ref); err != nil {
-		return nil, err
+		err := func() error {
+			resp, err := r.docker.ImagePull(ctx, ref, client.ImagePullOptions{})
+			if err != nil {
+				return err
+			}
+			return resp.Wait(ctx)
+		}()
+		if err != nil {
+			// An image that is in no registry (built here, or loaded from an offline bundle) runs
+			// as the node has it.
+			if _, ierr := r.docker.ImageInspect(ctx, ref); ierr != nil || ctx.Err() != nil {
+				return nil, fmt.Errorf("pull %s: %w", ref, err)
+			}
+			logf("system", fmt.Sprintf("Could not pull %s (%v); using the image this server has", ref, err))
+		}
+	} else {
+		if _, err := r.docker.ImageInspect(ctx, ref); err != nil {
+			logf("system", "Pulling "+ref)
+		}
+		if err := r.ensureImage(ctx, ref); err != nil {
+			return nil, err
+		}
 	}
 	insp, err := r.docker.ImageInspect(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	res := &protocol.InspectImageResult{ExposedPorts: []int{}}
+	res := &protocol.InspectImageResult{ExposedPorts: []int{}, Digest: repoDigest(ref, insp.RepoDigests)}
 	if insp.Config != nil {
 		for p := range insp.Config.ExposedPorts {
 			port, proto, _ := strings.Cut(string(p), "/")
@@ -741,4 +762,27 @@ func (r *Runtime) InspectImage(ctx context.Context, ref string, logf LogFunc) (*
 	}
 	sort.Ints(res.ExposedPorts)
 	return res, nil
+}
+
+// repoDigest is the registry digest an image was pulled by, for the repository ref names
+// ("mysql:9.7" and "docker.io/library/mysql@sha256:…" are one repository). An image built
+// locally has none.
+func repoDigest(ref string, repoDigests []string) string {
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return ""
+	}
+	if c, ok := named.(reference.Canonical); ok {
+		return c.Digest().String()
+	}
+	for _, rd := range repoDigests {
+		n, err := reference.ParseNormalizedNamed(rd)
+		if err != nil {
+			continue
+		}
+		if c, ok := n.(reference.Canonical); ok && n.Name() == named.Name() {
+			return c.Digest().String()
+		}
+	}
+	return ""
 }

@@ -160,7 +160,7 @@ func (d *deployer) checkPostgresImage(ctx context.Context, dep *Deployment, cfg 
 		return fmt.Errorf("check the image: %w", err)
 	}
 	d.logf(dep.ID, "build", "PostgreSQL %s image; data directory %s", probe.Major, probe.PGData)
-	if err := pgImageProblem(dep.Image, probe, nil); err != nil {
+	if err := pgImageProblem(imageName(dep.Image), probe, nil); err != nil {
 		return err
 	}
 	var exts []string
@@ -185,5 +185,5 @@ func (d *deployer) checkPostgresImage(ctx context.Context, dep *Deployment, cfg 
 			d.logf(dep.ID, "build", "warning: the running database could not be asked for its collation and extensions; only the major was checked")
 		}
 	}
-	return pgImageProblem(dep.Image, probe, facts)
+	return pgImageProblem(imageName(dep.Image), probe, facts)
 }

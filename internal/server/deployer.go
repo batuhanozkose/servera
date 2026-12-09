@@ -298,18 +298,35 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 			return
 		}
 	case model.SourceImage:
-		dep.Image = cfg.Source.Image
-		dep.Source = DeploymentSource{Image: cfg.Source.Image}
-		d.logf(dep.ID, "build", "Using image %s", cfg.Source.Image)
+		ref, pull := d.imageToRun(ctx, dep, sv, cfg.Source.Image)
 		var insp protocol.InspectImageResult
-		if err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestInspectImage, protocol.InspectImageRequest{Image: cfg.Source.Image},
+		if err := d.srv.hub.RequestOK(ctx, nodeID, protocol.RequestInspectImage, protocol.InspectImageRequest{Image: ref, Pull: pull},
 			func(lines []protocol.LogLine) {
 				for _, l := range lines {
 					d.logf(dep.ID, "build", "%s", l.Line)
 				}
 			}, &insp); err != nil {
+			if ctx.Err() != nil {
+				d.logf(dep.ID, "build", "Cancelled")
+				return // superseded or cancelled: not the image's fault
+			}
 			d.fail(dep, fmt.Errorf("pull image: %w", err))
 			return
+		}
+		// One exact image for every node, restart and move of this deployment (ADR 0029).
+		dep.Image = pinImage(cfg.Source.Image, insp.Digest)
+		if insp.Digest == "" {
+			dep.Image = ref
+		}
+		_, digest := splitImage(dep.Image)
+		dep.Source = DeploymentSource{Image: cfg.Source.Image, Digest: digest}
+		switch {
+		case digest == "":
+			d.logf(dep.ID, "build", "Using image %s", cfg.Source.Image)
+		case pull:
+			d.logf(dep.ID, "build", "Using image %s, now %s", cfg.Source.Image, shortDigest(digest))
+		default:
+			d.logf(dep.ID, "build", "Using image %s at %s, as before", cfg.Source.Image, shortDigest(digest))
 		}
 		// Without a configured port or PORT variable, use the port the image exposes.
 		if portDefaulted && len(insp.ExposedPorts) > 0 {
@@ -425,7 +442,7 @@ func (d *deployer) restorePrevious(ctx context.Context, failed Deployment) {
 		return
 	}
 	r := Deployment{ServiceID: prev.ServiceID, EnvironmentID: prev.EnvironmentID, Trigger: "restore", Config: prev.Config,
-		Source: DeploymentSource{Commit: prev.Source.Commit, Upload: prev.Source.Upload, UploadSHA256: prev.Source.UploadSHA256, Message: prev.Source.Message},
+		Source: repeatSource(prev),
 		NodeID: prev.NodeID}
 	if err := d.srv.store.CreateDeployment(ctx, &r); err != nil {
 		d.logf(failed.ID, "deploy", "warning: could not restore the previous deployment: %v", err)

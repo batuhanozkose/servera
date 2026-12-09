@@ -34,6 +34,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { ImageUpdate } from './settings/ImageUpdate'
 import { bytes, relativeTime } from '@/lib/format'
 import { isTypingTarget } from '@/lib/platform'
 import { keys, useDomains, useNodes, usePutConfig, useServiceConfig, useTCPProxies, useUpdateService, useVolumes } from '@/lib/queries'
@@ -303,6 +304,7 @@ function ConfigEditor({ ctx, initial, onDeleted }: { ctx: ServicePanelContext; i
                 {ctx.node.service.template === 'postgres' && <VersionSetting ctx={ctx} />}
                 {(ctx.node.service.template === 'valkey' || ctx.node.service.template === 'redis') && <RedisVersionSetting ctx={ctx} />}
                 {(ctx.node.service.template === 'mysql' || ctx.node.service.template === 'mariadb') && <MySQLVersionSetting ctx={ctx} />}
+                <ImageUpdate ctx={ctx} />
                 {ctx.node.service.template === 'postgres' && <ExtensionsSetting ctx={ctx} />}
               </>
             ),
@@ -429,6 +431,7 @@ function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext
             </Button>
           </div>
         )}
+        {!editing && c.source.type === 'image' && <ImageUpdate ctx={ctx} />}
       </Setting>
 
       {isRepo && (

@@ -124,3 +124,51 @@ func TestRebuildAttention(t *testing.T) {
 		t.Fatalf("a rebuild rolling back is listed: %+v", got)
 	}
 }
+
+func TestDatabaseImageAttention(t *testing.T) {
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
+	db := Service{Kind: "database", Template: "mysql"}
+	cur := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	next := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	up := &ImageUpdate{Image: "mysql:8.4", CurrentDigest: cur, LatestDigest: next, CurrentVersion: "8.4.7", LatestVersion: "8.4.8"}
+
+	got := serviceAttention(attentionInput{service: db, image: "mysql:8.4@" + cur, update: up, now: day("2026-12-09")})
+	if len(got) != 1 || got[0].Title != "A newer image is available" || !strings.Contains(got[0].Detail, "8.4.7 → 8.4.8") || got[0].Section != "database" {
+		t.Fatalf("update: %+v", got)
+	}
+	// Taken already: what runs is the newest.
+	if got := serviceAttention(attentionInput{service: db, image: "mysql:8.4@" + next, update: up, now: day("2026-12-09")}); len(got) != 0 {
+		t.Errorf("taken: %+v", got)
+	}
+	// MySQL 8.4's support ends on 2032-04-30.
+	got = serviceAttention(attentionInput{service: db, image: "mysql:8.4@" + next, now: day("2032-01-10")})
+	if len(got) != 1 || !strings.Contains(got[0].Title, "MySQL 8.4's support ends soon") {
+		t.Errorf("ending: %+v", got)
+	}
+	got = serviceAttention(attentionInput{service: db, image: "mysql:8.4@" + next, now: day("2032-06-01")})
+	if len(got) != 1 || got[0].Title != "MySQL 8.4 is no longer supported" || got[0].Section != "database" {
+		t.Errorf("ended: %+v", got)
+	}
+	// An app with an update is not listed: apps on :latest move all the time.
+	if got := serviceAttention(attentionInput{service: Service{Kind: "app"}, config: model.ServiceConfig{Source: model.SourceConfig{Type: model.SourceImage, Image: "nginx:1"}},
+		image: "nginx:1@" + cur, update: &ImageUpdate{Image: "nginx:1", CurrentDigest: cur, LatestDigest: next}, now: day("2026-12-09")}); len(got) != 0 {
+		t.Errorf("app: %+v", got)
+	}
+}
+
+func TestImageRelease(t *testing.T) {
+	for _, c := range [][4]string{
+		{"postgres", "ghcr.io/tayfunerbilen/servera-postgres:17-v0.4.0", "postgres", "17"},
+		{"postgres", "postgres:16-alpine", "postgres", "16"},
+		{"mysql", "mysql:8.4", "mysql", "8.4"},
+		{"mariadb", "mariadb:11.8.5", "mariadb", "11.8.5"},
+		{"valkey", "valkey/valkey-bundle:9-alpine", "valkey", "9"},
+		{"valkey", "redis:7.4", "redis", "7.4"},
+		{"mongo", "mongo:latest", "mongo", ""},
+		{"postgres", "citusdata/citus:13.0", "postgres", ""},
+	} {
+		if e, v := imageRelease(c[0], c[1]); e != c[2] || v != c[3] {
+			t.Errorf("%s: %s %s, want %s %s", c[1], e, v, c[2], c[3])
+		}
+	}
+}

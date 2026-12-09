@@ -9,6 +9,7 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { useIsOwner } from '@/lib/queries'
 import { Setting } from '../service/settings/primitives'
+import { SupportRow } from './SupportRow'
 import type { ServicePanelContext } from '../service/ServicePanel'
 
 const NAME = { mysql: 'MySQL', mariadb: 'MariaDB' } as const
@@ -60,6 +61,7 @@ export function MySQLVersionSetting({ ctx }: { ctx: ServicePanelContext }) {
             <dd className="font-medium">
               {name} {d.version}
             </dd>
+            <SupportRow name={name} support={d.support} />
             <dt className="text-fg-muted">Image</dt>
             <dd className="min-w-0 truncate font-mono text-[12.5px]">{d.image}</dd>
           </dl>

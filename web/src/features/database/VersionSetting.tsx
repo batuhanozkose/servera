@@ -16,6 +16,7 @@ import { bytes, relativeTime } from '@/lib/format'
 import { useIsOwner } from '@/lib/queries'
 import type { DBRebuild, PGVersionInfo } from '@/lib/types'
 import { Setting } from '../service/settings/primitives'
+import { SupportRow } from './SupportRow'
 import type { ServicePanelContext } from '../service/ServicePanel'
 
 const STEPS: Array<{ step: DBRebuild['step']; title: string }> = [
@@ -109,6 +110,7 @@ export function VersionSetting({ ctx }: { ctx: ServicePanelContext }) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
             <dt className="text-fg-muted">Version</dt>
             <dd className="font-medium">PostgreSQL {d.version}</dd>
+            <SupportRow name="PostgreSQL" support={d.support} />
             <dt className="text-fg-muted">Image</dt>
             <dd className="min-w-0 truncate">{d.serveraImage ? "Servera's image" : <span className="font-mono text-[12.5px]">{d.image}</span>}</dd>
             <dt className="text-fg-muted">Sorting</dt>

@@ -59,6 +59,7 @@ import type {
   PGVersionInfo,
   RedisVersionInfo,
   MySQLVersionInfo,
+  ImageUpdate,
   RedisKeys,
   RedisKeyDetail,
   Migration,
@@ -451,6 +452,10 @@ export const api = {
     request<DBRebuild>('POST', `/services/${id}/database/rebuild/finish`, { query: env(environmentId) }),
   dbUpdateImage: (id: UUID, environmentId: UUID) =>
     request<{ image: string }>('POST', `/services/${id}/database/update-image`, { query: env(environmentId) }),
+  imageUpdates: (projectId: UUID, environmentId: UUID) =>
+    request<ImageUpdate[]>('GET', `/projects/${projectId}/image-updates`, { query: env(environmentId) }),
+  applyImageUpdate: (id: UUID, environmentId: UUID) =>
+    request<Deployment>('POST', `/services/${id}/image-update`, { query: env(environmentId) }),
   mysqlVersion: (id: UUID, environmentId: UUID) =>
     request<MySQLVersionInfo>('GET', `/services/${id}/database/version`, { query: env(environmentId) }),
   mysqlUpgrade: (id: UUID, environmentId: UUID, version: string) =>

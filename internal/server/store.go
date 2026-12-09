@@ -135,6 +135,9 @@ type DeploymentSource struct {
 	Commit  string `json:"commit,omitempty"`
 	Message string `json:"message,omitempty"`
 	Image   string `json:"image,omitempty"`
+	// Digest is the registry digest the image ran by (ADR 0029); a deployment that repeats this
+	// one runs the same.
+	Digest string `json:"digest,omitempty"`
 	// Upload is a source archive sent with `servera up`.
 	Upload       string `json:"upload,omitempty"`
 	UploadSHA256 string `json:"uploadSha256,omitempty"`

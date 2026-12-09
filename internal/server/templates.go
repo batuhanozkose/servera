@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/rand"
 	"fmt"
+	"github.com/tayfunerbilen/servera/internal/catalog"
 	"math/big"
 	"slices"
 	"strconv"
@@ -49,7 +50,7 @@ var templates = []Template{
 		// The image is Servera's (ADR 0027), resolved per version by Server.instantiate.
 		Key: "postgres", Name: "PostgreSQL", Icon: "postgres", License: "PostgreSQL",
 		Description: "Relational database with pgvector, PostGIS, pg_cron, TimescaleDB and 90 more extensions, point-in-time recovery and daily backups.",
-		Port:        5432, MountPath: "/var/lib/postgresql", Versions: []string{"18", "17", "16"},
+		Port:        5432, MountPath: "/var/lib/postgresql", Versions: catalog.Offered("postgres"),
 		// Continuous WAL archiving for point-in-time recovery: every completed segment (and at
 		// least one per minute, archive_timeout) is copied to a local archive that the agent
 		// ships off-site. The archive lives on the same volume as the data; the off-site copy
@@ -79,7 +80,7 @@ var templates = []Template{
 		// loaded by the image's entrypoint, which also drops to the valkey user.
 		Key: "valkey", Name: "Redis (Valkey)", Icon: "redis", Image: valkeyImage(valkeyLatest), License: "BSD-3-Clause",
 		Description: "Redis-compatible in-memory store (Valkey, BSD licensed) with JSON, Search and Bloom filters. Persistence and daily backups enabled.",
-		Port:        6379, MountPath: "/data", Versions: []string{"9", "8"},
+		Port:        6379, MountPath: "/data", Versions: catalog.Offered("valkey"),
 		command: valkeyCommand,
 		variables: func(slug string) map[string]string {
 			return map[string]string{
@@ -96,7 +97,7 @@ var templates = []Template{
 		// LTS releases only (ADR 0027): an innovation release cannot go back to an LTS.
 		Key: "mysql", Name: "MySQL", Icon: "mysql", Image: "mysql:" + mysqlLatest, License: "GPL-2.0",
 		Description: "MySQL LTS. Daily backups are enabled by default.",
-		Port:        3306, MountPath: "/var/lib/mysql", Versions: []string{"9.7", "8.4"},
+		Port:        3306, MountPath: "/var/lib/mysql", Versions: catalog.Offered("mysql"),
 		variables: mysqlVariables,
 	},
 	{
@@ -104,7 +105,7 @@ var templates = []Template{
 		// Servera use the same ones; it upgrades its system tables itself after a version change.
 		Key: "mariadb", Name: "MariaDB", Icon: "mariadb", Image: "mariadb:" + mariadbLatest, License: "GPL-2.0",
 		Description: "MariaDB LTS, MySQL-compatible. Daily backups are enabled by default.",
-		Port:        3306, MountPath: "/var/lib/mysql", Versions: []string{"12.3", "11.8", "11.4", "10.11"},
+		Port:        3306, MountPath: "/var/lib/mysql", Versions: catalog.Offered("mariadb"),
 		variables: func(slug string) map[string]string {
 			vars := mysqlVariables(slug)
 			vars["MARIADB_AUTO_UPGRADE"] = "1"

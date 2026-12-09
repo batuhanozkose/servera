@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tayfunerbilen/servera/internal/catalog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -155,20 +156,22 @@ func (s *Store) RebuildsByStatus(ctx context.Context, status string) ([]Rebuild,
 
 // PGVersionInfo is what a running Postgres is and what it can become.
 type PGVersionInfo struct {
-	Major        string   `json:"major"`
-	Version      string   `json:"version"` // server_version, e.g. 18.1
-	Image        string   `json:"image"`
-	ServeraImage bool     `json:"serveraImage"`
-	Collation    string   `json:"collation"`   // e.g. C.UTF-8 (builtin), en_US.utf8
-	CodePoint    bool     `json:"codePoint"`   // sorts by code point (builtin or C, or any locale on Alpine's musl)
-	KeepLocale   string   `json:"keepLocale"`  // a libc locale a rebuild can keep, else ""
-	SizeBytes    int64    `json:"sizeBytes"`   // every database
-	FreeBytes    int64    `json:"freeBytes"`   // on the volume
-	NeedBytes    int64    `json:"needBytes"`   // free space a rebuild needs
-	Targets      []string `json:"targets"`     // majors it can be rebuilt to
-	UpdateImage  string   `json:"updateImage"` // a newer Servera image of the same major, else ""
-	Rebuild      *Rebuild `json:"rebuild"`     // the open rebuild, or the last one
-	PGData       string   `json:"pgdata"`
+	Major   string `json:"major"`
+	Version string `json:"version"` // server_version, e.g. 18.1
+	Image   string `json:"image"`
+	// Support is how long the running release is supported (ADR 0029), when the catalog knows it.
+	Support      *catalog.Support `json:"support,omitempty"`
+	ServeraImage bool             `json:"serveraImage"`
+	Collation    string           `json:"collation"`   // e.g. C.UTF-8 (builtin), en_US.utf8
+	CodePoint    bool             `json:"codePoint"`   // sorts by code point (builtin or C, or any locale on Alpine's musl)
+	KeepLocale   string           `json:"keepLocale"`  // a libc locale a rebuild can keep, else ""
+	SizeBytes    int64            `json:"sizeBytes"`   // every database
+	FreeBytes    int64            `json:"freeBytes"`   // on the volume
+	NeedBytes    int64            `json:"needBytes"`   // free space a rebuild needs
+	Targets      []string         `json:"targets"`     // majors it can be rebuilt to
+	UpdateImage  string           `json:"updateImage"` // a newer Servera image of the same major, else ""
+	Rebuild      *Rebuild         `json:"rebuild"`     // the open rebuild, or the last one
+	PGData       string           `json:"pgdata"`
 }
 
 var pgVersionRe = regexp.MustCompile(`^(\d+)`)
@@ -187,7 +190,7 @@ from pg_database d where d.datname = current_database();`, 30*time.Second)
 	if len(f) < 6 {
 		return nil, fmt.Errorf("unexpected answer from the database: %q", out)
 	}
-	info := &PGVersionInfo{Version: strings.Fields(f[0] + " ")[0], Image: t.dep.Image, PGData: f[5]} // "18.1 (Debian 18.1-1.pgdg13+1)" → 18.1
+	info := &PGVersionInfo{Version: strings.Fields(f[0] + " ")[0], Image: imageName(t.dep.Image), PGData: f[5]} // "18.1 (Debian 18.1-1.pgdg13+1)" → 18.1
 	info.Major = pgVersionRe.FindString(f[0])
 	info.SizeBytes, _ = strconv.ParseInt(f[1], 10, 64)
 	info.ServeraImage = serveraPostgres(info.Image)
@@ -227,6 +230,7 @@ from pg_database d where d.datname = current_database();`, 30*time.Second)
 	if rb, err := s.store.LatestRebuild(ctx, t.sv.ID, t.env.ID); err == nil {
 		info.Rebuild = &rb
 	}
+	info.Support = supportOf("postgres", info.Version)
 	return info, nil
 }
 

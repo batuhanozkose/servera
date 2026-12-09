@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tayfunerbilen/servera/internal/catalog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -121,7 +122,7 @@ func (d *deployer) checkMySQLImage(ctx context.Context, dep *Deployment, cfg *mo
 	if probe.DataFlavor != "" {
 		d.logf(dep.ID, "build", "%s %s; the data was last opened by %s %s", probe.Flavor, probe.Version, probe.DataFlavor, firstNonEmpty(probe.DataVersion, "an unrecorded version"))
 	}
-	if err := mysqlImageProblem(dep.Image, probe); err != nil {
+	if err := mysqlImageProblem(imageName(dep.Image), probe); err != nil {
 		return err
 	}
 	if !mysqlUpgrade(probe) {
@@ -151,6 +152,8 @@ type MySQLVersionInfo struct {
 	Version  string   `json:"version"` // e.g. 8.4.13
 	Image    string   `json:"image"`
 	Upgrades []string `json:"upgrades"` // LTS releases it can be upgraded to in place, newest first
+	// Support is how long the running release is supported (ADR 0029).
+	Support *catalog.Support `json:"support,omitempty"`
 }
 
 func (s *Server) mysqlVersionInfo(ctx context.Context, t *dbTarget) (*MySQLVersionInfo, error) {
@@ -163,7 +166,7 @@ func (s *Server) mysqlVersionInfo(ctx context.Context, t *dbTarget) (*MySQLVersi
 		return nil, err
 	}
 	raw := strings.TrimSpace(res.Stdout)
-	info := &MySQLVersionInfo{Flavor: "mysql", Version: mysqlVersionOf(raw), Image: t.dep.Image, Upgrades: []string{}}
+	info := &MySQLVersionInfo{Flavor: "mysql", Version: mysqlVersionOf(raw), Image: imageName(t.dep.Image), Upgrades: []string{}}
 	if strings.Contains(strings.ToLower(raw), "mariadb") {
 		info.Flavor = "mariadb"
 	}
@@ -178,6 +181,7 @@ func (s *Server) mysqlVersionInfo(ctx context.Context, t *dbTarget) (*MySQLVersi
 			info.Upgrades = append(info.Upgrades, v)
 		}
 	}
+	info.Support = supportOf(info.Flavor, info.Version)
 	return info, nil
 }
 

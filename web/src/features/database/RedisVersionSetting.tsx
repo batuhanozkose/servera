@@ -7,6 +7,7 @@ import { SkeletonRows } from "@/components/ui/Skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { useIsOwner } from "@/lib/queries";
 import { Setting } from "../service/settings/primitives";
+import { SupportRow } from "./SupportRow";
 import type { ServicePanelContext } from "../service/ServicePanel";
 
 const MODULES: Record<string, string> = {
@@ -69,6 +70,7 @@ export function RedisVersionSetting({ ctx }: { ctx: ServicePanelContext }) {
             <dd className="font-medium">
               {d.server === "valkey" ? "Valkey" : "Redis"} {d.version}
             </dd>
+            <SupportRow name={d.server === "valkey" ? "Valkey" : "Redis"} support={d.support} />
             <dt className="text-fg-muted">Image</dt>
             <dd className="min-w-0 truncate font-mono text-[12.5px]">
               {d.image}

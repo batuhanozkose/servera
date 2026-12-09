@@ -158,7 +158,7 @@ func (s *Server) redeployActive(ctx context.Context, serviceID, envID uuid.UUID,
 		return err
 	}
 	d := Deployment{ServiceID: serviceID, EnvironmentID: envID, Trigger: trigger, Config: old.Config,
-		Source: DeploymentSource{Commit: old.Source.Commit, Upload: old.Source.Upload, UploadSHA256: old.Source.UploadSHA256, Message: old.Source.Message}}
+		Source: repeatSource(old)}
 	if inst, err := s.store.GetInstance(ctx, serviceID, envID); err == nil {
 		cfg := inst.Config
 		cfg.Source = old.Config.Source

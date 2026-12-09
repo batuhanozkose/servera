@@ -15,6 +15,12 @@ How to write an entry:
 
 ### Added
 
+- **Image updates.** Servera checks every six hours whether the tag a service runs (`mysql:9.7`,
+  `ghcr.io/acme/api:latest`) points to a newer image, and Settings → Image offers it with
+  **Update**. For databases it also shows as a "needs attention" item, since it usually carries
+  security fixes. Nothing is updated by itself.
+- Each database's Settings → Version shows **how long its release is supported**, and lists it
+  as needing attention six months before support ends and after.
 - Copying **MySQL and MariaDB data** from Railway (Copy the database data too) or from any
   connection URL: every database with its routines, triggers and events, over TLS, verified row by
   row. The target is changed only once the source's whole dump has arrived. Accounts other than
@@ -90,6 +96,11 @@ How to write an entry:
 
 ### Changed
 
+- **A deployment runs one exact image.** Servera records the image's digest when a deployment
+  starts, and every replica, restart and move to another server runs that same image. Before, a
+  node pulled a tag only once, so databases never got patch releases, and two servers could run
+  different releases of one tag. A database keeps its release until you update it; an app takes the
+  newest image of its tag whenever it is deployed, and a redeploy repeats the image it ran.
 - Importing from Railway keeps a MySQL or MariaDB database on the series it ran (`mysql:8`
   becomes MySQL 8.4, not 9.7, which removed `MD5()` and `SHA1()`).
 - MySQL and MariaDB backups hold every database of the server, not only `MYSQL_DATABASE`.
@@ -127,6 +138,7 @@ How to write an entry:
   published: an installation on a final release is now offered final releases, one on a release
   candidate the next candidate too, and no release yet is not an error. A build from source whose
   commit is all digits was taken for a release.
+- A deployment superseded while its image was being pulled showed as failed instead of cancelled.
 - Restoring a MySQL 9.7 backup failed with "GTID_PURGED cannot be changed"; existing backups
   restore too.
 - A service could be given the storage gateway's host name (`s3.<base domain>`) as a custom domain
@@ -205,3 +217,6 @@ How to write an entry:
 - Everyone signs in once more after upgrading: the session cookie has a new name over HTTPS.
 - From the 0.1.0 release candidates, run the installer again instead of `upgrade.sh`: their upgrade
   script cannot take over the new stack definition.
+- Running services keep the image they run. The next deployment of each records its digest, and
+  for a database the image it already runs. The first check, a few minutes after the upgrade,
+  shows which databases are behind their tag; take those updates when it suits you.

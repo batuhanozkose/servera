@@ -170,6 +170,8 @@ export interface DeploymentSource {
   commit?: string
   message?: string
   image?: string
+  /** The registry digest the image ran by (ADR 0029). */
+  digest?: string
 }
 
 export interface Deployment {
@@ -1258,6 +1260,7 @@ export interface PGVersionInfo {
   targets: string[]
   updateImage: string
   rebuild: DBRebuild | null
+  support?: Support
 }
 
 export interface RedisVersionInfo {
@@ -1268,6 +1271,7 @@ export interface RedisVersionInfo {
   modules: string[]
   /** Valkey's bundle to move to, else "". */
   updateImage: string
+  support?: Support
 }
 
 export interface MySQLVersionInfo {
@@ -1276,6 +1280,28 @@ export interface MySQLVersionInfo {
   image: string
   /** LTS releases it can be upgraded to in place, newest first. */
   upgrades: string[]
+  support?: Support
+}
+
+/** How long a running release is supported, from the version catalog (ADR 0029). */
+export interface Support {
+  cycle: string
+  /** Last day of support, YYYY-MM-DD; absent when none is announced. */
+  eol?: string
+  state: 'supported' | 'ending' | 'ended' | 'unknown'
+  latest?: string
+}
+
+/** A newer image for the tag a service runs (ADR 0029). */
+export interface ImageUpdate {
+  serviceId: UUID
+  environmentId: UUID
+  image: string
+  currentDigest: string
+  latestDigest: string
+  currentVersion: string
+  latestVersion: string
+  foundAt: string
 }
 
 export interface DBActionResult {

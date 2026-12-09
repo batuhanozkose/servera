@@ -3,6 +3,9 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tayfunerbilen/servera/internal/catalog"
 
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
@@ -69,6 +72,22 @@ func TestImportSeries(t *testing.T) {
 	} {
 		if got := importSeries(c.t, c.image); got != c.want {
 			t.Errorf("%s: %s, want %s", c.image, got, c.want)
+		}
+	}
+}
+
+// The defaults in code are the catalog's first offered series (ADR 0029).
+func TestCatalogDefaults(t *testing.T) {
+	for engine, want := range map[string]string{"postgres": pgLatest, "mysql": mysqlLatest, "mariadb": mariadbLatest, "valkey": valkeyLatest} {
+		if got := catalog.Offered(engine); len(got) == 0 || got[0] != want {
+			t.Errorf("%s: catalog offers %v first, the code's default is %s", engine, got, want)
+		}
+	}
+	for _, e := range []string{"postgres", "mysql", "mariadb", "valkey", "mongo"} {
+		for _, v := range catalog.Offered(e) {
+			if _, ok := catalog.SupportOf(e, v, time.Now()); !ok {
+				t.Errorf("%s %s is offered but has no cycle in the catalog", e, v)
+			}
 		}
 	}
 }

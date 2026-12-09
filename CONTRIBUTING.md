@@ -49,6 +49,10 @@ pull request.
   `example.com` and documentation addresses (`192.0.2.0/24`).
 - **Database migrations** must stay compatible with the last release (`scripts/check-migrations.sh`,
   [ADR 0021](docs/adr/0021-upgrade-compatibility.md)): add, never rename or drop in the same release.
+- **Database versions** live in one file, [`internal/catalog/catalog.json`](internal/catalog/catalog.json)
+  ([ADR 0029](docs/adr/0029-pinned-images-and-version-catalog.md)). A weekly workflow refreshes each
+  series' end of support from endoflife.date and opens a pull request; offering a new series means
+  editing `offered` there, with the image, the upgrade path and a test that cover it.
 - **UI** follows [the experience design](docs/design/experience.md): check every state (empty,
   loading, error, long content, both themes) before calling a screen done.
 

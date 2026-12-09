@@ -104,6 +104,8 @@ type Server struct {
 	// outbound sends webhooks and notifications (no redirects); gitHTTP polls Git hosts. Both
 	// refuse private destinations unless the installation allows them.
 	outbound *http.Client
+	// registry asks container registries what tags name now (ADR 0029).
+	registry *registryClient
 	gitHTTP  *http.Client
 	garage   *garageClient
 	updates  updateState
@@ -135,6 +137,7 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	}
 	s.garage = &garageClient{url: s.cfg.StorageAdminURL, token: s.cfg.StorageAdminToken, http: &http.Client{Timeout: 30 * time.Second}}
 	s.outbound = netguard.Client(10*time.Second, cfg.AllowPrivateDestinations, false)
+	s.registry = newRegistryClient(netguard.Client(20*time.Second, cfg.AllowPrivateDestinations, true))
 	s.gitHTTP = netguard.Client(20*time.Second, cfg.AllowPrivateDestinations, true)
 	if s.cfg.DataDir == "" {
 		s.cfg.DataDir = "/var/lib/servera-server"
@@ -166,6 +169,7 @@ func (s *Server) Run(ctx context.Context) error {
 		s.recoverRebuilds(ctx, started)
 	}()
 	go s.runUpdateChecks(ctx)
+	go s.runImageChecks(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
 	go s.runLogWriter(ctx)

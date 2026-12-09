@@ -1,5 +1,11 @@
 # Databases: versions, extensions, browsing
 
+Every database's Settings → Version shows the release it runs and **how long that release is
+supported**: the date its security fixes end, from the [version catalog](../adr/0029-pinned-images-and-version-catalog.md).
+Six months before that date, and after it, the database is listed as needing attention, with the way
+to upgrade. Newer images of the release it runs (patch releases) are found and offered as an update:
+see [images](images.md).
+
 ## PostgreSQL versions and image
 
 A new PostgreSQL database runs Servera's PostgreSQL image ([ADR 0027](../adr/0027-database-images.md)):

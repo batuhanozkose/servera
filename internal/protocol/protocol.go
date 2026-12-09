@@ -715,10 +715,16 @@ type Result struct {
 
 type InspectImageRequest struct {
 	Image string `json:"image"`
+	// Pull pulls the tag even when the node has an image of that name: the deployment takes the
+	// newest image the tag names (ADR 0029). Without it, an image already present is used.
+	Pull bool `json:"pull,omitempty"`
 }
 
 type InspectImageResult struct {
 	ExposedPorts []int `json:"exposedPorts"`
+	// Digest is the registry digest of the image ("sha256:…"), when the node knows it: the
+	// deployment then runs exactly that image everywhere. Older agents leave it empty.
+	Digest string `json:"digest,omitempty"`
 }
 
 // VolumeReceiveRequest starts a receiver that writes an incoming tar stream into an empty

@@ -247,6 +247,7 @@ func (s *Server) routes() http.Handler {
 			r.Delete("/projects/{projectID}/favorite", s.setFavorite(false))
 			r.Post("/projects/{projectID}/environments", s.createEnvironment)
 			r.Get("/projects/{projectID}/canvas", s.canvas)
+			r.Get("/projects/{projectID}/image-updates", s.listImageUpdates)
 			r.Get("/projects/{projectID}/migration", s.getMigration)
 			r.Get("/projects/{projectID}/migration/cutover", s.getCutoverPlan)
 			r.Post("/projects/{projectID}/migration/cutover", s.postCutover)
@@ -278,6 +279,8 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/changes/discard", s.discardServiceChanges)
 			r.Get("/services/{serviceID}/deployments", s.listDeployments)
 			r.Post("/services/{serviceID}/deployments", s.deploy)
+			r.Post("/services/{serviceID}/image-update", s.applyImageUpdate)
+			r.Post("/image-updates/check", s.checkImagesNow)
 			r.Get("/services/{serviceID}/domains", s.listDomains)
 			r.Post("/services/{serviceID}/domains", s.createDomain)
 			r.Get("/services/{serviceID}/volumes", s.listVolumes)
@@ -898,6 +901,12 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 	out := make([]node, 0, len(svcs))
 	present := make([]Service, 0, len(svcs))
 	rebuilds := s.store.SwitchedRebuilds(r.Context(), envID)
+	updates := map[uuid.UUID]ImageUpdate{}
+	if ups, err := s.store.ImageUpdates(r.Context(), p.ID, envID); err == nil {
+		for _, u := range ups {
+			updates[u.ServiceID] = u
+		}
+	}
 	for _, sv := range svcs {
 		n := node{Service: sv, Domains: []Domain{}, Volumes: []Volume{}, Replicas: []protocol.WorkloadStatus{}}
 		inst, err := s.store.GetInstance(r.Context(), sv.ID, envID)
@@ -951,6 +960,14 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		in := attentionInput{service: sv, config: inst.Config, domains: n.Domains, cloudflareConnected: cf != nil, now: time.Now()}
 		if rb, ok := rebuilds[sv.ID]; ok {
 			in.rebuild = &rb
+		}
+		if sv.Kind == "database" {
+			if dep, err := s.store.ActiveDeployment(r.Context(), sv.ID, envID); err == nil {
+				in.image = dep.Image
+			}
+			if u, ok := updates[sv.ID]; ok {
+				in.update = &u
+			}
 		}
 		if sv.Kind != "bucket" {
 			in.resolved, in.warnings = resolve(sv.ID, nil)
@@ -1494,7 +1511,7 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := principal(r.Context()).UserID
 	d := Deployment{ServiceID: old.ServiceID, EnvironmentID: old.EnvironmentID, Trigger: "redeploy", TriggeredBy: &uid,
-		Config: old.Config, Source: DeploymentSource{Commit: old.Source.Commit, Upload: old.Source.Upload, UploadSHA256: old.Source.UploadSHA256, Message: old.Source.Message}}
+		Config: old.Config, Source: repeatSource(old)}
 	if r.URL.Query().Get("rollback") == "true" {
 		// A rollback restores the old deployment exactly, configuration included.
 		d.Trigger = "rollback"

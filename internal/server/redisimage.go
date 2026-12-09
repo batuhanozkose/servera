@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tayfunerbilen/servera/internal/catalog"
 	"net/http"
 	"path"
 	"regexp"
@@ -256,7 +257,7 @@ func (d *deployer) checkRedisImage(ctx context.Context, dep *Deployment, cfg *mo
 			return err
 		}
 	}
-	return redisImageProblem(dep.Image, probe, loaded, inUse)
+	return redisImageProblem(imageName(dep.Image), probe, loaded, inUse)
 }
 
 // redisCompactScript rewrites the AOF (or saves the snapshot, without AOF) and waits for it.
@@ -295,6 +296,8 @@ type RedisVersionInfo struct {
 	Image       string   `json:"image"`
 	Modules     []string `json:"modules"`     // loaded, as MODULE LIST names them
 	UpdateImage string   `json:"updateImage"` // Valkey's bundle to move to, else ""
+	// Support is how long the running release is supported (ADR 0029).
+	Support *catalog.Support `json:"support,omitempty"`
 }
 
 var redisInfoRe = regexp.MustCompile(`(?m)^(valkey_version|redis_version|server_name):(\S+)`)
@@ -304,7 +307,7 @@ func (s *Server) redisVersionInfo(ctx context.Context, t *dbTarget) (*RedisVersi
 	if err != nil {
 		return nil, err
 	}
-	info := &RedisVersionInfo{Server: "redis", Image: t.dep.Image, Modules: []string{}}
+	info := &RedisVersionInfo{Server: "redis", Image: imageName(t.dep.Image), Modules: []string{}}
 	for _, m := range redisInfoRe.FindAllStringSubmatch(strings.ReplaceAll(res.Stdout, "\r", ""), -1) {
 		switch m[1] {
 		case "valkey_version":
@@ -325,6 +328,7 @@ func (s *Server) redisVersionInfo(ctx context.Context, t *dbTarget) (*RedisVersi
 	if target := valkeyImage(valkeyLatest); info.Image != target && (info.Server != "valkey" || !pgMajorAtLeast(strings.Split(info.Version, ".")[0], mustAtoi(valkeyLatest)+1)) {
 		info.UpdateImage = target
 	}
+	info.Support = supportOf(info.Server, info.Version)
 	return info, nil
 }
 

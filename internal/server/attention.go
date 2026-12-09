@@ -2,10 +2,12 @@ package server
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/tayfunerbilen/servera/internal/catalog"
 	"github.com/tayfunerbilen/servera/internal/model"
 )
 
@@ -38,6 +40,9 @@ type attentionInput struct {
 	// rules look.
 	rebuild *Rebuild
 	now     time.Time
+	// image is what the service runs now (tag@digest), update a newer image of its tag (ADR 0029).
+	image  string
+	update *ImageUpdate
 }
 
 // rebuildWait is how long a switched rebuild may keep the previous data before it is listed: the
@@ -87,6 +92,9 @@ func serviceAttention(in attentionInput) []Attention {
 			Detail: fmt.Sprintf("The data from before the rebuild (%s) still takes space on the volume. Finish the rebuild, or Roll Back.", humanBytes(rb.Doc.SizeBytes)),
 			Tab:    "settings", Section: "database"})
 	}
+	if in.service.Kind == "database" {
+		out = append(out, databaseImageAttention(in)...)
+	}
 	var railway []string
 	for k, v := range in.resolved {
 		if strings.Contains(v, ".up.railway.app") {
@@ -126,3 +134,72 @@ func upperFirst(s string) string {
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
+
+// databaseImageAttention lists a newer image of the tag a database runs, and a release whose
+// support ends within six months or has ended (ADR 0029).
+func databaseImageAttention(in attentionInput) []Attention {
+	var out []Attention
+	tag, digest := splitImage(in.image)
+	if tag == "" {
+		return nil
+	}
+	u := in.update
+	if u != nil && u.Image == tag && digest != "" && u.LatestDigest != digest {
+		change := tag
+		if u.CurrentVersion != "" && u.LatestVersion != "" && u.CurrentVersion != u.LatestVersion {
+			change = fmt.Sprintf("%s (%s → %s)", tag, u.CurrentVersion, u.LatestVersion)
+		}
+		out = append(out, Attention{Kind: "database", Title: "A newer image is available",
+			Detail: fmt.Sprintf("%s: usually security and bug fixes. Update it from Settings → Database, at a moment that suits you.", change),
+			Tab:    "settings", Section: "database"})
+	}
+	engine, version := imageRelease(in.service.Template, tag)
+	if u != nil && u.CurrentDigest == digest && u.CurrentVersion != "" {
+		version = u.CurrentVersion
+	}
+	if s, ok := catalog.SupportOf(engine, version, in.now); ok && (s.State == "ending" || s.State == "ended") {
+		name := catalog.Get().Engines[engine].Name + " " + s.Cycle
+		a := Attention{Kind: "database", Tab: "settings", Section: "database"}
+		if s.State == "ended" {
+			a.Title = name + " is no longer supported"
+			a.Detail = fmt.Sprintf("Its support ended on %s: it gets no more security fixes. Upgrade it in Settings → Version.", s.EOL)
+		} else {
+			a.Title = name + "'s support ends soon"
+			a.Detail = fmt.Sprintf("On %s it stops getting security fixes. Plan the upgrade in Settings → Version.", s.EOL)
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// imageRelease is the catalog engine and release a database image's tag names: postgres:17 and
+// Servera's servera-postgres:17-v0.4.0 are PostgreSQL 17, mysql:8.4 MySQL 8.4,
+// valkey/valkey-bundle:9-alpine Valkey 9. "" when the tag says none ("latest") or the image is
+// another one built on the engine.
+func imageRelease(template, tag string) (engine, version string) {
+	name, t, _ := strings.Cut(tag[strings.LastIndex(tag, "/")+1:], ":")
+	switch {
+	case strings.Contains(name, "postgres"):
+		engine = "postgres"
+	case strings.Contains(name, "mariadb"):
+		engine = "mariadb"
+	case strings.Contains(name, "mysql"):
+		engine = "mysql"
+	case strings.Contains(name, "valkey"):
+		engine = "valkey"
+	case strings.Contains(name, "redis"):
+		engine = "redis"
+	case strings.Contains(name, "mongo"):
+		engine = "mongo"
+	default:
+		// Another image (Citus, ParadeDB…): its tag is its own release, not the engine's. The
+		// version comes from the image itself, when the update check read it.
+		return map[string]string{"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "valkey": "valkey", "redis": "redis", "mongo": "mongo"}[template], ""
+	}
+	if m := releaseTagRe.FindString(t); m != "" {
+		version = m
+	}
+	return engine, version
+}
+
+var releaseTagRe = regexp.MustCompile(`^\d+(\.\d+){0,2}`)
