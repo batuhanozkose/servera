@@ -57,7 +57,7 @@ ask before running them. Deleting a project, environment or service also needs `
 | Services | `list-services`, `describe-service`, `get-service-config`, `update-service`, `rename-service`, `create-service`, `connect-service-source`, `delete-service`, `move-service`, `list-nodes` |
 | Deployments | `create-deployment`, `deploy-directory`, `list-deployments`, `redeploy`, `restart-service`, `stop-service`, `get-deployment-diagnosis`, `get-logs` |
 | Variables | `list-variables`, `set-variables`, `list-shared-variables`, `set-shared-variables` |
-| Domains | `generate-domain`, `list-domains`, `delete-domain`, `domain-status` |
+| Domains | `generate-domain`, `list-domains`, `delete-domain`, `domain-status`, `setup-domain-dns` (Cloudflare, [domains](domains.md#setting-up-with-cloudflare)) |
 | Alerts | `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`, `test-webhook`, `list-monitors`, `create-monitor`, `update-monitor`, `delete-monitor` |
 | TCP proxies | `list-tcp-proxies`, `create-tcp-proxy`, `delete-tcp-proxy` |
 | Buckets | `list-buckets`, `create-bucket`, `get-bucket-credentials`, `reset-bucket-credentials`, `delete-bucket` |

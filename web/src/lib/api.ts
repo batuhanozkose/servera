@@ -508,6 +508,8 @@ export const api = {
 
 /** URLs for server-sent event streams (consumed with EventSource, see sse.ts). */
 export const streamUrls = {
+  /** What changes in the projects the signed-in person can see (internal/server/livechanges.go). */
+  changes: () => buildUrl('/changes'),
   deploymentLogs: (deploymentId: UUID) => buildUrl(`/deployments/${deploymentId}/logs`),
   runtimeLogs: (serviceId: UUID, environmentId: UUID, tail = 200) =>
     buildUrl(`/services/${serviceId}/logs`, { environment: environmentId, tail }),

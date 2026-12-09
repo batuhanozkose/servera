@@ -713,7 +713,9 @@ func NewMCPServer() *mcp.Server {
 		Domain string `json:"domain,omitempty" jsonschema:"Custom domain. Omit to generate a domain under the installation's base domain."`
 		Port   int    `json:"port,omitempty" jsonschema:"Target port inside the container (default: the service's PORT)"`
 	}
-	tool(s, "generate-domain", "Add a generated or custom domain to a service; HTTPS certificates are issued automatically.", func(ctx context.Context, in domainIn) (any, error) {
+	tool(s, "generate-domain", "Add a generated or custom domain to a service; HTTPS certificates are issued automatically. "+
+		"A custom domain in a Cloudflare zone the installation can edit gets its DNS records at once when none exist yet; "+
+		"if records would be replaced, the result says so and setup-domain-dns applies it once the person agrees.", func(ctx context.Context, in domainIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), true)
 		if err != nil {
 			return nil, err
@@ -723,8 +725,31 @@ func NewMCPServer() *mcp.Server {
 			body["targetPort"] = in.Port
 		}
 		var d map[string]any
-		return d, tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/domains"+tg.envQ(), body, &d)
+		if err := tg.client.Do(ctx, http.MethodPost, "/services/"+tg.service.Service.ID+"/domains"+tg.envQ(), body, &d); err != nil {
+			return nil, err
+		}
+		if in.Domain != "" && d["kind"] == "custom" {
+			d["dns"] = setUpDomainDNS(ctx, tg.client, fmt.Sprint(d["id"]), false)
+		}
+		return d, nil
 	})
+
+	type setupDNSIn struct {
+		serviceIn
+		Domain string `json:"domain" jsonschema:"The custom domain (hostname or domain ID)"`
+	}
+	tool(s, "setup-domain-dns", "Point a custom domain at its service through Cloudflare, replacing the DNS records it has there now. "+
+		"Moves live traffic when the name is in use: only after the person agreed.", func(ctx context.Context, in setupDNSIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), true)
+		if err != nil {
+			return nil, err
+		}
+		id, err := findDomainID(ctx, tg, in.Domain)
+		if err != nil {
+			return nil, err
+		}
+		return setUpDomainDNS(ctx, tg.client, id, true), nil
+	}, destructive)
 
 	tool(s, "list-domains", "Domains of a service, with DNS instructions for custom ones.", func(ctx context.Context, in serviceIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), true)

@@ -93,6 +93,7 @@ type Server struct {
 	log          *slog.Logger
 	store        *Store
 	hub          *Hub
+	live         liveFeed // changes the dashboard follows (livechanges.go)
 	deployer     *deployer
 	github       *ghClient
 	cli          *cliLogins

@@ -155,6 +155,12 @@ func (s *Server) audit(r *http.Request, projectID *uuid.UUID, action, targetKind
 	}
 	p := principal(r.Context())
 	s.store.Audit(r.Context(), ws, &p.UserID, p.Kind, action, targetKind, targetID, data)
+	if projectID == nil || ws != nil {
+		s.publishChange(r.Context(), projectID, ws, targetKind, action, targetID)
+	} else {
+		// The project is gone (deleted): no workspace to scope the event to, so no ids in it.
+		s.publishChange(r.Context(), nil, nil, targetKind, action, nil)
+	}
 }
 
 // ---- routes ---------------------------------------------------------------------------
@@ -205,6 +211,7 @@ func (s *Server) routes() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
+			r.Get("/changes", s.streamChanges)
 			r.Get("/system/version", s.getVersion)
 			r.Get("/system/upgrade", s.getUpgrade)
 			r.Post("/system/upgrade", s.startUpgrade)

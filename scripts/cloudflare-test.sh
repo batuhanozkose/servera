@@ -9,7 +9,8 @@
 #   5. Move Back restores the proxied CNAME exactly
 #   6. Move Back refuses when the records were edited in Cloudflare since
 #   7. an apex domain keeps its MX record
-#   8. disconnecting forgets the token
+#   8. from the CLI and MCP, a new name is set up at once and a name in use waits for --replace
+#   9. disconnecting forgets the token
 #
 # Usage: scripts/cloudflare-test.sh
 set -euo pipefail
@@ -112,6 +113,31 @@ APEX=$(api POST "/services/$SVC/domains?environment=$ENV" '{"hostname":"example.
 HASH=$(api GET "/domains/$APEX/cloudflare" | json 'd["hash"]')
 api POST "/domains/$APEX/cloudflare" "{\"hash\":\"$HASH\"}" >/dev/null
 expect "an A record here, the MX record kept" "$(records example.com | tr '\n' '|')" "A 203.0.113.10 dns-only|MX mail.example.com dns-only|"
+
+step "From the CLI and an AI agent (MCP)"
+cf --post-data= http://127.0.0.1:8080/_reset >/dev/null
+(cd "$ROOT" && go build -o "$WORK/servera" ./cmd/servera)
+TOKEN=$(api POST /tokens '{"name":"cloudflare-test","role":"","projects":null,"expiresInDays":1}' | json 'd["token"]')
+cli() { SERVERA_URL=$URL SERVERA_TOKEN=$TOKEN "$WORK/servera" "$@"; }
+OUT=$(cli domain new.example.com --project cloudflare-test --service web --json)
+expect "a new name is set up at once" "$(echo "$OUT" | json 'd["dns"]["status"]')" "set-up"
+expect "its record is in Cloudflare" "$(records new.example.com)" "A 203.0.113.10 dns-only"
+# A name in use (www.example.com has an A record in the seed): an agent adds it, and the records
+# wait for the person.
+MCP=$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"generate-domain","arguments":{"project":"cloudflare-test","service":"web","domain":"www.example.com"}}}' |
+  { cat; sleep 5; } | cli mcp | python3 -c "
+import sys, json
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get('id') == 2:
+        print(json.loads(m['result']['content'][0]['text'])['dns']['status'])")
+expect "through MCP, a name in use waits for the person" "$MCP" "needs-confirmation"
+expect "and its record is untouched" "$(records www.example.com)" "A 66.33.22.11 dns-only"
+cli domain dns www.example.com --project cloudflare-test --service web --replace >/dev/null
+expect "with --replace it points here" "$(records www.example.com)" "A 203.0.113.10 dns-only"
 
 step "Disconnect"
 api DELETE /settings/cloudflare >/dev/null

@@ -133,6 +133,9 @@ func (s *Server) emitDeployment(dep Deployment, typ, detail string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if sv, err := s.store.GetService(ctx, dep.ServiceID); err == nil {
+			s.publishChange(ctx, &sv.ProjectID, nil, "deployment", typ, &dep.ID)
+		}
 		ev, err := s.newServiceEvent(ctx, typ, dep.ServiceID, dep.EnvironmentID)
 		if err != nil {
 			return

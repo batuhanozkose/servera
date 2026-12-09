@@ -7,6 +7,7 @@ import { ImportRailwayDialog } from '@/features/projects/ImportRailwayDialog'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
+import { useLiveChanges } from '@/lib/liveChanges'
 import { meQuery } from '@/lib/queries'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import { HeaderSlotContext, type HeaderSlots } from './headerSlotContext'
@@ -26,6 +27,7 @@ export function AppShell() {
   // Stable callback refs: inline ones would re-run on every render and loop through setState.
   const leftRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.left === el ? s : { ...s, left: el })), [])
   const rightRef = useCallback((el: HTMLDivElement | null) => setSlots((s) => (s.right === el ? s : { ...s, right: el })), [])
+  useLiveChanges()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

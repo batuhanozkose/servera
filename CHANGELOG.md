@@ -15,6 +15,13 @@ How to write an entry:
 
 ### Added
 
+- **The dashboard follows changes live.** What an AI agent, the CLI, a teammate or a finishing
+  deploy changes appears while the page is open: new projects, services, domains, variables and
+  deployments, without reloading.
+- **Domains through Cloudflare from AI agents and the CLI.** Adding a custom domain with `servera
+  domain` or the MCP tool `generate-domain` creates its DNS records in Cloudflare when the name has
+  none yet. A name that already points somewhere is only changed after the person agrees (`servera
+  domain dns --replace`, MCP `setup-domain-dns`).
 - **Images on two servers.** With more than one server, a service's built image is copied to a
   second server over the encrypted mesh and checked before it is used, so it survives the loss of
   the server that built it.

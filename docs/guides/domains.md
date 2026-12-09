@@ -67,6 +67,13 @@ When the domain's DNS is on Cloudflare, Servera can create the record itself
    **Full (strict)** in Cloudflare first; Servera then checks the domain through the proxy, and shows
    it as Live while Cloudflare reaches this server.
 
+**From the CLI and AI agents.** `servera domain shop.example.com` and the MCP tool
+`generate-domain` set the records up in Cloudflare at once when the name has no address records
+there yet: nothing that works changes. When it has some (it serves something else today), they are
+left alone and the answer says what would change; `servera domain dns shop.example.com --replace`
+or the MCP tool `setup-domain-dns` (which agents' clients ask you to approve) makes the change. Only
+the installation's owner, with a token that is not limited to projects, can change DNS.
+
 The target is a CNAME to the service's generated domain (also at the zone apex: Cloudflare flattens
 it), so the record stays right when the service moves between servers.
 

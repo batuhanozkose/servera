@@ -533,12 +533,26 @@ func domainCmd() *cobra.Command {
 			if err := tg.client.Do(cmd.Context(), http.MethodPost, "/services/"+tg.service.Service.ID+"/domains"+tg.envQ(), body, &d); err != nil {
 				return err
 			}
+			var dns *DomainDNS
+			if len(args) == 1 && d["kind"] == "custom" {
+				r := setUpDomainDNS(cmd.Context(), tg.client, fmt.Sprint(d["id"]), false)
+				dns = &r
+				d["dns"] = r
+			}
 			if asJSON {
 				return printJSON(d)
 			}
 			fmt.Println(bold(fmt.Sprint(d["hostname"])))
-			if len(args) == 1 {
-				fmt.Println(dim("Point an A/AAAA record (or a CNAME) for this name at your Servera server. The certificate is issued on the first HTTPS request."))
+			if dns != nil {
+				switch dns.Status {
+				case "set-up", "already":
+					fmt.Println(dim("DNS: " + dns.Detail))
+				case "needs-confirmation":
+					fmt.Println(dim("DNS: " + dns.Detail))
+				default:
+					fmt.Println(dim("Point an A/AAAA record (or a CNAME) for this name at your Servera server. The certificate is issued on the first HTTPS request."))
+					fmt.Println(dim("(Cloudflare: " + dns.Detail + ")"))
+				}
 			}
 			return nil
 		}}
@@ -587,7 +601,46 @@ func domainCmd() *cobra.Command {
 		sc.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	}
 	del.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
-	c.AddCommand(list, del, domainStatusCmd())
+	var replace bool
+	dns := &cobra.Command{Use: "dns DOMAIN", Short: "Point a custom domain at the service through Cloudflare", Args: cobra.ExactArgs(1),
+		Long: "Creates the domain's DNS records in Cloudflare, with the token the installation has. Records that exist\n" +
+			"there now are only replaced with --replace: that moves the traffic they carry to this service.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tg, err := resolve(cmd.Context(), t, true)
+			if err != nil {
+				return err
+			}
+			id, err := findDomainID(cmd.Context(), tg, args[0])
+			if err != nil {
+				return err
+			}
+			r := setUpDomainDNS(cmd.Context(), tg.client, id, replace)
+			if asJSON {
+				return printJSON(r)
+			}
+			for _, ch := range r.Changes {
+				if ch.Action == "keep" {
+					continue
+				}
+				line := "  " + ch.Action
+				if ch.Before != nil {
+					line += " " + ch.Before.Type + " " + ch.Before.Content
+				}
+				if ch.After != nil {
+					line += " → " + ch.After.Type + " " + ch.After.Content
+				}
+				fmt.Println(dim(line))
+			}
+			fmt.Println(r.Detail)
+			if r.Status == "manual" || r.Status == "needs-confirmation" {
+				return &exitError{code: 1}
+			}
+			return nil
+		}}
+	domainTargetFlags(dns, &t)
+	dns.Flags().BoolVar(&replace, "replace", false, "Replace the records the name has in Cloudflare now")
+	dns.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
+	c.AddCommand(list, del, domainStatusCmd(), dns)
 	return c
 }
 
