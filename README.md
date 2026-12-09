@@ -7,6 +7,8 @@ Railway-like experience, on servers you control.**
 > read the [upgrade notes](CHANGELOG.md) before upgrading, and keep off-site backups on. Issues and
 > pull requests are very welcome.
 
+![A project in Servera: a storefront, an admin panel and a worker calling an API, backed by Postgres, Redis and a bucket](docs/images/project-canvas.png)
+
 ## Why
 
 Usage-based PaaS pricing is great until it isn't. Most of a growing bill pays for memory held by
@@ -33,6 +35,8 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
   they run.
 - **Made for AI agents**: a CLI and an MCP server whose tools are named like Railway's, so Claude
   Code, Cursor, Codex and others deploy and operate projects for you. Config as code in `servera.ts`.
+
+![Starting a new project: a repository, a database, a template, a Docker image, a bucket or an import from Railway](docs/images/new-project.png)
 
 ## Quick start
 
