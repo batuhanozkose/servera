@@ -16,7 +16,7 @@ import {
 } from '@xyflow/react'
 import { CircleAlert, HardDrive, LayoutDashboard, Plus } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { ServiceIcon } from '@/components/ServiceIcon'
@@ -65,6 +65,7 @@ export function ProjectCanvas({
   }, [clusterNodes.data])
 
   const [hoveredId, setHoveredId] = useState<string | undefined>()
+  const [refocus, setRefocus] = useState(0)
   // The service whose connections are lit: the selected one, or the one under the pointer.
   const focusId = selectedId ?? hoveredId
   const neighbours = useMemo(() => {
@@ -141,7 +142,11 @@ export function ProjectCanvas({
         onNodeMouseEnter={(_e, n) => setHoveredId(n.id)}
         onNodeMouseLeave={() => setHoveredId(undefined)}
         onNodesChange={onNodesChange}
-        onNodeClick={(_e, n) => onSelect(n.id)}
+        onNodeClick={(_e, n) => {
+          // A click on the open service brings it back to the centre after panning away.
+          if (n.id === selectedId) setRefocus((r) => r + 1)
+          onSelect(n.id)
+        }}
         onPaneClick={() => onSelect(undefined)}
         onNodeDragStop={(_e, _n, dragged) => {
           // Persist the dragged cards, and pin any auto-placed cards where they are shown so
@@ -172,7 +177,7 @@ export function ProjectCanvas({
         <Controls showInteractive={false} position="bottom-left">
           {services.length > 1 && <ArrangeButton projectId={projectId} environmentId={environmentId} />}
         </Controls>
-        <FocusSelected selectedId={selectedId} />
+        <FocusSelected selectedId={selectedId} refocus={refocus} />
       </ReactFlow>
       {services.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
@@ -237,13 +242,24 @@ function ArrangeButton({ projectId, environmentId }: { projectId: string; enviro
   )
 }
 
-function FocusSelected({ selectedId }: { selectedId: string | undefined }) {
+function FocusSelected({ selectedId, refocus }: { selectedId: string | undefined; refocus: number }) {
   const flow = useReactFlow<ServiceNodeType>()
   // On a fresh load the cards are measured (and fitted to view) only after the first render:
   // wait for that, or a selection from the URL would stay hidden under the inspector.
   const ready = useNodesInitialized()
+  // Centre a service once when it is selected, and again only when it is clicked again: the cards
+  // are measured anew whenever the canvas refreshes, and following that brought the view back
+  // while someone panned away to look at other services.
+  const done = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!selectedId || !ready) return
+    if (!selectedId) done.current = undefined
+  }, [selectedId])
+  useEffect(() => {
+    done.current = undefined
+  }, [refocus])
+  useEffect(() => {
+    if (!selectedId || !ready || done.current === selectedId) return
+    done.current = selectedId
     // Wait a frame for the inspector to mount so its edge is known.
     const id = requestAnimationFrame(() => {
       const node = flow.getNode(selectedId)
@@ -261,7 +277,7 @@ function FocusSelected({ selectedId }: { selectedId: string | undefined }) {
       void flow.setCenter(cx, cy, { zoom, duration: 520, ease: easeOutQuint })
     })
     return () => cancelAnimationFrame(id)
-  }, [selectedId, ready, flow])
+  }, [selectedId, ready, flow, refocus])
   return null
 }
 

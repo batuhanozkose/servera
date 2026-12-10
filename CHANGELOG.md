@@ -34,6 +34,9 @@ How to write an entry:
   attention list and on its card, as a newer image from a registry already did; it only showed on the
   database's own settings.
 - With a custom (cron) backup schedule, the retention field's "days" slid down beside the cron field.
+- With a service open, panning the canvas to look at other services was undone every few seconds:
+  the canvas refreshed and centred the open service again. It is centred when opened, and again
+  when you click it.
 
 ## v0.1.0-rc.7 (2026-12-10)
 
