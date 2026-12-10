@@ -190,6 +190,72 @@ takeovers, no failure**; CI runs 1,000 on every change. The three flawed variant
 too (at the 5th, 81st and 40th seed), and so are a register that forks and a database that never
 recovers.
 
+### 5c. How it is built into Servera
+
+**The voters' network.** The agent runs on the system bridge, not on the host's network, and the
+register must work while the control plane is down. Each server therefore gets a small network of
+its own for the agents to vote over, `servera-voters`, with the subnet `10.(128+N).255.0/24` at the
+top of its container range (so environment subnets end at `.254`): the mesh already routes every
+server's container range, and the mesh firewall admits traffic into that subnet only from the
+other servers' voter subnets (the same rule that keeps environments apart). Environment containers
+cannot reach it: on their own server Docker keeps bridges apart, and across the mesh only the same
+environment is admitted. The agent joins it at `10.(128+N).255.2` and serves on port 7600; every
+request is also signed (HMAC-SHA256 over the body and a timestamp, refused when more than 60
+seconds off) with an installation secret the control plane gives the agents. A server whose `.255`
+subnet is already an environment's cannot vote; the dashboard says so.
+
+**What the agents keep on disk** (`/var/lib/servera/takeover`): the acceptor state of every register
+(written to a temporary file, synced, renamed, the directory synced, before the acceptor answers),
+each register's gate epoch, the voters and the secret (so an agent that restarts while the control
+plane is down still votes and guards), and which databases it fenced.
+
+**One register per database and generation.** The key is `<service>/<environment>/<generation>`.
+The voters of a register are fixed when automatic takeover is turned on (CASPaxos needs a fixed set:
+a majority of one set and a majority of another need not overlap). Adding or removing a server, or
+turning automatic takeover off and on, starts a new generation with the servers that vote then.
+
+**Turning it on** (installation owner; the database has a standby; three voters or more, all online
+with an agent that has the feature): the control plane records the generation and its voters, pushes
+the desired state in which the database is managed by its register (ADR 0032's sync guard stops
+managing it), and writes the register's first value: **always `alone`**. A database that already
+waits for its standby may have acknowledged, before, commits the standby does not have (ADR 0032's
+guard waits again once the standby is less than 16 MB behind); so the guard goes the whole way:
+waits, catches up, records `sync`.
+
+**The guard on the primary's server** drives `takeover.Guard` against Postgres every 500 ms:
+
+- *waits for the standby*: `synchronous_standby_names` set, read in a new session;
+- *the standby*: `pg_stat_replication` (`state = 'streaming'`, `flush_lsn`);
+- *stop waiting* (after the register says `alone`): `ALTER SYSTEM RESET synchronous_standby_names`
+  and a reload;
+- *wait again, then mark*: `ALTER SYSTEM SET synchronous_standby_names` and a reload are not in force
+  when they return: a commit waits for a standby only once the checkpointer has read the new
+  setting. The guard therefore waits until a new session sees the setting (the postmaster has
+  reloaded and signalled every process), runs `CHECKPOINT` (which the checkpointer only starts
+  after it handled the reload), and only then reads `pg_current_wal_lsn()` as the mark. Every commit
+  acknowledged before the mark is in the WAL before it, and every one after waited for the standby.
+- *fence*: stops the database's container and records it, so that the agent's supervision does not
+  start it again. When the guard later reads the register through the majority and it still names
+  this server at the epoch it knows, it starts the database again itself: no takeover happened.
+
+**Heartbeats** go from the primary's agent to every voter every 2 seconds; each voter answers the
+control plane's question "how long since you heard it?" from its own monotonic clock.
+
+**The control plane** runs, for every database with automatic takeover, every 2 seconds: it reads
+the register (relaying its proposer's messages to the voters through their connections to it), asks
+the voters for the lease, and when a majority have not heard the primary for 15 seconds and the
+standby's agent is connected, it takes over: `TakeOver` through the register, then a **promote
+command** to the standby's agent (which reads the register itself, checks it with its gate, and runs
+`pg_promote`), then the volume handover, the deployment on the standby's server and the base backup
+of ADR 0032. The deployment carries the register's epoch: an agent does not start a database whose
+epoch is older than its gate's, so a desired state pushed late cannot start an old primary. A
+person's **Make the Standby the Database** goes through the register too when automatic takeover
+is on.
+
+**Several of these run at once** without stepping on each other: one operation per register on the
+agent (the guard and commands take turns), one takeover at a time per register on the control plane,
+and every proposer outbid retries with a higher ballot after a random wait of up to 60 ms.
+
 ### 6. What a person chooses
 
 **Add Standby** asks *Take over automatically* or *Ask me first*. Automatic is preselected when the

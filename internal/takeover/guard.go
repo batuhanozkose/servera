@@ -64,14 +64,26 @@ type Standby struct {
 	Flushed   uint64 // the standby's flush position (flush_lsn)
 }
 
-// Postgres is the guard's view of the primary's database.
+// Observation is what the guard reads from the database at the start of a step.
+type Observation struct {
+	// WaitsForStandby: synchronous_standby_names is set.
+	WaitsForStandby bool
+	Standby         Standby
+}
+
+// Postgres is the guard's view of the primary's database. Every method may fail (the database is
+// not running, or not answering): the guard then changes nothing.
 type Postgres interface {
-	// WaitsForStandby says whether commits wait for the standby (synchronous_standby_names).
-	WaitsForStandby() bool
-	SetWaitsForStandby(on bool)
-	// WALPosition is the database's current WAL position (pg_current_wal_lsn).
-	WALPosition() uint64
-	Standby() Standby
+	Observe() (Observation, error)
+	// StopWaiting makes commits stop waiting for the standby.
+	StopWaiting() error
+	// WaitAgain makes commits wait for the standby, and returns the mark: a WAL position before
+	// which every commit acknowledged without the standby lies, and after which every commit waits
+	// for it. It returns only once the setting is in force for every commit.
+	WaitAgain() (mark uint64, err error)
+	// Mark is WaitAgain's mark for a database that waits already (the agent restarted between
+	// turning waiting on and recording Sync): it too returns only once waiting is in force.
+	Mark() (uint64, error)
 	// Stop stops the database, so that its clients reconnect to the primary (fencing).
 	Stop()
 }
@@ -126,6 +138,9 @@ type Guard struct {
 // Fenced says whether the guard stopped the database.
 func (g *Guard) Fenced() bool { return g.fenced }
 
+// State is the register as the guard last read it.
+func (g *Guard) State() (State, bool) { return g.state, g.known }
+
 // Next returns the operation to run now, if any, with its name; the driver runs it on the register
 // and calls Done or Failed. Only one runs at a time.
 func (g *Guard) Next(now time.Time) (Change, string) {
@@ -143,7 +158,15 @@ func (g *Guard) Next(now time.Time) (Change, string) {
 	if g.pending != "" {
 		return nil, ""
 	}
-	sb := g.PG.Standby()
+	obs, err := g.PG.Observe()
+	if err != nil {
+		// The database cannot be seen: change nothing, keep reading the register.
+		if now.Sub(g.lastRead) >= g.Cfg.ReadEvery {
+			return g.run(Read(), "read")
+		}
+		return nil, ""
+	}
+	sb := obs.Standby
 	if sb.Streaming {
 		g.badSince = time.Time{}
 		if g.goodSince.IsZero() {
@@ -158,10 +181,10 @@ func (g *Guard) Next(now time.Time) (Change, string) {
 	mine := g.known && g.state.Primary == g.Self
 	if g.flawAloneOnItsOwn {
 		switch {
-		case g.PG.WaitsForStandby() && !sb.Streaming && now.Sub(g.badSince) >= g.Cfg.AloneAfter:
-			g.PG.SetWaitsForStandby(false)
-		case !g.PG.WaitsForStandby() && sb.Streaming && now.Sub(g.goodSince) >= g.Cfg.SyncAfter:
-			g.PG.SetWaitsForStandby(true)
+		case obs.WaitsForStandby && !sb.Streaming && now.Sub(g.badSince) >= g.Cfg.AloneAfter:
+			_ = g.PG.StopWaiting()
+		case !obs.WaitsForStandby && sb.Streaming && now.Sub(g.goodSince) >= g.Cfg.SyncAfter:
+			_, _ = g.PG.WaitAgain()
 		}
 		if now.Sub(g.lastRead) >= g.Cfg.ReadEvery {
 			return g.run(Read(), "read")
@@ -172,23 +195,27 @@ func (g *Guard) Next(now time.Time) (Change, string) {
 		g.mark = 0
 	}
 	switch {
-	case g.PG.WaitsForStandby() && g.waiting && sb.Flushed >= g.mark && mine && g.state.Mode == Alone:
+	case obs.WaitsForStandby && g.waiting && sb.Flushed >= g.mark && mine && g.state.Mode == Alone:
 		return g.run(RecordSync(g.Self), "record-sync")
-	case g.PG.WaitsForStandby() && !g.waiting && !sb.Streaming && now.Sub(g.badSince) >= g.Cfg.AloneAfter:
+	case obs.WaitsForStandby && !sb.Streaming && now.Sub(g.badSince) >= g.Cfg.AloneAfter:
+		// The standby is gone, also while it was catching up: commits must not wait for it.
 		return g.run(AskAlone(g.Self), "ask-alone")
-	case g.PG.WaitsForStandby() && !g.waiting && mine && g.state.Mode == Alone:
+	case obs.WaitsForStandby && !g.waiting && mine && g.state.Mode == Alone:
 		// Allowed to commit alone, yet waiting (the agent restarted between the two, or the
 		// standby came back first): record Sync once the standby has everything so far.
-		g.waiting, g.mark = true, g.PG.WALPosition()
-	case !g.PG.WaitsForStandby() && mine && g.state.Mode == Sync:
+		if mark, err := g.PG.Mark(); err == nil {
+			g.waiting, g.mark = true, mark
+		}
+	case !obs.WaitsForStandby && mine && g.state.Mode == Sync:
 		// Committing alone while the register says the standby may be promoted: only possible if
 		// the register was turned on wrongly. Make the register true at once.
 		return g.run(AskAlone(g.Self), "ask-alone")
-	case !g.PG.WaitsForStandby() && sb.Streaming && now.Sub(g.goodSince) >= g.Cfg.SyncAfter:
-		// Wait for the standby first, then note where the WAL is: everything acknowledged so far
-		// is before it.
-		g.PG.SetWaitsForStandby(true)
-		g.waiting, g.mark = true, g.PG.WALPosition()
+	case !obs.WaitsForStandby && sb.Streaming && now.Sub(g.goodSince) >= g.Cfg.SyncAfter:
+		// Wait for the standby first, then note where the WAL is: everything acknowledged alone
+		// is before the mark.
+		if mark, err := g.PG.WaitAgain(); err == nil {
+			g.waiting, g.mark = true, mark
+		}
 	}
 	if now.Sub(g.lastRead) >= g.Cfg.ReadEvery {
 		return g.run(Read(), "read")
@@ -217,7 +244,8 @@ func (g *Guard) Done(now time.Time, res Result) {
 	switch op {
 	case "ask-alone":
 		if res.Value.Mode == Alone {
-			g.PG.SetWaitsForStandby(false)
+			// If this fails, the database still waits; the next step asks again.
+			_ = g.PG.StopWaiting()
 			g.waiting = false
 		}
 	case "record-sync":

@@ -77,18 +77,24 @@ type spg struct {
 	pending   []pendingWrite
 }
 
-func (p *spg) WaitsForStandby() bool { return p.waits }
-func (p *spg) SetWaitsForStandby(on bool) {
-	p.waits = on
-	p.s.tracef("%s waits for standby: %v", p.node, on)
-	if !on {
-		p.ackUpTo(len(p.wal)) // waiting commits complete at once
+func (p *spg) Observe() (Observation, error) {
+	if p.role != "primary" {
+		return Observation{}, fmt.Errorf("%s is not a primary", p.node)
 	}
+	return Observation{WaitsForStandby: p.waits, Standby: Standby{Streaming: p.s.now.Sub(p.lastFlush) < time.Second, Flushed: p.flushed}}, nil
 }
-func (p *spg) WALPosition() uint64 { return uint64(len(p.wal)) }
-func (p *spg) Standby() Standby {
-	return Standby{Streaming: p.s.now.Sub(p.lastFlush) < time.Second, Flushed: p.flushed}
+func (p *spg) StopWaiting() error {
+	p.waits = false
+	p.s.tracef("%s stops waiting for its standby", p.node)
+	p.ackUpTo(len(p.wal)) // waiting commits complete at once
+	return nil
 }
+func (p *spg) WaitAgain() (uint64, error) {
+	p.waits = true
+	p.s.tracef("%s waits for its standby again (mark %d)", p.node, len(p.wal))
+	return uint64(len(p.wal)), nil
+}
+func (p *spg) Mark() (uint64, error) { return uint64(len(p.wal)), nil }
 func (p *spg) Stop() {
 	p.s.tracef("%s stops its database", p.node)
 	p.role, p.pending = "stopped", nil
@@ -171,6 +177,8 @@ type sim struct {
 	trace    []string
 	failed   string
 	takeover int
+	// incarnation numbers proposers, so that a restart gives a new name
+	incarnation int
 }
 
 func (s *sim) tracef(format string, args ...any) {
@@ -254,7 +262,8 @@ func (s *sim) newGuard(n string) {
 	if nd.gprop != nil {
 		nd.gprop.Abandon()
 	}
-	nd.gprop = &Proposer{Name: n, Voters: voterNodes}
+	s.incarnation++
+	nd.gprop = &Proposer{Name: fmt.Sprintf("%s#%d", n, s.incarnation), Voters: voterNodes} // a restarted agent never reuses a ballot
 	cfg := GuardConfig{AloneAfter: 2 * time.Second, SyncAfter: 2 * time.Second, FenceAfter: 3 * time.Second, ReadEvery: 500 * time.Millisecond}
 	nd.guard = &Guard{Self: n, Key: simKey, PG: nd.pg, Cfg: cfg, flawAloneOnItsOwn: s.cfg.flawAlone, flawNoCatchUp: s.cfg.flawNoCatchUp}
 }
@@ -654,7 +663,8 @@ func (s *sim) chaos() {
 		d := s.jitter(time.Second, 8*time.Second)
 		s.tracef("chaos: control plane down for %v", d)
 		s.cp.prop.Abandon()
-		s.cp = &cpState{prop: &Proposer{Name: "cp", Voters: voterNodes}, ages: map[string]time.Duration{}, agesAt: map[string]time.Time{}, down: true}
+		s.incarnation++
+		s.cp = &cpState{prop: &Proposer{Name: fmt.Sprintf("cp#%d", s.incarnation), Voters: voterNodes}, ages: map[string]time.Duration{}, agesAt: map[string]time.Time{}, down: true}
 		cp := s.cp
 		s.at(d, func() { cp.down = false })
 	}
@@ -687,6 +697,9 @@ func (s *sim) check() {
 	for _, n := range voterNodes {
 		st, _ := s.nodes[n].store.Load(simKey)
 		if st.HasValue {
+			if v, ok := val[st.Accepted]; ok && v != st.Value {
+				s.fail("two values were accepted at ballot %v: %v and %v", st.Accepted, v, st.Value)
+			}
 			count[st.Accepted]++
 			val[st.Accepted] = st.Value
 		}

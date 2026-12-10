@@ -9,6 +9,8 @@
 package takeover
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"sync"
 )
@@ -174,6 +176,10 @@ type Result struct {
 // Proposer runs one change at a time on a register, as a state machine: Start sends the
 // prepares, Handle takes the replies, Retry starts again with a higher ballot after a timeout or
 // a refusal. The driver delivers messages and calls Retry when an operation takes too long.
+//
+// Name must be unique among all proposers there ever were, including earlier runs of the same
+// process (Incarnation): a ballot must never be used twice, or two values could be accepted at one
+// ballot.
 type Proposer struct {
 	Name   string
 	Voters []string
@@ -302,4 +308,11 @@ func (p *Proposer) Handle(m Msg) ([]Msg, *Result) {
 		return nil, &Result{Key: o.key, Value: o.next, Has: o.has, Applied: o.applied}
 	}
 	return nil, nil
+}
+
+// Incarnation is a proposer name unique to this run of the process: name and random bits.
+func Incarnation(name string) string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return name + "#" + hex.EncodeToString(b)
 }
