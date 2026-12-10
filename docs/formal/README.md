@@ -17,6 +17,8 @@ model that stopped checking anything does not pass unnoticed:
 | `Takeover.cfg` | holds |
 | `TakeoverAsyncAlone.cfg`: the primary stops waiting for its standby on its own | a lost write |
 | `TakeoverNoCatchUp.cfg`: `sync` recorded before the standby caught up | a lost write |
+| `TakeoverStaleCommand.cfg`: an agent carries out a command without its gate | a lost write |
+| `TakeoverDeep.cfg`: four writes, three takeovers (by hand: hours, and disk) | holds |
 | `Register.cfg` | holds |
 | `RegisterAnyValue.cfg`: a proposer takes any promised value, not the newest | a lost change |
 | `RegisterDeep.cfg`: four ballots (by hand, it takes a while) | holds |
@@ -26,5 +28,13 @@ scripts/tla-check.sh            # all of them (CI runs this)
 scripts/tla-check.sh Takeover   # one model
 ```
 
-A model describes the design, not the Go code: the code that implements it is tested against the
-same properties in simulation (random partitions, delays, restarts), then on real servers.
+A model describes the design, not the Go code: the code that implements it
+([`internal/takeover`](../../internal/takeover)) is tested against the same properties in a
+deterministic simulation with random partitions, pauses, lost, duplicated and late messages, agent
+and control-plane restarts, which must also catch the same flawed variants:
+
+```bash
+go test ./internal/takeover/                                      # 100 runs
+TAKEOVER_SEEDS=5000 go test -run TestSimulatedTakeovers ./internal/takeover/
+TAKEOVER_SEED=28 TAKEOVER_TRACE=1 go test -run TestSimulatedTakeovers ./internal/takeover/  # replay one
+```

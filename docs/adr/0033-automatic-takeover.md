@@ -1,6 +1,6 @@
 # 0033. Automatic takeover of a Postgres database, decided by a majority
 
-- **Status:** Proposed (2026-12-10)
+- **Status:** Accepted (2026-12-10); being built
 - **Date:** 2026-12-10
 
 ## Context
@@ -113,6 +113,36 @@ unsafe.
   clients reconnect to the new primary instead of waiting.
 - **A server that comes back** after a takeover reads the register before starting anything, as the
   confirmed takeover already ensures through its desired state.
+- **The register's primary stopped** (it fenced itself while cut off, and no takeover happened
+  because it was allowed to commit alone) is started again by the control plane once it is
+  reachable: otherwise the database would stay down for good.
+
+### 4b. Commands are fenced by epoch
+
+The control plane's commands to an agent (promote, start, rebuild) can arrive late, twice, or after
+the next takeover: a desired state pushed again, a retried request, a server that was paused. The
+simulation (below) found the consequence: a promotion sent for one takeover arrived after the next
+one, when that server had been rebuilt as the standby of the other, and made a second primary that
+acknowledged a write the register's primary never had. The TLA+ model, once it let commands arrive
+late, found a second form: a rebuild checked against the register, then carried out after a later
+takeover had made its server the primary, overwrote the primary's data.
+
+So every command carries the register's epoch and primary, and an agent carries one out in two
+steps (Go: `takeover.Gate`):
+
+1. it reads the register through the majority, which must still say what the command assumes;
+2. in one local step with the act, it refuses a command older than the highest epoch it has acted
+   on or read, and keeps the command's epoch on disk **before** acting.
+
+A read alone is not enough (the register can move between the read and the act), nor is the local
+epoch alone (a node does not know of a takeover it took no part in until it reads one).
+
+### 4c. Proposers retry with a higher ballot
+
+A proposer outbid by another (a voter promised a higher ballot) tries again after a short random
+wait with a higher ballot. The control plane reads the register every few hundred milliseconds; an
+agent that gave up when outbid never got its read through, and a takeover was never carried out
+(found by the simulation's check that the database works again once the faults end).
 
 ### 5. Checked before it is built
 
@@ -121,14 +151,16 @@ explores every order of events within the model's bounds:
 
 - **`Takeover.tla`**: two data servers, the register, writes and acknowledgements, replication,
   the network dropping and returning, agents restarting mid-step, takeovers, fencing that may never
-  happen, and a replaced server rebuilt as the standby. Property: every acknowledged write is on the
-  server the register names as the primary. With four writes and three takeovers TLC explored
-  3,430,052 distinct states: **no violation**. Two flawed variants show the property is not true by
+  happen or happen at any moment, and the control plane's commands (promote, start, rebuild), each
+  of which may arrive at any later time, again. Property: every acknowledged write is on the server
+  the register names as the primary. With three writes and two takeovers TLC explored 11,987,064
+  distinct states: **no violation**. Three flawed variants show the property is not true by
   accident:
   - *the primary stops waiting for its standby on its own* (today's sync guard): a lost write in 5
     steps (write, stop waiting, takeover, acknowledgement);
   - *`sync` recorded as soon as commits wait again*: a lost write in 8 steps. This is why the
-    standby's flush position, not "less than 16 MB behind", decides.
+    standby's flush position, not "less than 16 MB behind", decides;
+  - *commands carried out without the gate* (section 4b): a lost write in 16 steps.
 - **`Register.tla`**: CASPaxos with three voters, two proposers (an agent and the control plane),
   messages delayed, duplicated or lost, proposers giving up at any point. Property: the values a
   majority accepted are totally ordered, each extending the last (linearizability). With three
@@ -138,6 +170,25 @@ explores every order of events within the model's bounds:
   the newest loses an accepted change in 13 steps.
 
 `scripts/tla-check.sh` runs all of them; CI runs it on every change.
+
+### 5b. The code, in simulation
+
+The register (CASPaxos acceptor and proposer), the primary's guard and the gate are written in Go
+(`internal/takeover`) as state machines with no network or clock of their own. A deterministic
+simulation drives them: two data servers and a witness, a simulated Postgres with streaming
+replication and synchronous commits, clients writing numbered rows, and the control plane trying
+takeovers when the lease runs out and also at random moments. Faults: partitions one way or both,
+servers paused for up to ten seconds, messages lost, duplicated or up to 1.5 s late, agents
+restarted mid-operation, the control plane down between deciding and promoting. After every event
+it checks both properties (no acknowledged write missing from the register's primary; no two
+values chosen for one version), and at the end, with the faults gone, that writes are acknowledged
+again.
+
+It found the two defects of sections 4b and 4c and the stopped-primary case of section 4, all
+before any of it ran on a server. With them fixed: **2,000 runs of 90 simulated seconds, 8,678
+takeovers, no failure**; CI runs 1,000 on every change. The three flawed variants are caught there
+too (at the 5th, 81st and 40th seed), and so are a register that forks and a database that never
+recovers.
 
 ### 6. What a person chooses
 

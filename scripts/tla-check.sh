@@ -27,10 +27,12 @@ fi
 
 java_major() { java -version 2>&1 | sed -n 's/.*version "\([0-9]*\)\.*\([0-9]*\).*/\1 \2/p' | awk '{print ($1 == 1) ? $2 : $1}'; }
 if command -v java >/dev/null && [ "$(java_major)" -ge 11 ]; then
-  tlc() { java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -deadlock -metadir "$(mktemp -d)" "$@"; }
+  tlc() { local states; states=$(mktemp -d); java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -deadlock -metadir "$states" "$@"; rm -rf "${states:?}"; }
 else
-  tlc() { docker run --rm -v "$CACHE:/tla:ro" -v "$PWD:/m" -w /m eclipse-temurin:21-jre \
-    java -XX:+UseParallelGC -cp "/tla/$(basename "$JAR")" tlc2.TLC -workers auto -deadlock -metadir /tmp/states "$@"; }
+  # TLC's state queue goes to a directory of the host, not the container's disk: a large model
+  # would fill Docker's virtual disk.
+  tlc() { local states; states=$(mktemp -d); docker run --rm -m 5g -v "$CACHE:/tla:ro" -v "$states:/states" -v "$PWD:/m" -w /m eclipse-temurin:21-jre \
+    java -XX:+UseParallelGC -Xmx4g -cp "/tla/$(basename "$JAR")" tlc2.TLC -workers auto -deadlock -metadir /states "$@"; rm -rf "${states:?}"; }
 fi
 
 # model config expectation
@@ -38,6 +40,7 @@ CHECKS=(
   "Takeover Takeover hold"
   "Takeover TakeoverAsyncAlone violate"
   "Takeover TakeoverNoCatchUp violate"
+  "Takeover TakeoverStaleCommand violate"
   "Register Register hold"
   "Register RegisterAnyValue violate"
 )
