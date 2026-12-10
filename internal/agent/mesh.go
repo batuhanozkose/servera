@@ -235,10 +235,20 @@ func MeshApply(r io.Reader) error {
 		}
 	}
 	// Environment traffic keeps its source address across the mesh (no masquerade), so the
-	// receiving node can tell which environment it comes from.
-	natRule := []string{"-s", ContainerRange, "-o", MeshInterface, "-j", "ACCEPT"}
+	// receiving node can tell which environment it comes from. Only this node's environments:
+	// Docker's other networks (servera-system, where the agent runs, from the installer's address
+	// pool 10.200.0.0/16) lie inside the container range too, have the same subnet on every node,
+	// and must leave as this node's mesh address, or the other end cannot answer them.
+	natRule := []string{"-s", nodeEnvRange(m.Index), "-o", MeshInterface, "-j", "ACCEPT"}
 	if err := ensureFirst(run, ipt, "nat", "POSTROUTING", natRule); err != nil {
 		return err
+	}
+	// The rule before 2026-12-10 kept the source of the whole container range.
+	legacy := []string{"-t", "nat", "-D", "POSTROUTING", "-s", ContainerRange, "-o", MeshInterface, "-j", "ACCEPT"}
+	for i := 0; i < 8; i++ {
+		if _, err := run(ipt, legacy...); err != nil {
+			break
+		}
 	}
 	// The other servers reach this one's own mesh address (volume and image transfers, the voter
 	// of ADR 0033): a host firewall that denies incoming traffic (the installer's ufw) must let
@@ -253,6 +263,12 @@ func MeshApply(r io.Reader) error {
 	rawRule := []string{"-d", ContainerRange, "-i", MeshInterface, "-j", "ACCEPT"} // iptables -S canonical order
 	_ = ensureFirst(run, ipt, "raw", "PREROUTING", rawRule)
 	return nil
+}
+
+// nodeEnvRange holds the subnets of the environments on the node with mesh index n:
+// 10.(128+n).k.0/24.
+func nodeEnvRange(n int) string {
+	return fmt.Sprintf("10.%d.0.0/16", 128+n)
 }
 
 // ensureFirst keeps a rule at the top of a chain. Docker inserts its own rules at the top

@@ -1583,8 +1583,10 @@ func (s *Store) SetNodeMesh(ctx context.Context, id uuid.UUID, publicKey, endpoi
 		if _, err := tx.Exec(ctx, `UPDATE nodes SET wg_public_key=$2, mesh_endpoint=coalesce(nullif($3,''),mesh_endpoint) WHERE id=$1`, id, publicKey, endpoint); err != nil {
 			return err
 		}
+		// Never 72: its environments' range, 10.200.0.0/16, is the address pool the installer gives
+		// Docker for its own networks (servera-system among them).
 		return tx.QueryRow(ctx, `UPDATE nodes SET mesh_index = coalesce(mesh_index, (
-			SELECT min(i) FROM generate_series(1,126) i WHERE i NOT IN (SELECT mesh_index FROM nodes WHERE mesh_index IS NOT NULL)))
+			SELECT min(i) FROM generate_series(1,126) i WHERE i <> 72 AND i NOT IN (SELECT mesh_index FROM nodes WHERE mesh_index IS NOT NULL)))
 			WHERE id=$1 RETURNING mesh_index`, id).Scan(&idx)
 	})
 	return idx, err

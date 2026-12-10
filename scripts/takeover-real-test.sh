@@ -23,12 +23,15 @@ set -euo pipefail
 
 : "${PANEL:?}" "${OWNER_EMAIL:?}" "${OWNER_PASSWORD_FILE:?}" "${HOSTS:?}" "${PRIMARY:?}" "${STANDBY:?}" "${WITNESS:?}"
 cd "$(dirname "$0")/.."
-JAR=$(mktemp)
+WORK=$(mktemp -d)
+JAR=$WORK/jar
 CREATED=() # "id|name"
 CUT=()     # hosts with a cut to heal
 cleanup() {
   local h
   for h in "${CUT[@]:-}"; do [ -n "$h" ] && heal "$h" || true; done
+  # The setup keeps the standby's server from taking a database for a moment: give it back.
+  [ -n "${NS:-}" ] && api PATCH "/nodes/$NS" '{"schedulable":true}' >/dev/null 2>&1 || true
   if [ "${SERVERA_KEEP_TEST_PROJECTS:-0}" != 1 ]; then
     local p
     for p in "${CREATED[@]:-}"; do
@@ -37,7 +40,7 @@ cleanup() {
         -H "Origin: $PANEL" -d "{\"confirmName\":\"${p#*|}\",\"skipFinalBackup\":true}" || true
     done
   fi
-  rm -f "$JAR"
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 trap 'printf "\033[31m✖ stopped at line %s: %s\033[0m\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
@@ -165,16 +168,20 @@ for _ in $(seq 1 30); do q "$PG" "select 1" >/dev/null 2>&1 && break; sleep 2; d
 qw "$PG" "create table acks (id text primary key, at timestamptz default now())"
 SB=$(api POST "/services/$PG/standby?environment=$ENV" "{\"nodeId\":\"$NS\"}" | json 'd["standby"]["id"]')
 wait_active "$SB" >/dev/null
-WRITER=$(api POST "/projects/$PID/services" "$(python3 - <<'PY'
-import json
-cmd = ('i=0; while :; do i=$((i+1)); id="$(hostname)-$i"; '
-       'if psql "$DATABASE_URL?connect_timeout=3" -qAtc "insert into acks (id) values (\'$id\')" >/dev/null 2>&1; '
-       'then echo "ok $id"; else echo "fail $id"; fi; sleep 0.1; done')
-print(json.dumps({"name": "writer", "source": {"type": "image", "image": "postgres:18-alpine", "autoDeploy": False},
-                  "variables": {"DATABASE_URL": "${{postgres.DATABASE_URL}}"},
-                  "deploy": {"startCommand": cmd, "replicas": 2}}))
+# (The config is edited by a file: bash 3 cannot parse a here-document inside a command substitution.)
+cat > "$WORK/writer.py" <<'PY'
+import json, sys
+cfg = json.load(sys.stdin)
+cfg["deploy"]["startCommand"] = (
+    'i=0; while :; do i=$((i+1)); id="$(hostname)-$i"; '
+    'if psql "$DATABASE_URL?connect_timeout=3" -qAtc "insert into acks (id) values (\'$id\')" >/dev/null 2>&1; '
+    'then echo "ok $id"; else echo "fail $id"; fi; sleep 0.1; done')
+cfg["deploy"]["replicas"] = 2
+print(json.dumps(cfg))
 PY
-)" | json 'd["id"]')
+WRITER=$(api POST "/projects/$PID/services" '{"name":"writer","source":{"type":"image","image":"postgres:18-alpine","autoDeploy":false},"variables":{"DATABASE_URL":"${{postgres.DATABASE_URL}}"}}' | json 'd["id"]')
+api GET "/services/$WRITER/config?environment=$ENV" | python3 "$WORK/writer.py" > "$WORK/writer.json"
+api PUT "/services/$WRITER/config?environment=$ENV" "$(cat "$WORK/writer.json")" >/dev/null
 api POST "/services/$WRITER/deployments?environment=$ENV" >/dev/null
 wait_active "$WRITER" >/dev/null
 for _ in $(seq 1 30); do [ "$(acked | grep -c .)" -ge 20 ] && break; sleep 2; done

@@ -19,3 +19,10 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeEnvRange(t *testing.T) {
+	// The server allocates a node's environment subnets as 10.(128+index).k.0/24.
+	if got := nodeEnvRange(2); got != "10.130.0.0/16" {
+		t.Fatalf("got %s", got)
+	}
+}

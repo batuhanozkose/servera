@@ -67,6 +67,12 @@ How to write an entry:
 
 ### Fixed
 
+- On servers set up by the installer, the agent's own traffic to the other servers over the mesh
+  left with its container's address, which is the same on every server and which no other server
+  can answer: automatic takeover's voters could not reach each other, and a database stopped itself
+  for want of a majority. Only a server's environments keep their address across the mesh now; the
+  rest leaves as the server's mesh address. A server is never given mesh index 72 either, whose
+  environments' range is the address pool the installer gives Docker.
 - On an installation built from source with more than one server, a standby, a takeover or a move of
   a Postgres database failed: the database was pinned to the digest of the image its server had
   built, which no other server has. Servera's own Postgres images on such an installation are now
