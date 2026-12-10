@@ -79,3 +79,41 @@ func TestCancelledSendKeepsConnection(t *testing.T) {
 		}
 	}
 }
+
+// A caller waits no longer than its context, even when the write cannot proceed.
+func TestSendReturnsWithItsContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		<-r.Context().Done() // never reads: the client's writes back up
+		_ = ws.CloseNow()
+	}))
+	defer srv.Close()
+	ws, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(ws)
+	defer func() { _ = ws.CloseNow() }()
+	big := strings.Repeat("x", 1<<20)
+	start := time.Now()
+	for i := 0; i < 64; i++ { // fill the socket buffers
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		_ = c.Send(ctx, "fill", "", big)
+		cancel()
+		if time.Since(start) > 20*time.Second {
+			t.Fatal("sends wait for the write, not for their context")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	t0 := time.Now()
+	if err := c.Send(ctx, "late", "", big); err == nil {
+		t.Fatal("a send to a connection that takes nothing succeeded")
+	}
+	if d := time.Since(t0); d > 2*time.Second {
+		t.Fatalf("Send waited %v for a 300ms context", d)
+	}
+}

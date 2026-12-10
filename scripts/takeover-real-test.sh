@@ -40,6 +40,7 @@ cleanup() {
         -H "Origin: $PANEL" -d "{\"confirmName\":\"${p#*|}\",\"skipFinalBackup\":true}" || true
     done
   fi
+  [ -f "$WORK/acked.txt" ] && cp "$WORK/acked.txt" "${TMPDIR:-/tmp}/takeover-real-acked-$$.txt"
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -149,12 +150,18 @@ writer_logs() { # every replica's output, from every server that has one
 }
 acked() { writer_logs | sed -n 's/^ok //p' | sort -u; }
 check_acked() { # service: every acknowledged commit is there
-  local ids n have
-  ids=$(acked | sed "s/.*/'&'/" | paste -sd, -)
-  n=$(acked | grep -c .)
+  local ids n have list
+  # One reading of the writers' logs: they keep writing, and a second reading counts commits the
+  # first one never asked about.
+  list=$(acked)
+  ids=$(echo "$list" | sed "s/.*/'&'/" | paste -sd, -)
+  n=$(echo "$list" | grep -c .)
   for _ in $(seq 1 60); do q "$1" "select 1" >/dev/null 2>&1 && break; sleep 2; done
   have=$(q "$1" "select count(*) from acks where id in ($ids)")
-  [ "$have" = "$n" ] || fail "$((n - have)) of $n acknowledged commits are missing"
+  if [ "$have" != "$n" ]; then
+    echo "$list" > "$WORK/acked.txt"
+    fail "$((n - have)) of $n acknowledged commits are missing (ids kept in ${TMPDIR:-/tmp}/takeover-real-acked-$$.txt)"
+  fi
   echo "$n"
 }
 writes_again() { # within $1 seconds

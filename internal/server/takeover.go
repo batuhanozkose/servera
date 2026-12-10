@@ -197,7 +197,27 @@ func (t hubTransport) Send(ctx context.Context, voter string, m takeover.Msg) (t
 type takeoverState struct {
 	mu      sync.Mutex
 	clients map[string]*takeover.Client
-	busy    map[uuid.UUID]bool // registers being watched or taken over
+	busy    map[uuid.UUID]bool   // registers being watched or taken over
+	held    map[uuid.UUID]string // why a register whose primary looks lost was not taken over
+}
+
+// holdTakeover logs why a database whose primary looks lost is not taken over, once per reason:
+// the watch runs every 2 s. An empty reason clears it.
+func (s *Server) holdTakeover(r TakeoverRegister, name, reason string, args ...any) {
+	s.takeovers.mu.Lock()
+	if s.takeovers.held == nil {
+		s.takeovers.held = map[uuid.UUID]string{}
+	}
+	same := s.takeovers.held[r.ID] == reason
+	if reason == "" {
+		delete(s.takeovers.held, r.ID)
+	} else {
+		s.takeovers.held[r.ID] = reason
+	}
+	s.takeovers.mu.Unlock()
+	if !same && reason != "" {
+		s.log.Warn("takeover: the primary looks lost, no takeover yet: "+reason, append([]any{"database", name}, args...)...)
+	}
 }
 
 func (s *Server) takeoverClient(r TakeoverRegister) *takeover.Client {
@@ -288,7 +308,9 @@ func (s *Server) watchTakeover(ctx context.Context, r TakeoverRegister) {
 	c := s.takeoverClient(r)
 	res, err := c.Do(ctx, takeover.Read())
 	if err != nil {
-		return // no majority now: nothing can be decided, and nothing needs to be
+		// No majority now: nothing can be decided, and nothing needs to be.
+		s.holdTakeover(r, r.Key(), "the register has no majority", "err", err)
+		return
 	}
 	if !res.Has {
 		return // turned on, not written yet: enableTakeover writes it
@@ -307,20 +329,47 @@ func (s *Server) watchTakeover(ctx context.Context, r TakeoverRegister) {
 		}
 		return
 	}
+	ages := s.leaseAges(ctx, r, st.Primary)
+	if !takeover.LeaseExpired(ages, len(r.Voters), takeoverLease) {
+		lost := 0
+		for _, a := range ages {
+			if a >= takeoverLease {
+				lost++
+			}
+		}
+		if lost > 0 {
+			s.holdTakeover(r, t.sv.Name, "too few voters answer that they lost it", "ages", ages, "voters", len(r.Voters))
+		} else {
+			s.holdTakeover(r, t.sv.Name, "")
+		}
+		return
+	}
 	if st.Mode != takeover.Sync {
-		return // the primary may commit alone: no takeover may lose its writes
+		// The primary may commit alone: no takeover may lose its writes.
+		s.holdTakeover(r, t.sv.Name, "it may commit alone", "epoch", st.Epoch)
+		return
 	}
 	sb, err := s.store.StandbyOf(ctx, t.sv.ID, t.env.ID)
 	if err != nil {
+		s.holdTakeover(r, t.sv.Name, "no standby", "err", err)
 		return
 	}
 	sdep, err := s.store.ActiveDeployment(ctx, sb.ID, t.env.ID)
-	if err != nil || sdep.Status != "active" || sdep.NodeID == nil || !s.hub.Online(*sdep.NodeID) || !slices.Contains(r.Voters, *sdep.NodeID) {
+	switch {
+	case err != nil:
+		s.holdTakeover(r, t.sv.Name, "the standby has no deployment", "err", err)
+		return
+	case sdep.Status != "active" || sdep.NodeID == nil:
+		s.holdTakeover(r, t.sv.Name, "the standby is not running", "status", sdep.Status)
+		return
+	case !s.hub.Online(*sdep.NodeID):
+		s.holdTakeover(r, t.sv.Name, "the standby's server is not connected")
+		return
+	case !slices.Contains(r.Voters, *sdep.NodeID):
+		s.holdTakeover(r, t.sv.Name, "the standby's server is not a voter")
 		return
 	}
-	if !takeover.LeaseExpired(s.leaseAges(ctx, r, st.Primary), len(r.Voters), takeoverLease) {
-		return
-	}
+	s.holdTakeover(r, t.sv.Name, "")
 	res, err = c.Do(ctx, takeover.TakeOver(st.Primary, sdep.NodeID.String()))
 	if err != nil {
 		s.log.Warn("takeover: the register did not answer", "database", t.sv.Name, "err", err)

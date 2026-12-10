@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -34,11 +35,14 @@ var writeTimeout = 30 * time.Second
 
 // Send marshals data into an envelope of the given type and writes it.
 //
-// ctx decides only whether the message is sent: once cancelled, Send returns without writing. It
-// never ends the connection. The WebSocket library closes the whole connection when the context of
-// a write is done, and callers cancel freely (a request fanned out to several agents is cancelled
-// once a majority answers): that closed every agent's connection while it waited its turn to
-// write. The write itself is bounded by writeTimeout alone.
+// ctx bounds how long the caller waits, never the connection. The WebSocket library closes the
+// whole connection when the context of a write is done, and callers cancel freely (a request
+// fanned out to several agents is cancelled once a majority answers): that closed every agent's
+// connection while it waited its turn to write. So the write runs on its own, bounded by
+// writeTimeout alone (a connection that cannot take a message in that long is dead), and a caller
+// whose context ends first returns at once: to a server that lost power, writes block once the
+// socket's buffer is full, and a caller allowed a second must not wait thirty. A message whose
+// caller gave up before its turn to write is not sent.
 func (c *Conn) Send(ctx context.Context, typ, id string, data any) error {
 	env := protocol.Envelope{Type: typ, ID: id}
 	if data != nil {
@@ -48,14 +52,29 @@ func (c *Conn) Send(ctx context.Context, typ, id string, data any) error {
 		}
 		env.Data = raw
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-	defer cancel()
-	return wsjson.Write(wctx, c.ws, env)
+	var gaveUp atomic.Bool
+	done := make(chan error, 1)
+	go func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if gaveUp.Load() {
+			done <- context.Canceled
+			return
+		}
+		wctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+		defer cancel()
+		done <- wsjson.Write(wctx, c.ws, env)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		gaveUp.Store(true)
+		return ctx.Err()
+	}
 }
 
 // Recv reads the next envelope.
