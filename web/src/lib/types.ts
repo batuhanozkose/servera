@@ -138,6 +138,8 @@ export interface DeployConfig {
 
 export interface NetworkingConfig {
   port?: number
+  /** Extra private hostnames the service answers to, besides its slug (such as its Railway name). */
+  aliases?: string[]
 }
 
 export interface BackupConfig {

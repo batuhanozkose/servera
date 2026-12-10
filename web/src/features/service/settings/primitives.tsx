@@ -43,7 +43,7 @@ export function SettingsSection({
       <h3 id={`settings-${id}-title`} className={cn('text-[19px] leading-10 font-semibold tracking-tight', danger && 'text-danger')}>
         {title}
       </h3>
-      <div className="flex flex-col gap-8 pt-4 pb-12">{children}</div>
+      <div className="flex flex-col gap-9 pt-5 pb-14">{children}</div>
     </section>
   )
 }
@@ -68,8 +68,8 @@ export function Setting({
     <div data-setting className="flex flex-col gap-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14px] font-semibold">{title}</h4>
-          {description && <p className="mt-0.5 text-[13px] leading-snug text-fg-muted">{description}</p>}
+          <h4 className="text-[15px] font-semibold">{title}</h4>
+          {description && <p className="mt-1 text-[13.5px] leading-relaxed text-fg-muted">{description}</p>}
         </div>
         {action}
       </div>
@@ -102,8 +102,8 @@ export function ToggleSetting({
     <div data-setting className="overflow-hidden rounded-[14px] bg-surface-2/60">
       <div className="flex items-center gap-4 px-4 py-3.5">
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14px] font-semibold">{title}</h4>
-          {description && <p className="mt-0.5 text-[13px] leading-snug text-fg-muted">{description}</p>}
+          <h4 className="text-[15px] font-semibold">{title}</h4>
+          {description && <p className="mt-1 text-[13.5px] leading-relaxed text-fg-muted">{description}</p>}
         </div>
         <Switch label={title} checked={checked} onChange={onChange} disabled={disabled} />
       </div>

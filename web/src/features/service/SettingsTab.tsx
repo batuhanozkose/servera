@@ -2,14 +2,16 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
+  ArrowRight,
   BellRing,
   Box,
+  CircleCheck,
+  CircleDashed,
   Code,
-
+  EthernetPort,
   Gauge,
   Globe,
   HardDrive,
-  Network,
   Plus,
   Rocket,
   Search,
@@ -26,7 +28,6 @@ import { ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
-import { CopyInline } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { IconButton } from '@/components/ui/IconButton'
 import { Input, Select } from '@/components/ui/Input'
@@ -76,6 +77,11 @@ export function SettingsTab({ ctx, onDeleted }: { ctx: ServicePanelContext; onDe
   return <ConfigEditor key={JSON.stringify(config.data)} ctx={ctx} initial={config.data} onDeleted={onDeleted} />
 }
 
+/** The time ms from now, for a lock that an event handler sets. */
+function inMs(ms: number) {
+  return Date.now() + ms
+}
+
 function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?: ReactNode }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<string | undefined>(sections[0]?.id)
@@ -107,6 +113,11 @@ function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?:
   const search = useRef<HTMLInputElement>(null)
   // A chip that was clicked stays marked while the smooth scroll it started runs.
   const lockUntil = useRef(0)
+  const jump = (id: string) => {
+    lockUntil.current = inMs(900)
+    setActive(id)
+    document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   // The section at the top of the view is the one marked in the jump bar.
   const first = sections[0]?.id
@@ -144,8 +155,8 @@ function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?:
 
   return (
     <SettingsFilter.Provider value={query}>
-      <div ref={root} className="relative">
-        <div data-settings-bar className="sticky top-0 z-10 flex flex-col gap-3 border-b border-border bg-surface/90 px-7 pt-4 pb-3 backdrop-blur-xl">
+      <div ref={root} className="@container relative">
+        <div data-settings-bar className="sticky top-0 z-10 flex flex-col gap-3 border-b border-border bg-surface/90 px-8 pt-4 pb-3 backdrop-blur-xl">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
             <input
@@ -165,16 +176,12 @@ function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?:
             {!query && <Kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">/</Kbd>}
           </div>
           {!query && (
-            <nav aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none]">
+            <nav aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto [scrollbar-width:none] @[800px]:hidden">
               {sections.map((s) => (
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => {
-                    lockUntil.current = Date.now() + 900
-                    setActive(s.id)
-                    document.getElementById(`settings-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }}
+                  onClick={() => jump(s.id)}
                   className={cn(
                     'h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium transition-colors',
                     active === s.id ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg',
@@ -187,14 +194,39 @@ function SettingsLayout({ sections, footer }: { sections: SectionDef[]; footer?:
             </nav>
           )}
         </div>
-        <div className="px-7 pt-7 pb-6">
-          {sections.map((s, i) => (
-            <SettingsSection key={s.id} id={s.id} title={s.title} icon={s.icon} danger={s.danger} last={i === sections.length - 1}>
-              {s.body}
-            </SettingsSection>
-          ))}
-          {query && (
-            <p className="py-10 text-center text-[13px] text-fg-muted [div:has([data-setting])>&]:hidden">No settings match “{query}”.</p>
+        <div className="flex gap-12 px-8 pt-8 pb-6">
+          <div className="max-w-[720px] min-w-0 flex-1">
+            {sections.map((s, i) => (
+              <SettingsSection key={s.id} id={s.id} title={s.title} icon={s.icon} danger={s.danger} last={i === sections.length - 1}>
+                {s.body}
+              </SettingsSection>
+            ))}
+            {query && (
+              <p className="py-10 text-center text-[13px] text-fg-muted [div:has([data-setting])>&]:hidden">No settings match “{query}”.</p>
+            )}
+          </div>
+          {/* A wide sheet lists the sections beside them, as a table of contents that follows the scroll. */}
+          {!query && (
+            <nav aria-label="Settings sections" className="hidden w-40 shrink-0 @[800px]:block">
+              <ul className="sticky top-[calc(var(--settings-bar,72px)+32px)] flex flex-col gap-0.5">
+                {sections.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => jump(s.id)}
+                      aria-current={active === s.id ? 'location' : undefined}
+                      className={cn(
+                        'w-full rounded-[8px] px-2.5 py-1.5 text-left text-[13.5px] transition-colors',
+                        active === s.id ? 'bg-surface-2 font-medium text-fg' : 'text-fg-muted hover:text-fg',
+                        s.danger && active !== s.id && 'text-danger/80 hover:text-danger',
+                      )}
+                    >
+                      {s.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           )}
         </div>
         {footer}
@@ -489,15 +521,8 @@ function NetworkingSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: D
     <>
       {!isDatabase && <PublicNetworking ctx={ctx} />}
       {isDatabase && <TCPProxies ctx={ctx} />}
-      <Setting title="Private network" description={`Other services in ${ctx.environment.name} reach it here.`} keywords="internal hostname dns private">
-        <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2 pr-2 pl-4">
-          <span
-            className={cn('size-2 shrink-0 rounded-full', ctx.node.deployment?.status === 'active' ? 'bg-success' : 'bg-fg-subtle')}
-            title={ctx.node.deployment?.status === 'active' ? 'Reachable' : 'Reachable once it runs'}
-          />
-          <span className="min-w-0 flex-1 truncate font-mono text-[13.5px]">{service.slug}.servera.internal</span>
-          <CopyInline value={`${service.slug}.servera.internal`} label="Copy private hostname" />
-        </div>
+      <Setting title="Private network" description={`Other services in ${ctx.environment.name} reach it here, and nothing outside it.`} keywords="internal hostname dns private">
+        <PrivateName slug={service.slug} aliases={draft.c.networking.aliases ?? []} ready={ctx.node.deployment?.status === 'active'} />
       </Setting>
       {!isDatabase && (
         <Setting title="Port" description="The port the app listens on. Empty: it gets a PORT variable to use." keywords="listen http">
@@ -505,6 +530,54 @@ function NetworkingSettings({ ctx, draft }: { ctx: ServicePanelContext; draft: D
         </Setting>
       )}
     </>
+  )
+}
+
+/** The service's private hostname, whether it answers yet, and the other names it answers to. */
+function PrivateName({ slug, aliases, ready }: { slug: string; aliases: string[]; ready: boolean }) {
+  const host = `${slug}.servera.internal`
+  const others = [slug, ...aliases.filter((a) => a && a !== slug)]
+  return (
+    <div className="flex items-center gap-3.5 rounded-[14px] bg-surface-2/60 py-3 pr-2 pl-4">
+      {ready ? (
+        <CircleCheck className="size-[18px] shrink-0 text-success" aria-label="Reachable" />
+      ) : (
+        <CircleDashed className="size-[18px] shrink-0 text-fg-subtle" aria-label="Reachable once it runs" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-mono text-[14px]">{host}</p>
+        <p className="mt-0.5 text-[12.5px] text-fg-muted">
+          {ready ? 'Ready' : 'Reachable once it runs'} · also{' '}
+          {others.map((o, i) => (
+            <span key={o}>
+              {i > 0 && ', '}
+              <code className="rounded-[5px] bg-surface-3 px-1 py-px font-mono text-[12px] text-fg">{o}</code>
+            </span>
+          ))}
+        </p>
+      </div>
+      <CopyButton value={host} label="Copy private hostname" />
+    </div>
+  )
+}
+
+/** A public endpoint: the address clients use, and the port it reaches inside the service. */
+function EndpointRow({ address, port, onRemove }: { address: string; port: number; onRemove: () => void }) {
+  return (
+    <div className="group flex items-center gap-3.5 py-3 pr-2 pl-4">
+      <EthernetPort className="size-[18px] shrink-0 text-fg-muted" aria-hidden />
+      <p className="flex min-w-0 flex-1 items-center gap-2 font-mono text-[14px]">
+        <span className="truncate">{address}</span>
+        <ArrowRight className="size-3.5 shrink-0 text-fg-subtle" aria-label="to" />
+        <span className="shrink-0 text-fg-muted">:{port}</span>
+      </p>
+      <span className="flex items-center">
+        <CopyButton value={address} label={`Copy ${address}`} />
+        <IconButton size="sm" label={`Remove ${address}`} onClick={onRemove}>
+          <Trash2 className="size-3.5" />
+        </IconButton>
+      </span>
+    </div>
   )
 }
 
@@ -558,10 +631,7 @@ function PublicNetworking({ ctx }: { ctx: ServicePanelContext }) {
       key: p.id,
       kind: 'tcp' as const,
       name: `${p.domain}:${p.publicPort}`,
-      href: '',
-      meta: `TCP → port ${p.applicationPort}`,
-      ok: true,
-      status: 'active',
+      port: p.applicationPort,
     })),
   ]
 
@@ -584,18 +654,8 @@ function PublicNetworking({ ctx }: { ctx: ServicePanelContext }) {
               />
             ))}
             {rows.map((r) => (
-              <li key={r.key} className="group flex items-center gap-3 py-2.5 pr-2 pl-4">
-                <Network className="size-4 shrink-0 text-fg-muted" />
-                <div className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[13.5px]">{r.name}</span>
-                  <span className="text-[12px] text-fg-muted">{r.meta}</span>
-                </div>
-                <span className="flex items-center opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                  <CopyButton value={r.name} label={`Copy ${r.name}`} />
-                  <IconButton size="sm" label={`Remove ${r.name}`} onClick={() => setToDelete({ kind: r.kind, id: r.key, name: r.name })}>
-                    <Trash2 className="size-3.5" />
-                  </IconButton>
-                </span>
+              <li key={r.key}>
+                <EndpointRow address={r.name} port={r.port} onRemove={() => setToDelete({ kind: r.kind, id: r.key, name: r.name })} />
               </li>
             ))}
           </ul>
@@ -691,30 +751,31 @@ function TCPProxies({ ctx }: { ctx: ServicePanelContext }) {
   const proxy = proxies.data?.[0]
   return (
     <>
-      <ToggleSetting
-        title="Public access"
-        description="Connect from outside Servera through a TCP proxy. Adds a *_PUBLIC_URL variable."
-        keywords="tcp proxy external connect public url"
-        checked={!!proxy}
-        disabled={proxies.isPending || create.isPending || del.isPending}
-        onChange={(on) => (on ? create.mutate() : setConfirmOff(true))}
+      <Setting
+        title="Public network"
+        description="Connect from outside Servera over TCP, through a proxied address and port. Adds a *_PUBLIC_URL variable."
+        keywords="tcp proxy external connect public url access"
       >
-        {proxy && (
-          <div className="flex items-center gap-3">
-            <Network className="size-4 text-fg-muted" />
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
-              {proxy.domain}:{proxy.publicPort}
-            </span>
-            <CopyInline value={`${proxy.domain}:${proxy.publicPort}`} label="Copy address" />
+        {proxies.isPending ? (
+          <Skeleton className="h-12 w-full" />
+        ) : proxy ? (
+          <div className="overflow-hidden rounded-[14px] bg-surface-2/60">
+            <EndpointRow address={`${proxy.domain}:${proxy.publicPort}`} port={proxy.applicationPort} onRemove={() => setConfirmOff(true)} />
+          </div>
+        ) : (
+          <div>
+            <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} loading={create.isPending} onClick={() => create.mutate()}>
+              TCP Proxy
+            </Button>
           </div>
         )}
-      </ToggleSetting>
+      </Setting>
       <ConfirmDialog
         open={confirmOff}
         onOpenChange={setConfirmOff}
-        title="Turn off public access?"
+        title="Remove the TCP proxy?"
         description="Clients outside Servera lose access. Services using the public URL keep the old value until they are redeployed."
-        confirmLabel="Turn Off"
+        confirmLabel="Remove"
         danger
         loading={del.isPending}
         onConfirm={() => proxy && del.mutate(proxy.id)}
@@ -1082,7 +1143,7 @@ function DatabaseSettings({ draft }: { draft: Draft }) {
               <Input aria-label="Backup schedule" spellCheck={false} placeholder="17 3 * * *" className="font-mono" value={c.backup.schedule ?? ''} onChange={(e) => set('backup', { schedule: e.target.value })} />
             )}
           </div>
-          <label className="relative">
+          <label className="relative self-start">
             <Input aria-label="Retention in days" type="number" min={1} placeholder="14" className="pr-12" value={c.backup.retentionDays ?? ''} onChange={(e) => set('backup', { retentionDays: num(e.target.value) })} />
             <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12px] text-fg-subtle">days</span>
           </label>

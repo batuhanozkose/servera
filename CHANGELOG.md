@@ -11,6 +11,30 @@ How to write an entry:
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
+## Unreleased
+
+### Changed
+
+- **A roomier service sheet.** Settings open wider, with a table of contents beside them that follows
+  the scroll (a row of chips when the sheet is narrow), larger titles and more space between
+  settings.
+- **Extensions:** the Database settings list the installed extensions only; **Add Extension** opens a
+  dialog with a search (it matches categories too), the categories down the side with how many each
+  has, the popular ones first, and stays open while you install several.
+- **Image:** a database's image is one card, its name and what it is, with a newer image or build
+  shown under it in blue with **Update**, for Servera's PostgreSQL image and for images from a
+  registry alike.
+- **Networking:** a TCP proxy reads `host:port → :5432`, with copy and remove; a database adds one with
+  a button instead of a switch. The private name says whether it answers yet and the short names it
+  also answers to.
+
+### Fixed
+
+- A database on an older release's build of Servera's PostgreSQL image now shows in the project's
+  attention list and on its card, as a newer image from a registry already did; it only showed on the
+  database's own settings.
+- With a custom (cron) backup schedule, the retention field's "days" slid down beside the cron field.
+
 ## v0.1.0-rc.7 (2026-12-10)
 
 ### Added

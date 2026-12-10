@@ -62,8 +62,6 @@ export function MySQLVersionSetting({ ctx }: { ctx: ServicePanelContext }) {
               {name} {d.version}
             </dd>
             <SupportRow name={name} support={d.support} />
-            <dt className="text-fg-muted">Image</dt>
-            <dd className="min-w-0 truncate font-mono text-[12.5px]">{d.image}</dd>
           </dl>
           {d.upgrades.length > 0 && (
             <div className="flex items-center gap-3 rounded-[12px] bg-surface-2/60 px-4 py-3">

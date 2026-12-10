@@ -12,6 +12,7 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { Spinner } from '@/components/ui/Spinner'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { ImageCard, UpdateStrip } from '../service/settings/ImageCard'
 import { bytes, relativeTime } from '@/lib/format'
 import { useIsOwner } from '@/lib/queries'
 import type { DBRebuild, PGVersionInfo } from '@/lib/types'
@@ -111,8 +112,6 @@ export function VersionSetting({ ctx }: { ctx: ServicePanelContext }) {
             <dt className="text-fg-muted">Version</dt>
             <dd className="font-medium">PostgreSQL {d.version}</dd>
             <SupportRow name="PostgreSQL" support={d.support} />
-            <dt className="text-fg-muted">Image</dt>
-            <dd className="min-w-0 truncate">{d.serveraImage ? "Servera's image" : <span className="font-mono text-[12.5px]">{d.image}</span>}</dd>
             <dt className="text-fg-muted">Sorting</dt>
             <dd>
               {d.collation}
@@ -125,26 +124,29 @@ export function VersionSetting({ ctx }: { ctx: ServicePanelContext }) {
             </dd>
           </dl>
 
-          {!d.serveraImage && !busy && !switched && (
-            <p className="rounded-[12px] bg-surface-2/60 px-4 py-3 text-[12.5px] leading-snug text-fg-muted">
-              This image ships PostgreSQL&apos;s own extensions only. Rebuild onto Servera&apos;s image for pgvector, PostGIS,
-              TimescaleDB, pg_cron and 90 more, and a sorting that no system update can change.
-            </p>
-          )}
-
-          {d.updateImage && !busy && !switched && (
-            <div className="flex items-center gap-3 rounded-[12px] bg-surface-2/60 px-4 py-3">
-              <p className="min-w-0 flex-1 text-[12.5px] leading-snug">
-                <span className="font-medium">A newer build of PostgreSQL {d.major} is available.</span>{' '}
-                <span className="text-fg-muted">Same data, same major: it applies with a deploy.</span>
-              </p>
-              {isOwner && (
-                <Button size="sm" variant="outline" loading={update.isPending} onClick={() => update.mutate()}>
-                  Update
-                </Button>
-              )}
-            </div>
-          )}
+          <ImageCard
+            image={d.image.split('@')[0]}
+            about={
+              d.serveraImage
+                ? "Servera's image: PostgreSQL with 95 extensions, a new build with each Servera release."
+                : "PostgreSQL's own extensions only. Rebuild onto Servera's image for pgvector, PostGIS, TimescaleDB, pg_cron and 90 more, and a sorting no system update can change."
+            }
+            update={
+              d.updateImage && !busy && !switched ? (
+                <UpdateStrip
+                  title={`A newer build of PostgreSQL ${d.major}`}
+                  detail="restarts for a few seconds"
+                  action={
+                    isOwner && (
+                      <Button size="sm" variant="outline" loading={update.isPending} onClick={() => update.mutate()}>
+                        Update
+                      </Button>
+                    )
+                  }
+                />
+              ) : undefined
+            }
+          />
 
           {rb && busy && <Progress rb={rb} />}
 

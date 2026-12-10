@@ -71,10 +71,6 @@ export function RedisVersionSetting({ ctx }: { ctx: ServicePanelContext }) {
               {d.server === "valkey" ? "Valkey" : "Redis"} {d.version}
             </dd>
             <SupportRow name={d.server === "valkey" ? "Valkey" : "Redis"} support={d.support} />
-            <dt className="text-fg-muted">Image</dt>
-            <dd className="min-w-0 truncate font-mono text-[12.5px]">
-              {d.image}
-            </dd>
             <dt className="text-fg-muted">Modules</dt>
             <dd className="flex flex-wrap gap-1.5">
               {d.modules.length === 0 ? (

@@ -984,6 +984,9 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		if sv.Kind == "database" {
 			if dep, err := s.store.ActiveDeployment(r.Context(), sv.ID, envID); err == nil {
 				in.image = dep.Image
+				if sv.Template == "postgres" {
+					in.newerBuild = s.newerPostgresBuild(dep.Image)
+				}
 			}
 			if u, ok := updates[sv.ID]; ok {
 				in.update = &u

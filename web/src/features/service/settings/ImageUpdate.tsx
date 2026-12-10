@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
 import type { ServicePanelContext } from '../ServicePanel'
+import { ImageCard, UpdateStrip } from './ImageCard'
 import { Setting } from './primitives'
 
 /** "sha256:bed062421302": a digest as people read it. */
@@ -47,25 +48,35 @@ export function ImageUpdate({ ctx }: { ctx: ServicePanelContext }) {
     update && update.currentVersion && update.latestVersion && update.currentVersion !== update.latestVersion
       ? `${update.currentVersion} → ${update.latestVersion}`
       : update?.latestVersion || short(update?.latestDigest)
+  const about = running ? (
+    <>
+      Runs <span className="font-mono">{short(running)}</span>
+      {update?.currentVersion && update.currentDigest === running ? ` (${update.currentVersion})` : ''}, the same image on every server and
+      restart.
+    </>
+  ) : undefined
+  const strip = update && (
+    <UpdateStrip
+      alone={!isDatabase}
+      title={`A newer image: ${change}`}
+      detail={`found ${relativeTime(update.foundAt)}`}
+      action={
+        <Button size="sm" variant="outline" loading={apply.isPending && !isDatabase} onClick={() => (isDatabase ? setConfirm(true) : apply.mutate())}>
+          Update
+        </Button>
+      }
+    />
+  )
+  const image = update?.image ?? deployment?.source.image?.split('@')[0] ?? ''
   const body = (
     <div className={isDatabase ? 'flex flex-col gap-2' : 'mt-2 flex flex-col gap-2'}>
-      {running && (
-        <p className="px-1 text-[12.5px] text-fg-muted">
-          Runs <span className="font-mono">{short(running)}</span>
-          {update?.currentVersion && update.currentDigest === running ? ` (${update.currentVersion})` : ''}, the same image on every node and
-          restart.
-        </p>
-      )}
-      {update && (
-        <div className="flex items-center gap-3 rounded-[12px] bg-surface-2/60 px-4 py-3">
-          <p className="min-w-0 flex-1 text-[12.5px] leading-snug">
-            <span className="font-medium">A newer image of {update.image} is available: {change}.</span>{' '}
-            <span className="text-fg-muted">Found {relativeTime(update.foundAt)}.</span>
-          </p>
-          <Button size="sm" variant="outline" loading={apply.isPending && !isDatabase} onClick={() => (isDatabase ? setConfirm(true) : apply.mutate())}>
-            Update
-          </Button>
-        </div>
+      {isDatabase ? (
+        <ImageCard image={image} about={about} update={strip} />
+      ) : (
+        <>
+          {about && <p className="px-1 text-[12.5px] text-fg-muted">{about}</p>}
+          {strip}
+        </>
       )}
       <ConfirmDialog
         open={confirm}

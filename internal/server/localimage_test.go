@@ -1,6 +1,9 @@
 package server
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLocalImage(t *testing.T) {
 	cases := []struct {
@@ -24,5 +27,30 @@ func TestLocalImage(t *testing.T) {
 		if got := s.localImage(c.image); got != c.want {
 			t.Errorf("template %q, image %q: got %v, want %v", c.template, c.image, got, c.want)
 		}
+	}
+}
+
+func TestNewerPostgresBuild(t *testing.T) {
+	s := &Server{cfg: Config{PostgresImage: "ghcr.io/o/servera-postgres:<major>-<version>", Version: "v0.1.0-rc.7"}}
+	cases := map[string]string{
+		"ghcr.io/o/servera-postgres:18-v0.1.0-rc.6@sha256:abc": "ghcr.io/o/servera-postgres:18-v0.1.0-rc.7",
+		"ghcr.io/o/servera-postgres:18-v0.1.0-rc.7@sha256:abc": "",
+		"ghcr.io/o/servera-postgres:17-v0.1.0-rc.5":            "ghcr.io/o/servera-postgres:17-v0.1.0-rc.7",
+		"postgres:18": "",
+		"ghcr.io/railwayapp-templates/postgres-ssl:18": "",
+		"": "",
+	}
+	for image, want := range cases {
+		if got := s.newerPostgresBuild(image); got != want {
+			t.Errorf("%q: got %q, want %q", image, got, want)
+		}
+	}
+	src := &Server{cfg: Config{PostgresImage: "servera/postgres:<major>-<version>", Version: "57a605f"}}
+	if got := src.newerPostgresBuild("servera/postgres:18-e93ed16"); got != "servera/postgres:18-57a605f" {
+		t.Errorf("built from source: got %q", got)
+	}
+	in := attentionInput{service: Service{Kind: "database", Template: "postgres"}, image: "ghcr.io/o/servera-postgres:18-v0.1.0-rc.6@sha256:abc", newerBuild: "ghcr.io/o/servera-postgres:18-v0.1.0-rc.7", now: time.Now()}
+	if a := databaseImageAttention(in); len(a) == 0 || a[0].Title != "A newer build of PostgreSQL 18 is available" {
+		t.Errorf("attention: %+v", a)
 	}
 }

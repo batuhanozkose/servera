@@ -43,6 +43,10 @@ type attentionInput struct {
 	// image is what the service runs now (tag@digest), update a newer image of its tag (ADR 0029).
 	image  string
 	update *ImageUpdate
+	// newerBuild: Servera's PostgreSQL image of this Servera version, when the database runs an
+	// older release's build of the same major (ADR 0027); the registry check never sees it, since
+	// each release's build has a tag of its own.
+	newerBuild string
 }
 
 // rebuildWait is how long a switched rebuild may keep the previous data before it is listed: the
@@ -143,6 +147,12 @@ func databaseImageAttention(in attentionInput) []Attention {
 	if tag == "" {
 		return nil
 	}
+	if in.newerBuild != "" {
+		major, _, _ := strings.Cut(imageTag(in.newerBuild), "-")
+		out = append(out, Attention{Kind: "database", Title: "A newer build of PostgreSQL " + major + " is available",
+			Detail: "This version of Servera brings it: usually security and bug fixes, and newer extensions. Update it from Settings → Database; the database restarts for a few seconds.",
+			Tab:    "settings", Section: "database"})
+	}
 	u := in.update
 	if digest == "" && u != nil && u.Image == tag {
 		digest = u.CurrentDigest // deployed before digests were recorded: what its node said it runs
@@ -173,6 +183,31 @@ func databaseImageAttention(in attentionInput) []Attention {
 		out = append(out, a)
 	}
 	return out
+}
+
+// imageTag is a reference's tag: "18-v0.1.0" for "ghcr.io/o/servera-postgres:18-v0.1.0@sha256:…".
+func imageTag(ref string) string {
+	name := imageName(ref)
+	if r := imageRepo(name); len(r) < len(name) {
+		return name[len(r)+1:]
+	}
+	return ""
+}
+
+// newerPostgresBuild is Servera's PostgreSQL image of this release for a database that runs an
+// older release's build of the same major, else "".
+func (s *Server) newerPostgresBuild(image string) string {
+	if image == "" || !serveraPostgres(image) {
+		return ""
+	}
+	major, _, ok := strings.Cut(imageTag(image), "-")
+	if !ok || major == "" {
+		return ""
+	}
+	if now := s.postgresImage(major); imageName(now) != imageName(image) {
+		return now
+	}
+	return ""
 }
 
 // imageRelease is the catalog engine and release a database image's tag names: postgres:17 and
