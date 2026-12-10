@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileJson, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileJson, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
@@ -24,7 +24,12 @@ export function MongoData({ serviceId, envId, canEdit }: { serviceId: string; en
     queryKey: ['service', serviceId, envId, 'db', 'tables'],
     queryFn: () => api.dbTables(serviceId, envId),
   })
-  const [chosen, setChosen] = useState<string>()
+  const [chosen, setChosenState] = useState<string>()
+  // Query runs on the database being browsed.
+  const setChosen = (t: string) => {
+    setChosenState(t)
+    localStorage.setItem(`servera.query-db.${serviceId}.${envId}`, t.split('.')[0])
+  }
   const list = tables.data ?? []
   const table = chosen ?? (list[0] ? `${list[0].schema}.${list[0].name}` : undefined)
 
@@ -54,11 +59,13 @@ function Documents({ serviceId, envId, table, canEdit, meta }: { serviceId: stri
   const [skip, setSkip] = useState(0)
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState('')
+  const [sortDraft, setSortDraft] = useState('')
+  const [sort, setSort] = useState('')
   const [adding, setAdding] = useState(false)
-  const key = ['service', serviceId, envId, 'db', 'documents', table, filter, skip] as const
+  const key = ['service', serviceId, envId, 'db', 'documents', table, filter, sort, skip] as const
   const page = useQuery({
     queryKey: key,
-    queryFn: () => api.dbDocuments(serviceId, envId, { table, filter: filter || undefined, skip, limit: PAGE }),
+    queryFn: () => api.dbDocuments(serviceId, envId, { table, filter: filter || undefined, sort: sort || undefined, skip, limit: PAGE }),
     placeholderData: keepPreviousData,
     meta: { silent: true },
   })
@@ -94,6 +101,7 @@ function Documents({ serviceId, envId, table, canEdit, meta }: { serviceId: stri
           e.preventDefault()
           setSkip(0)
           setFilter(draft.trim())
+          setSort(sortDraft.trim())
         }}
       >
         <label className="relative min-w-0 flex-1">
@@ -107,12 +115,23 @@ function Documents({ serviceId, envId, table, canEdit, meta }: { serviceId: stri
             className="h-9 w-full rounded-[10px] bg-surface-2 pr-3 pl-9 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/40"
           />
         </label>
-        {filter && (
+        <input
+          value={sortDraft}
+          onChange={(e) => setSortDraft(e.target.value)}
+          spellCheck={false}
+          aria-label="Sort"
+          placeholder="Sort, e.g. { _id: -1 }"
+          title="Newest first: { _id: -1 }"
+          className="h-9 w-44 rounded-[10px] bg-surface-2 px-3 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/40"
+        />
+        {(filter || sort) && (
           <IconButton
-            label="Clear the filter"
+            label="Clear the filter and sort"
             onClick={() => {
               setDraft('')
               setFilter('')
+              setSortDraft('')
+              setSort('')
               setSkip(0)
             }}
           >
@@ -199,6 +218,7 @@ export function DocumentCard({
 }) {
   const [editing, setEditing] = useState<string>()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [expand, setExpand] = useState<'auto' | 'all' | 'none'>('auto')
   const tooLarge = typeof doc.$serveraTooLarge === 'number' ? (doc.$serveraTooLarge as number) : null
   const id = JSON.stringify(doc._id)
   const remove = useMutation({
@@ -238,8 +258,14 @@ export function DocumentCard({
   return (
     <div className="group rounded-[14px] bg-surface-2/60 shadow-[inset_0_0_0_1px_var(--border)]">
       <div className="flex items-center gap-2 border-b border-border py-1.5 pr-2 pl-4">
-        <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-muted">_id: {shellText(doc._id)}</code>
-        <span className="flex items-center gap-0.5 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <code className="min-w-0 truncate font-mono text-[12px] text-fg-muted">_id: {shellText(doc._id)}</code>
+        <CopyButton value={idText(doc._id)} label="Copy the _id" />
+        <span className="ml-auto flex items-center gap-0.5 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          {full && (
+            <IconButton size="sm" label={expand === 'all' ? 'Collapse all' : 'Expand all'} onClick={() => setExpand(expand === 'all' ? 'none' : 'all')}>
+              {expand === 'all' ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}
+            </IconButton>
+          )}
           {full && <CopyButton value={JSON.stringify(full, null, 2)} label="Copy as JSON" />}
           {editable && full && (
             <IconButton size="sm" label="Edit" onClick={() => setEditing(JSON.stringify(full, null, 2))}>
@@ -254,7 +280,7 @@ export function DocumentCard({
         </span>
       </div>
       {full ? (
-        <JsonTree value={omitId(full)} className="py-2 pr-4 pl-2" />
+        <JsonTree key={expand} expand={expand} value={omitId(full)} className="py-2 pr-4 pl-2" />
       ) : (
         <div className="flex items-center gap-3 px-4 py-3 text-[12.5px] text-fg-muted">
           Too large to list ({Math.round((tooLarge ?? 0) / 1024)} KB).
@@ -275,6 +301,13 @@ export function DocumentCard({
       />
     </div>
   )
+}
+
+/** An _id as one pastes it: an ObjectId's hex, a string as it is, anything else as Extended JSON. */
+function idText(id: unknown): string {
+  if (typeof id === 'string') return id
+  if (id && typeof id === 'object' && '$oid' in id) return String((id as { $oid: unknown }).$oid)
+  return JSON.stringify(id)
 }
 
 function omitId(d: MongoDocument): MongoDocument {

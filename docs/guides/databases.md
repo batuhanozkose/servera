@@ -195,9 +195,11 @@ as its row, and a change that no longer finds one rolls the whole batch back.
 database, with their document counts. The chosen collection shows 20 documents a page as cards, in
 the shell's notation (`ObjectId("…")`, `ISODate("…")`, `NumberDecimal("…")`), each a tree: objects
 and arrays open and close (the first two levels start open, a longer one closed with how many it
-holds), short lists of plain values stay on one line, and values are coloured by kind. Query
-results read the same way. **Filter** takes a
-filter the way the shell does (`{ status: "paid", total: { $gt: 10 } }`). **+ Document** inserts one,
+holds), short lists of plain values stay on one line, a long text shows its start until **Show all**,
+and values are coloured by kind; a card opens or closes every level at once and copies its `_id` (an
+ObjectId's hex). Query results read the same way, and Query runs on the database being browsed. **Filter** takes a
+filter the way the shell does (`{ status: "paid", total: { $gt: 10 } }`) and **Sort** a sort
+(`{ _id: -1 }` for the newest first). **+ Document** inserts one,
 and each card has **Edit** and **Delete**. Editing is Extended JSON (`{"$oid": "…"}`,
 `{"$date": "…"}`), the form MongoDB reads back exactly; a document keeps its `_id`. A document
 larger than 256 KB shows its `_id` and opens in full on request. Views are read-only.

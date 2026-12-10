@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { isObject, wrapperParts } from './shell'
 
@@ -10,17 +10,24 @@ const BARE_KEY = /^[A-Za-z_$][\w$]*$/
  * (strings, numbers, true/false/null, typed values such as ObjectId("…")), in the shell's notation.
  * The first levels open; deeper or long ones start closed and say what they hold.
  */
-export function JsonTree({ value, className }: { value: unknown; className?: string }) {
+// How a tree opens: by depth and size, or every level open or closed (Expand All, Collapse All).
+type Expand = 'auto' | 'all' | 'none'
+const ExpandContext = createContext<Expand>('auto')
+
+/** Change `expand` together with the tree's key: nodes read it when they first render. */
+export function JsonTree({ value, className, expand = 'auto' }: { value: unknown; className?: string; expand?: Expand }) {
   return (
-    <div className={cn('font-mono text-[12.5px] leading-[1.65]', className)}>
-      {isObject(value) && !wrapperParts(value) ? (
-        <Entries value={value} depth={0} />
-      ) : Array.isArray(value) ? (
-        <Entries value={value} depth={0} />
-      ) : (
-        <Leaf value={value} />
-      )}
-    </div>
+    <ExpandContext.Provider value={expand}>
+      <div className={cn('font-mono text-[12.5px] leading-[1.65]', className)}>
+        {isObject(value) && !wrapperParts(value) ? (
+          <Entries value={value} depth={0} />
+        ) : Array.isArray(value) ? (
+          <Entries value={value} depth={0} />
+        ) : (
+          <Leaf value={value} />
+        )}
+      </div>
+    </ExpandContext.Provider>
   )
 }
 
@@ -55,7 +62,8 @@ function Node({ name, index, value, depth }: { name: string; index: boolean; val
   const nested = ((isObject(value) && !wrapperParts(value)) || Array.isArray(value)) && !shortList(value)
   const size = nested ? (Array.isArray(value) ? value.length : Object.keys(value as object).length) : 0
   // Open the first two levels unless they are long; deeper ones open on demand.
-  const [open, setOpen] = useState(depth < 2 && size <= 25)
+  const expand = useContext(ExpandContext)
+  const [open, setOpen] = useState(expand === 'all' || (expand === 'auto' && depth < 2 && size <= 25))
   if (!nested) {
     return (
       <li className="flex min-w-0 gap-1.5 pl-[18px]">
@@ -107,7 +115,7 @@ function Leaf({ value }: { value: unknown }): ReactNode {
   if (value === null || value === undefined) return <span className="text-[var(--syntax-literal)]">null</span>
   if (typeof value === 'boolean') return <span className="text-[var(--syntax-literal)]">{String(value)}</span>
   if (typeof value === 'number') return <span className="text-[var(--syntax-number)]">{String(value)}</span>
-  if (typeof value === 'string') return <span className="text-[var(--syntax-string)]">{JSON.stringify(value)}</span>
+  if (typeof value === 'string') return value.length > LONG_TEXT ? <LongText value={value} /> : <span className="text-[var(--syntax-string)]">{JSON.stringify(value)}</span>
   if (isObject(value)) {
     const w = wrapperParts(value)
     if (w) {
@@ -138,4 +146,19 @@ function Leaf({ value }: { value: unknown }): ReactNode {
     )
   }
   return <span>{JSON.stringify(value)}</span>
+}
+
+const LONG_TEXT = 280
+
+/** A long text shows its start, and all of it on request: one value should not fill the screen. */
+function LongText({ value }: { value: string }) {
+  const [all, setAll] = useState(false)
+  return (
+    <span>
+      <span className="text-[var(--syntax-string)]">{all ? JSON.stringify(value) : `${JSON.stringify(value.slice(0, LONG_TEXT)).slice(0, -1)}…`}</span>{' '}
+      <button type="button" onClick={() => setAll(!all)} className="font-sans text-[11.5px] text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+        {all ? 'Show less' : `Show all ${value.length.toLocaleString('en-US')} characters`}
+      </button>
+    </span>
+  )
 }
