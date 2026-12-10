@@ -1,6 +1,7 @@
 # 0033. Automatic takeover of a Postgres database, decided by a majority
 
-- **Status:** Accepted (2026-12-10); built as a beta (2026-12-10), real-server tests open
+- **Status:** Accepted (2026-12-10); built as a beta (2026-12-10); tested on real servers
+  (2026-12-10, section 5e); the 72-hour run open
 - **Date:** 2026-12-10
 
 ## Context
@@ -325,6 +326,44 @@ through the database's name:
 - The agents get a server-to-server port on the mesh, authenticated with the installation's
   credentials.
 
+### 5e. Measured on real servers
+
+`scripts/takeover-real-test.sh`, three servers of three providers in three countries: the control
+plane's in Frankfurt (2 vCPU, 4 GB), which also ran the standby; the database's in Helsinki (2 vCPU,
+4 GB); a witness in Amsterdam (1 vCPU, 1 GB, joined with `--witness`, with the installer's ufw
+active). Round trips over the mesh: 9 to 37 ms. A writer with a replica on each of the two first
+servers wrote a row every 100 ms through the database's name, with TCP keepalives as an application
+should set them.
+
+A power cut is a reboot through sysrq (no sync, no unmount) after which the server stays cut off
+from the others for 90 s, set up at boot before Docker: a cloud VM is back in about 20 s, sooner
+than a takeover is decided, so a plain reboot tested a blip and not a lost server. Cuts are the
+server's own iptables, not the provider's firewall; the power was not cut through the providers'
+APIs, as section "How it is tested" planned: the test needs no provider account.
+
+Three runs in a row, each of every step, on the same code:
+
+| Step | Result |
+|---|---|
+| on | `sync` once the standby caught up; a commit waits 36 to 39 ms for the standby across the WAN |
+| the witness rebooted | no takeover |
+| the standby's server, and the control plane's, cut off | the database committed alone after 17 to 18 s, with no control plane; back to `sync` once healed |
+| power cut on the database's server | taken over after 32 to 33 s; the writer wrote again after 37 to 38 s; all acknowledged commits there (1,222, 1,249, 1,285); the old server kept its database stopped |
+| the database's server cut off, running | it stopped its database after 14 to 15 s; taken over; all rows there; it kept it stopped once healed |
+| the agent of a primary restarted | no takeover |
+
+Getting there, the real servers found what the dev stack could not, all fixed and in the changelog:
+the agent's own traffic left for the mesh with its container's address (the installer's Docker pool
+lies inside the range kept unmasqueraded), so the voters never heard each other and the guard
+stopped the database for want of a majority, as it should; a cancelled request closed the agent's
+whole connection; a nested read lock froze the control plane when an agent connected in between;
+a send to a server that lost power held its caller for the write timeout; the address of ADR 0028
+never forgot connections to a target that went away; a replaced agent connection marked its node
+offline; and the dashboard showed a stale register reading as current. One run found the control
+plane refusing a takeover: the database had gone alone during a cut the test had just healed, and
+the test, fooled by that stale reading, cut the power before the standby caught up. That refusal is
+the rule of section 1 at work.
+
 ## How it is tested (before it is called done)
 
 1. The TLA+ models (section 5), in CI.
@@ -336,6 +375,8 @@ through the database's name:
    mid-takeover, for hours, while long-running clients write numbered rows; a checker verifies
    that every acknowledged row is there and that no row was acknowledged by two primaries.
 4. **Real servers**: three cloud servers in three data centres (and two plus a witness), with hard
-   power-offs through the provider's API, partitions through its firewall, and reboots.
+   power-offs through the provider's API, partitions through its firewall, and reboots. Done
+   (section 5e) with two servers and a witness, power cuts by sysrq and a cut at boot, partitions
+   by the servers' own iptables.
 5. **72 hours** under load with the nemesis on real servers, then a first release where automatic
    takeover is a beta the person turns on, before it becomes the default.
