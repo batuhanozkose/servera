@@ -10,6 +10,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage, isApiError } from '@/lib/api'
 import { bytes, relativeTime } from '@/lib/format'
+import { useDeploy } from '@/lib/queries'
 import type { ServicePanelContext } from './ServicePanel'
 
 /** S3 bucket of a bucket service in the current environment: endpoint, usage and credentials. */
@@ -17,6 +18,7 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
   const { service } = ctx.node
   const envId = ctx.environment.id
   const qc = useQueryClient()
+  const create = useDeploy(ctx.projectId, envId)
   const [reveal, setReveal] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const key = ['service', service.id, envId, 'bucket']
@@ -56,8 +58,16 @@ export function BucketTab({ ctx }: { ctx: ServicePanelContext }) {
   if (bucket.isError) {
     if (isApiError(bucket.error) && bucket.error.status === 404) {
       return (
-        <div className="px-7 py-6 text-[13px] text-fg-muted">
-          This bucket is not created in {ctx.environment.name} yet. Deploy it to create its bucket and credentials.
+        <div className="flex flex-col items-start gap-3 px-7 py-6">
+          <p className="text-[13.5px] text-fg-muted">This bucket is not created in {ctx.environment.name} yet.</p>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={create.isPending}
+            onClick={() => create.mutate(ctx.node.service.id, { onSuccess: () => toast.success('Creating the bucket') })}
+          >
+            Create Bucket
+          </Button>
         </div>
       )
     }

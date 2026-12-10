@@ -113,6 +113,9 @@ function useDeploymentActions(ctx: ServicePanelContext) {
   const serviceId = ctx.node.service.id
   return {
     deploy,
+    // The newest commit of the branch, or the newest image of the tag: what a push would deploy.
+    deployLatest: () => deploy.mutate(serviceId, { onSuccess: () => toast.success(`Deploying the latest ${ctx.node.config.source.type === 'image' ? 'image' : 'commit'}`) }),
+    sourceType: ctx.node.config.source.type,
     redeploy: (d: Deployment, rollback: boolean) =>
       redeploy.mutate({ id: d.id, rollback, serviceId }, { onSuccess: () => toast.success(rollback ? 'Rolling back' : 'Redeploying') }),
     cancel: (d: Deployment, onDone?: () => void) =>
@@ -156,6 +159,11 @@ function DeploymentMenu({ d, isLive, actions, onOpen }: { d: Deployment; isLive:
               </MenuItem>
               <MenuSeparator />
             </>
+          )}
+          {isLive && actions.sourceType && (
+            <MenuItem icon={<Rocket />} onSelect={actions.deployLatest}>
+              {actions.sourceType === 'image' ? 'Deploy Latest Image' : 'Deploy Latest Commit'}
+            </MenuItem>
           )}
           {!isInProgress(d.status) && (
             <MenuItem icon={<RotateCcw />} onSelect={() => actions.redeploy(d, false)}>

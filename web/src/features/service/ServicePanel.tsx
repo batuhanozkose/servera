@@ -1,10 +1,9 @@
 import * as RT from '@radix-ui/react-tabs'
-import { ExternalLink, Rocket, X } from 'lucide-react'
+import { ExternalLink, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { ServiceTab } from '@/app/router'
 import { ServiceIcon } from '@/components/ServiceIcon'
-import { Button } from '@/components/ui/Button'
 import { TabsContent, TabsRoot } from '@/components/ui/Tabs'
 import { cn } from '@/lib/cn'
 import { isTypingTarget } from '@/lib/platform'
@@ -123,7 +122,6 @@ export function ServicePanel({
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const canDeploy = Boolean(config.source.type) || isBucket
   const runDeploy = () =>
     deploy.mutate(service.id, {
       onSuccess: () => {
@@ -167,25 +165,13 @@ export function ServicePanel({
             )}
           </div>
         </div>
-        {canDeploy && (
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Rocket className="size-3.5" />}
-            loading={deploy.isPending}
-            onClick={runDeploy}
-            title={isBucket ? 'Create the bucket in this environment if it is missing' : 'Build and deploy the latest source'}
-          >
-            Deploy
-          </Button>
-        )}
         <button
           type="button"
           aria-label="Close (Esc)"
           onClick={onClose}
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+          className="-mr-1.5 inline-flex size-9 shrink-0 items-center justify-center text-fg-muted transition-colors hover:text-fg"
         >
-          <X className="size-3.5" />
+          <X className="size-6 stroke-[1.75]" />
         </button>
       </header>
 

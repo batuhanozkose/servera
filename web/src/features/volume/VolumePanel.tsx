@@ -89,9 +89,9 @@ export function VolumePanel({
           type="button"
           aria-label="Close (Esc)"
           onClick={onClose}
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+          className="-mr-1.5 inline-flex size-9 shrink-0 items-center justify-center text-fg-muted transition-colors hover:text-fg"
         >
-          <X className="size-3.5" />
+          <X className="size-6 stroke-[1.75]" />
         </button>
       </header>
       <TabsRoot value={tab} onValueChange={(v) => setTab(v as 'metrics' | 'settings')} className="flex min-h-0 flex-1 flex-col">

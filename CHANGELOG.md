@@ -28,6 +28,10 @@ How to write an entry:
   (or typed as owner/name for a public one), and the branch from the repository's branches; both
   were typed by hand. The repository reads as a card with Change and Disconnect, and the branch
   shares one with deploying on push, turned on and off there.
+- **The service sheet's header** has no Deploy button: pending changes are deployed from the bar
+  that lists them, the live deployment is redeployed from Overview, and the newest commit or image is
+  deployed from the live deployment's menu (Deploy Latest Commit, Deploy Latest Image). A bucket not
+  created yet has its own Create Bucket. Close is a larger cross with no plate.
 - **Overview:** the addresses read like Networking's (whether the private name answers yet and the
   short names it also answers to; a TCP proxy as `host:port → :port`), and Recent deploys are the
   same cards as Deployments, with the reason a deployment failed. An idle service's CPU axis no
