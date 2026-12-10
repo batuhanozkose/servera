@@ -24,6 +24,10 @@ How to write an entry:
 - **Image:** a database's image is one card, its name and what it is, with a newer image or build
   shown under it in blue with **Update**, for Servera's PostgreSQL image and for images from a
   registry alike.
+- **Deployments:** each deployment in History is a card of its own. A deployment from GitHub shows
+  its commit's author, with their avatar and GitHub's mark (from the push, or from a GitHub private
+  commit address); one from an image shows the service's logo. Icons no longer sit on a plate, in
+  the service sheet's header and everywhere else.
 - **A volume's own sheet.** The strip under a service's card opens its volume: its usage over an
   hour, 6 hours, a day or a week, the server's disk it grows into, where it is mounted, which
   server keeps it, and, for an app's volume, Delete. Settings → Storage opens it too.

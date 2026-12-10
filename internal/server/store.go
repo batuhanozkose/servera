@@ -167,7 +167,11 @@ type DeploymentSource struct {
 	Branch  string `json:"branch,omitempty"`
 	Commit  string `json:"commit,omitempty"`
 	Message string `json:"message,omitempty"`
-	Image   string `json:"image,omitempty"`
+	// The commit's author: their name, and their GitHub login when known (a push says it; a GitHub
+	// noreply address holds it), for the avatar beside the deployment.
+	AuthorName  string `json:"authorName,omitempty"`
+	AuthorLogin string `json:"authorLogin,omitempty"`
+	Image       string `json:"image,omitempty"`
 	// Digest is the registry digest the image ran by (ADR 0029); a deployment that repeats this
 	// one runs the same.
 	Digest string `json:"digest,omitempty"`

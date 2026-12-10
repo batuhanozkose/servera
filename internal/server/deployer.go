@@ -331,7 +331,12 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 			return
 		}
 		dep.Image = res.Image
-		dep.Source = DeploymentSource{Repo: cfg.Source.Repo, Branch: cfg.Source.Branch, Commit: res.Commit, Message: res.Message}
+		login := dep.Source.AuthorLogin // from the push, when one started it
+		if login == "" || dep.Source.Commit != res.Commit {
+			login = githubLogin(res.AuthorEmail)
+		}
+		dep.Source = DeploymentSource{Repo: cfg.Source.Repo, Branch: cfg.Source.Branch, Commit: res.Commit, Message: res.Message,
+			AuthorName: res.AuthorName, AuthorLogin: login}
 		if !d.applyCodeConfig(ctx, &dep, &cfg, res.CodeConfig) {
 			return
 		}

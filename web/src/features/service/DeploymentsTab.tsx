@@ -2,7 +2,7 @@ import * as RT from '@radix-ui/react-tabs'
 import { ArrowLeft, Ban, Container, Ellipsis, ExternalLink, Globe, RotateCcw, Rocket, ScrollText, Server, Square, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { GitHubMark } from '@/components/ServiceIcon'
+import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CodeBlock } from '@/components/ui/CopyField'
@@ -19,7 +19,7 @@ import { useDeploymentLogs } from '@/lib/logStreams'
 import { useCancelDeployment, useDeploy, useDeployments, useNodes, useRedeploy } from '@/lib/queries'
 import { deploymentStatusInfo, isInProgress } from '@/lib/status'
 import { triggerName } from '@/lib/triggers'
-import type { Deployment, DeploymentStatus } from '@/lib/types'
+import type { Deployment, DeploymentStatus, Service } from '@/lib/types'
 import { LogViewer, type LogEntry } from './LogViewer'
 import type { ServicePanelContext } from './ServicePanel'
 
@@ -63,8 +63,40 @@ function sourceOf(d: Deployment) {
     sha: d.source.commit ? shortSha(d.source.commit) : '',
     commitUrl: github && d.source.commit ? `https://github.com/${github}/commit/${d.source.commit}` : '',
     image: !d.source.commit ? image : '',
-    icon: d.source.commit || repo ? <GitHubMark className="size-4" /> : <Container className="size-4" />,
+    fromRepo: !!(d.source.commit || repo),
   }
+}
+
+/**
+ * Where a deployment came from, with no plate behind it: the commit's author with GitHub's mark on
+ * their avatar, GitHub's mark alone when the author is not known, or the service's own logo for
+ * an image.
+ */
+function SourceMark({ d, service, className }: { d: Deployment; service?: Pick<Service, 'template' | 'icon' | 'kind'>; className?: string }) {
+  const src = sourceOf(d)
+  const [broken, setBroken] = useState(false)
+  if (src.fromRepo) {
+    const login = d.source.authorLogin
+    if (login && !broken) {
+      return (
+        <span className={cn('relative inline-flex size-9 shrink-0', className)} title={d.source.authorName || login}>
+          <img
+            src={`https://github.com/${encodeURIComponent(login)}.png?size=72`}
+            alt=""
+            draggable={false}
+            onError={() => setBroken(true)}
+            className="size-9 rounded-full object-cover"
+          />
+          <span className="absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full bg-surface text-fg ring-2 ring-surface">
+            <GitHubMark className="size-[15px]" />
+          </span>
+        </span>
+      )
+    }
+    return <GitHubMark className={cn('size-8 shrink-0 text-fg', className)} />
+  }
+  if (service) return <ServiceIcon service={service} source={d.config.source} className={className} />
+  return <Container className={cn('size-7 shrink-0 text-fg-muted', className)} />
 }
 
 function took(from: string | null | undefined, to: string | null | undefined): string {
@@ -241,9 +273,9 @@ export function DeploymentsTab({ ctx, onOpen }: { ctx: ServicePanelContext; onOp
       )}
 
       {inFlight.map((d) => (
-        <DeploymentCard key={d.id} d={d} isLive={false} actions={actions} onOpen={() => onOpen(d.id)} />
+        <DeploymentCard key={d.id} d={d} service={service} isLive={false} actions={actions} onOpen={() => onOpen(d.id)} />
       ))}
-      {live && <DeploymentCard d={live} isLive actions={actions} onOpen={() => onOpen(live.id)} />}
+      {live && <DeploymentCard d={live} service={service} isLive actions={actions} onOpen={() => onOpen(live.id)} />}
 
       {history.length > 0 && (
         <section className="mt-4">
@@ -259,11 +291,13 @@ export function DeploymentsTab({ ctx, onOpen }: { ctx: ServicePanelContext; onOp
               </button>
             )}
           </div>
-          <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50">
+          <ul className="flex flex-col gap-2.5">
             {shownHistory.map((d) => (
-              <HistoryRow key={d.id} d={d} actions={actions} onOpen={() => onOpen(d.id)} />
+              <HistoryRow key={d.id} d={d} service={service} actions={actions} onOpen={() => onOpen(d.id)} />
             ))}
-            {shownHistory.length === 0 && <li className="px-5 py-6 text-center text-[13px] text-fg-muted">Only removed deployments</li>}
+            {shownHistory.length === 0 && (
+              <li className="rounded-[16px] bg-surface-2/50 px-5 py-6 text-center text-[13px] text-fg-muted">Only removed deployments</li>
+            )}
           </ul>
         </section>
       )}
@@ -279,6 +313,12 @@ function Meta({ d }: { d: Deployment }) {
       {src.sha && src.branch && <span aria-hidden>·</span>}
       {src.branch && <span>{src.branch}</span>}
       {(src.sha || src.branch) && <span aria-hidden>·</span>}
+      {d.source.authorName && (
+        <>
+          <span className="text-fg">{d.source.authorName}</span>
+          <span aria-hidden>·</span>
+        </>
+      )}
       <time dateTime={d.createdAt} title={absoluteTime(d.createdAt)}>
         {relativeTime(d.createdAt)}
       </time>
@@ -287,7 +327,19 @@ function Meta({ d }: { d: Deployment }) {
   )
 }
 
-function DeploymentCard({ d, isLive, actions, onOpen }: { d: Deployment; isLive: boolean; actions: Actions; onOpen: () => void }) {
+function DeploymentCard({
+  d,
+  service,
+  isLive,
+  actions,
+  onOpen,
+}: {
+  d: Deployment
+  service: Pick<Service, 'template' | 'icon' | 'kind'>
+  isLive: boolean
+  actions: Actions
+  onOpen: () => void
+}) {
   const src = sourceOf(d)
   const failedDetail = d.statusDetail && (d.status === 'failed' || d.status === 'crashed')
   const footer = isLive
@@ -307,13 +359,22 @@ function DeploymentCard({ d, isLive, actions, onOpen }: { d: Deployment; isLive:
       )}
     >
       <div className="flex items-center gap-3.5 px-5 py-4">
-        <StatusPill status={d.status} />
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-fg">{src.icon}</span>
+        <StatusPill status={d.status} className="w-[84px] justify-center" />
+        <SourceMark d={d} service={service} />
         <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
-          <p className="truncate text-[14.5px] font-medium">{src.title}</p>
+          <p className="truncate text-[15px] font-medium">{src.title}</p>
           <Meta d={d} />
         </button>
-        <Button size="sm" onClick={onOpen}>
+        {/* A hairline, no fill of its own: it sits on the card's colour. */}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onOpen}
+          className={cn(
+            'bg-transparent',
+            isLive && 'shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--success)_35%,transparent)] hover:bg-success-soft/40',
+          )}
+        >
           View Logs
         </Button>
         <DeploymentMenu d={d} isLive={isLive} actions={actions} />
@@ -327,13 +388,25 @@ function DeploymentCard({ d, isLive, actions, onOpen }: { d: Deployment; isLive:
   )
 }
 
-function HistoryRow({ d, actions, onOpen }: { d: Deployment; actions: Actions; onOpen: () => void }) {
+function HistoryRow({
+  d,
+  service,
+  actions,
+  onOpen,
+}: {
+  d: Deployment
+  service: Pick<Service, 'template' | 'icon' | 'kind'>
+  actions: Actions
+  onOpen: () => void
+}) {
   const src = sourceOf(d)
+  // Each deployment a card of its own, on a hairline: one is told from the next at a glance.
   return (
-    <li className="group flex items-center gap-3.5 px-5 py-3 transition-colors hover:bg-surface-3/40">
-      <StatusPill status={d.status} className="w-[88px] justify-center" />
+    <li className="group flex items-center gap-3.5 rounded-[16px] bg-surface-2/70 px-5 py-3.5 shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-surface-2 hover:shadow-[inset_0_0_0_1px_var(--border-strong)]">
+      <StatusPill status={d.status} className="w-[84px] justify-center" />
+      <SourceMark d={d} service={service} />
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
-        <p className="truncate text-[14px]">{src.title}</p>
+        <p className="truncate text-[14.5px] font-medium">{src.title}</p>
         <Meta d={d} />
         {d.statusDetail && (d.status === 'failed' || d.status === 'crashed') && (
           <p className="mt-0.5 truncate text-[12.5px] text-danger">{d.statusDetail}</p>
@@ -473,7 +546,7 @@ export function DeploymentSheet({
           </RT.List>
           <div className="min-h-0 flex-1 overflow-hidden">
             <TabsContent value="details" className="h-full overflow-y-auto focus:outline-none">
-              {d ? <DeploymentDetails d={d} onLogs={() => setTab(defaultTab(d) === 'details' ? 'deploy' : defaultTab(d))} /> : <div className="p-7"><SkeletonRows rows={4} /></div>}
+              {d ? <DeploymentDetails d={d} service={ctx.node.service} onLogs={() => setTab(defaultTab(d) === 'details' ? 'deploy' : defaultTab(d))} /> : <div className="p-7"><SkeletonRows rows={4} /></div>}
             </TabsContent>
             <TabsContent value="build" className="flex h-full flex-col px-7 pt-5 pb-5 focus:outline-none">
               <LogViewer
@@ -516,7 +589,7 @@ function LogStatus({ text, count, took }: { text: string; count: number; took?: 
 const builderName: Record<string, string> = { railpack: 'Railpack', dockerfile: 'Dockerfile', '': 'Automatic' }
 const restartName: Record<string, string> = { 'on-failure': 'On failure', always: 'Always', never: 'Never', '': 'On failure' }
 
-function DeploymentDetails({ d, onLogs }: { d: Deployment; onLogs: () => void }) {
+function DeploymentDetails({ d, service, onLogs }: { d: Deployment; service: Pick<Service, 'template' | 'icon' | 'kind'>; onLogs: () => void }) {
   const [code, setCode] = useState(false)
   const src = sourceOf(d)
   const info = deploymentStatusInfo(d.status)
@@ -605,7 +678,7 @@ function DeploymentDetails({ d, onLogs }: { d: Deployment; onLogs: () => void })
       <section>
         <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Source</h3>
         <div className="flex items-start gap-3.5 rounded-[16px] bg-surface-2/50 px-5 py-4">
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-3">{src.icon}</span>
+          <SourceMark d={d} service={service} className="mt-0.5" />
           <div className="min-w-0 flex-1">
             <p className="text-[14px] leading-snug font-medium break-words">{d.source.message?.split('\n')[0] || src.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-fg-muted">

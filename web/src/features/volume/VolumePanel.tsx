@@ -68,9 +68,7 @@ export function VolumePanel({
       className="absolute top-3 right-3 bottom-3 z-40 flex w-[clamp(560px,58vw,1040px)] flex-col overflow-hidden rounded-[22px] bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45),0_0_0_0.5px_var(--border-strong)] animate-slide-in"
     >
       <header className="flex items-center gap-3.5 px-7 pt-6 pb-4">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-surface-2 text-fg-muted">
-          <HardDrive className="size-5" />
-        </span>
+        <HardDrive className="size-10 shrink-0 stroke-[1.5] text-fg" aria-hidden />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[22px] leading-tight font-bold tracking-tight">{volume.name}</h2>
           <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">

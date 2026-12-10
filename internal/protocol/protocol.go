@@ -625,6 +625,9 @@ type BuildResult struct {
 	Commit string `json:"commit"`
 	// Message is the commit subject, shown in the deployment list.
 	Message string `json:"message"`
+	// The commit's author, as Git records it: the deployment list shows who changed what.
+	AuthorName  string `json:"authorName,omitempty"`
+	AuthorEmail string `json:"authorEmail,omitempty"`
 	// CodeConfig is the source's railway.json/railway.toml, if any; its deploy settings
 	// override the service's for this deployment.
 	CodeConfig *model.CodeConfig `json:"codeConfig,omitempty"`

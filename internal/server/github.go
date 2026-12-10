@@ -601,6 +601,9 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 		} `json:"repository"`
 		HeadCommit *struct {
 			Message string `json:"message"`
+			Author  struct {
+				Username string `json:"username"`
+			} `json:"author"`
 		} `json:"head_commit"`
 		Commits []struct {
 			Added    []string `json:"added"`
@@ -617,7 +620,11 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	for _, c := range ev.Commits {
 		changed = append(append(append(changed, c.Added...), c.Removed...), c.Modified...)
 	}
-	n, err := s.deployOnPush(r.Context(), ev.Repository.FullName, branch, ev.Repository.DefaultBranch, ev.After, changed)
+	login := ""
+	if ev.HeadCommit != nil && githubLoginRe.MatchString(ev.HeadCommit.Author.Username) {
+		login = ev.HeadCommit.Author.Username
+	}
+	n, err := s.deployOnPush(r.Context(), ev.Repository.FullName, branch, ev.Repository.DefaultBranch, ev.After, login, changed)
 	if err != nil {
 		s.log.Error("webhook deploy", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -626,11 +633,25 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"deployments": n})
 }
 
+// githubLoginRe is what GitHub allows in a login: the avatar's URL is made from it.
+var githubLoginRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
+
+// githubNoreplyRe is GitHub's private commit address: [id+]login@users.noreply.github.com.
+var githubNoreplyRe = regexp.MustCompile(`^(?:\d+\+)?([A-Za-z0-9-]{1,39})@users\.noreply\.github\.com$`)
+
+// githubLogin is the GitHub login a commit address names, when it is GitHub's private address.
+func githubLogin(email string) string {
+	if m := githubNoreplyRe.FindStringSubmatch(email); m != nil && githubLoginRe.MatchString(m[1]) {
+		return m[1]
+	}
+	return ""
+}
+
 // commitSHARe matches a full Git object id (SHA-1 or SHA-256).
 var commitSHARe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // deployOnPush queues deployments for auto-deploy services tracking repo@branch.
-func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBranch, commit string, changed []string) (int, error) {
+func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBranch, commit, authorLogin string, changed []string) (int, error) {
 	rows, err := s.store.db.Query(ctx, `SELECT si.service_id, si.environment_id, si.config FROM service_instances si
 		JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL
 		JOIN environments e ON e.id=si.environment_id AND e.deleted_at IS NULL
@@ -666,7 +687,7 @@ func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBran
 			continue
 		}
 		d := Deployment{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Trigger: "push", Config: in.Config,
-			Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: branch, Commit: commit}}
+			Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: branch, Commit: commit, AuthorLogin: authorLogin}}
 		if err := s.store.CreateDeployment(ctx, &d); err != nil {
 			return n, err
 		}

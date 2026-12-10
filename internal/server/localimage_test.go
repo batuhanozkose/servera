@@ -54,3 +54,17 @@ func TestNewerPostgresBuild(t *testing.T) {
 		t.Errorf("attention: %+v", a)
 	}
 }
+
+func TestGitHubLogin(t *testing.T) {
+	for email, want := range map[string]string{
+		"12345+octocat@users.noreply.github.com": "octocat",
+		"octo-cat@users.noreply.github.com":      "octo-cat",
+		"someone@example.com":                    "",
+		"evil/../x@users.noreply.github.com":     "",
+		"":                                       "",
+	} {
+		if got := githubLogin(email); got != want {
+			t.Errorf("%q: got %q, want %q", email, got, want)
+		}
+	}
+}

@@ -59,10 +59,11 @@ export function ServiceIcon({
   className?: string
 }) {
   const engine = engineInfo(service)
-  const box = size === 'sm' ? 'size-6 rounded-md' : size === 'lg' ? 'size-10 rounded-xl' : 'size-8 rounded-lg'
-  const glyph = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4'
-  // Logos carry their own colour and detail: they get more of the tile than a line glyph.
-  const logoSize = size === 'sm' ? 'size-[18px]' : size === 'lg' ? 'size-7' : 'size-[22px]'
+  // No tile behind the mark (experience.md, "Visual language"): the logo or glyph is the icon, and
+  // fills its box.
+  const box = size === 'sm' ? 'size-6' : size === 'lg' ? 'size-11' : 'size-8'
+  const glyph = size === 'sm' ? 'size-[18px]' : size === 'lg' ? 'size-9' : 'size-6'
+  const logoSize = size === 'sm' ? 'size-6' : size === 'lg' ? 'size-11' : 'size-8'
   let content
   const logo = logos[service.template] ?? logos[service.icon] ?? (source?.type === 'image' ? logoOfImage(source.image) : undefined)
   if (service.kind === 'bucket') {
@@ -81,7 +82,7 @@ export function ServiceIcon({
   return (
     <span
       aria-hidden
-      className={cn('inline-flex shrink-0 items-center justify-center bg-surface-3 text-fg', box, className)}
+      className={cn('inline-flex shrink-0 items-center justify-center text-fg', box, className)}
     >
       {content}
     </span>

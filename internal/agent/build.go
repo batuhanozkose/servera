@@ -59,6 +59,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 	defer os.RemoveAll(dir)
 
 	var commit, message string
+	var author gitAuthor
 	if req.ArchiveID != "" {
 		logf("system", "Fetching uploaded source")
 		n, err := b.fetchArchive(ctx, req.ArchiveID, req.ArchiveSHA256, dir)
@@ -69,7 +70,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 	} else {
 		logf("system", fmt.Sprintf("Cloning %s (%s)", redactURL(req.RepoURL), firstNonEmpty(req.Commit, req.Branch, "default branch")))
 		var err error
-		commit, message, err = gitCheckout(ctx, dir, req, logf)
+		commit, message, author, err = gitCheckout(ctx, dir, req, logf)
 		if err != nil {
 			return nil, err
 		}
@@ -274,12 +275,14 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 		return nil, fmt.Errorf("load image into docker: %w", err)
 	}
 	logf("system", "Image built: "+req.Image)
-	return &protocol.BuildResult{Image: req.Image, Commit: commit, Message: message, CodeConfig: codeCfg}, nil
+	return &protocol.BuildResult{Image: req.Image, Commit: commit, Message: message, AuthorName: author.name, AuthorEmail: author.email, CodeConfig: codeCfg}, nil
 }
 
 // gitCheckout fetches exactly one commit with depth 1. Credentials are passed in an
 // HTTP header for this command only and never written to disk or the remote URL.
-func gitCheckout(ctx context.Context, dir string, req protocol.BuildRequest, logf LogFunc) (string, string, error) {
+type gitAuthor struct{ name, email string }
+
+func gitCheckout(ctx context.Context, dir string, req protocol.BuildRequest, logf LogFunc) (string, string, gitAuthor, error) {
 	auth := gitAuthArgs(req)
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append(auth, args...)...)
@@ -294,35 +297,39 @@ func gitCheckout(ctx context.Context, dir string, req protocol.BuildRequest, log
 		return strings.TrimSpace(out.String()), nil
 	}
 	if _, err := run("init", "-q"); err != nil {
-		return "", "", err
+		return "", "", gitAuthor{}, err
 	}
 	if _, err := run("remote", "add", "origin", req.RepoURL); err != nil {
-		return "", "", err
+		return "", "", gitAuthor{}, err
 	}
 	ref := firstNonEmpty(req.Commit, req.Branch, "HEAD")
 	if _, err := run("fetch", "-q", "--depth", "1", "origin", ref); err != nil {
 		msg := err.Error()
 		switch {
 		case strings.Contains(msg, "could not read Username"), strings.Contains(msg, "Authentication failed"), strings.Contains(msg, "Repository not found"):
-			return "", "", fmt.Errorf("cannot access %s: the repository is private or does not exist. Give Servera read access (SERVERA_GITHUB_TOKEN) and redeploy", redactURL(req.RepoURL))
+			return "", "", gitAuthor{}, fmt.Errorf("cannot access %s: the repository is private or does not exist. Give Servera read access (SERVERA_GITHUB_TOKEN) and redeploy", redactURL(req.RepoURL))
 		case strings.Contains(msg, "couldn't find remote ref"):
-			return "", "", fmt.Errorf("branch, tag or commit %q not found in %s", ref, redactURL(req.RepoURL))
+			return "", "", gitAuthor{}, fmt.Errorf("branch, tag or commit %q not found in %s", ref, redactURL(req.RepoURL))
 		}
-		return "", "", err
+		return "", "", gitAuthor{}, err
 	}
 	if _, err := run("checkout", "-q", "FETCH_HEAD"); err != nil {
-		return "", "", err
+		return "", "", gitAuthor{}, err
 	}
 	if _, err := run("submodule", "update", "-q", "--init", "--recursive", "--depth", "1"); err != nil {
 		logf("system", "warning: "+err.Error())
 	}
 	sha, err := run("rev-parse", "HEAD")
 	if err != nil {
-		return "", "", err
+		return "", "", gitAuthor{}, err
 	}
 	msg, _ := run("log", "-1", "--format=%s")
+	var author gitAuthor
+	if a, err := run("log", "-1", "--format=%an%x00%ae"); err == nil {
+		author.name, author.email, _ = strings.Cut(a, "\x00")
+	}
 	_ = os.RemoveAll(filepath.Join(dir, ".git"))
-	return sha, msg, nil
+	return sha, msg, author, nil
 }
 
 // streamProgress converts BuildKit status updates into readable log lines.

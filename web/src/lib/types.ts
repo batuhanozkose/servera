@@ -173,6 +173,9 @@ export interface DeploymentSource {
   branch?: string
   commit?: string
   message?: string
+  /** The commit's author, and their GitHub login when known (for the avatar). */
+  authorName?: string
+  authorLogin?: string
   image?: string
   /** The registry digest the image ran by (ADR 0029). */
   digest?: string
