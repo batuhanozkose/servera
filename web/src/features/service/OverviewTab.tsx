@@ -1,19 +1,19 @@
 import { AttentionList } from './Attention'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronRight, Globe, Lock, Network, RotateCcw, ScrollText, Server } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, CircleCheck, CircleDashed, EthernetPort, Globe, RotateCcw, ScrollText, Server } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
-import { CopyInline } from '@/components/ui/CopyField'
+import { CopyButton } from '@/components/ui/CopyButton'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { deploymentNodeNames, replicasWithNodes } from '@/lib/replicas'
 import { domainState } from '@/lib/domainState'
-import { bytes, megabytes, percent, relativeTime, shortSha } from '@/lib/format'
+import { bytes, megabytes, percent, relativeTime } from '@/lib/format'
 import { useDeploy, useDeployments, useNodes, useRedeploy, useTCPProxies } from '@/lib/queries'
 import { isInProgress, serviceStatusInfo } from '@/lib/status'
 import { TimeChart } from '../observability/TimeChart'
-import { StatusPill } from './DeploymentsTab'
+import { DeploymentSummary } from './DeploymentsTab'
 import type { ServicePanelContext } from './ServicePanel'
 
 const RANGES = [
@@ -207,51 +207,88 @@ function Connect({ ctx }: { ctx: ServicePanelContext }) {
   const proxies = useTCPProxies(service.id, ctx.environment.id)
   const [all, setAll] = useState(false)
   const shown = all ? domains : domains.slice(0, 3)
-  const privateHost = `${service.slug}.servera.internal${config.networking.port ? `:${config.networking.port}` : ''}`
-  const rows: Array<{ key: string; icon: ReactNode; text: string; href?: string; meta: string; warn?: boolean }> = [
-    ...shown.map((d) => ({
-      key: d.id,
-      icon: <Globe className="size-4" />,
-      text: d.hostname,
-      href: `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`,
-      meta: d.dns?.state === 'live' || d.dns?.state === 'local' ? 'Public' : domainState(d).label,
-      warn: d.dns?.state !== 'live' && d.dns?.state !== 'local' && d.dns?.state !== 'unchecked',
-    })),
-    ...(proxies.data ?? []).map((p) => ({
-      key: p.id,
-      icon: <Network className="size-4" />,
-      text: `${p.domain}:${p.publicPort}`,
-      meta: 'Public TCP',
-    })),
-    { key: 'private', icon: <Lock className="size-4" />, text: privateHost, meta: deployment?.status === 'active' ? 'Private' : 'Private · once it runs' },
-  ]
+  const port = config.networking.port
+  const privateHost = `${service.slug}.servera.internal${port ? `:${port}` : ''}`
+  const ready = deployment?.status === 'active'
+  const aliases = [service.slug, ...(config.networking.aliases ?? []).filter((a) => a && a !== service.slug)]
   return (
     <section>
       <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">{isDatabase ? 'Connect' : 'Addresses'}</h3>
       <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50">
-        {rows.map((r) => (
-          <li key={r.key} className="flex items-center gap-3 py-2 pr-2 pl-4">
-            <span className="text-fg-muted">{r.icon}</span>
-            {r.href ? (
-              <a href={r.href} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate text-[14px] hover:underline">
-                {r.text}
-              </a>
-            ) : (
-              <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{r.text}</span>
-            )}
-            <span className={cn('shrink-0 text-[12px]', r.warn ? 'text-warning' : 'text-fg-subtle')}>{r.meta}</span>
-            <CopyInline value={r.text} label={`Copy ${r.text}`} />
-          </li>
+        {shown.map((d) => {
+          const live = d.dns?.state === 'live' || d.dns?.state === 'local'
+          const warn = !live && d.dns?.state !== 'unchecked'
+          const href = `${d.hostname.endsWith('.localhost') ? 'http' : 'https'}://${d.hostname}`
+          return (
+            <AddressRow
+              key={d.id}
+              icon={<Globe className={cn('size-[18px]', live ? 'text-success' : warn ? 'text-warning' : 'text-fg-subtle')} />}
+              title={
+                <a href={href} target="_blank" rel="noreferrer noopener" className="hover:underline">
+                  {d.hostname}
+                </a>
+              }
+              about={<span className={warn ? 'text-warning' : undefined}>{live ? 'Public · HTTPS' : domainState(d).label}</span>}
+              copy={d.hostname}
+            />
+          )
+        })}
+        {(proxies.data ?? []).map((p) => (
+          <AddressRow
+            key={p.id}
+            icon={<EthernetPort className="size-[18px] text-fg-muted" />}
+            title={
+              <span className="flex items-center gap-2 font-mono text-[14px]">
+                <span className="truncate">
+                  {p.domain}:{p.publicPort}
+                </span>
+                <ArrowRight className="size-3.5 shrink-0 text-fg-subtle" aria-label="to" />
+                <span className="shrink-0 text-fg-muted">:{p.applicationPort}</span>
+              </span>
+            }
+            about="Public · TCP proxy, from anywhere"
+            copy={`${p.domain}:${p.publicPort}`}
+          />
         ))}
+        <AddressRow
+          icon={ready ? <CircleCheck className="size-[18px] text-success" /> : <CircleDashed className="size-[18px] text-fg-subtle" />}
+          title={<span className="font-mono text-[14px]">{privateHost}</span>}
+          about={
+            <>
+              {ready ? 'Private' : 'Private · reachable once it runs'} · also{' '}
+              {aliases.map((a, i) => (
+                <span key={a}>
+                  {i > 0 && ', '}
+                  <code className="rounded-[5px] bg-surface-3 px-1 py-px font-mono text-[12px] text-fg">{a}</code>
+                </span>
+              ))}
+            </>
+          }
+          copy={privateHost}
+        />
         {domains.length > 3 && !all && (
           <li>
-            <button type="button" onClick={() => setAll(true)} className="w-full px-4 py-2.5 text-left text-[13px] text-fg-muted hover:text-fg">
+            <button type="button" onClick={() => setAll(true)} className="w-full px-5 py-3 text-left text-[13px] text-fg-muted hover:text-fg">
               {domains.length - 3} more {domains.length - 3 === 1 ? 'domain' : 'domains'}
             </button>
           </li>
         )}
       </ul>
     </section>
+  )
+}
+
+/** One way to reach the service: how, the address, a line about it, and a copy button. */
+function AddressRow({ icon, title, about, copy }: { icon: ReactNode; title: ReactNode; about: ReactNode; copy: string }) {
+  return (
+    <li className="flex items-center gap-3.5 py-3 pr-2 pl-5">
+      <span className="shrink-0">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14.5px]">{title}</p>
+        <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{about}</p>
+      </div>
+      <CopyButton value={copy} label={`Copy ${copy}`} />
+    </li>
   )
 }
 
@@ -297,7 +334,8 @@ function Activity({ ctx, range, running }: { ctx: ServicePanelContext; range: Ra
           hint={cpus ? `limit ${cpus} vCPU` : 'no limit'}
           times={times}
           values={pts.map((p) => p.cpuPercent)}
-          format={(v) => (v < 10 ? `${+v.toFixed(1)}%` : `${Math.round(v)}%`)}
+          // An idle service's axis steps by hundredths of a percent: two significant digits, not one decimal.
+          format={(v) => (v === 0 ? '0%' : v < 1 ? `${+v.toPrecision(2)}%` : v < 10 ? `${+v.toFixed(1)}%` : `${Math.round(v)}%`)}
           slot={0}
         />
         <MetricTile
@@ -435,20 +473,10 @@ function RecentDeploys({ ctx, onOpen }: { ctx: ServicePanelContext; onOpen: (id:
   return (
     <section>
       <h3 className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">Recent deploys</h3>
-      <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50">
+      <ul className="flex flex-col gap-2.5">
         {recent.map((d) => (
           <li key={d.id}>
-            <button type="button" onClick={() => onOpen(d.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-3/40">
-              <StatusPill status={d.status} className="w-[88px] justify-center" />
-              <span className="min-w-0 flex-1 truncate text-[13.5px]">
-                {d.source.message?.split('\n')[0] ||
-                  (d.source.commit
-                    ? `Commit ${shortSha(d.source.commit)}`
-                    : d.source.image || d.image || (d.config.source.repo ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') || 'Deployment')}
-              </span>
-              <span className="shrink-0 text-[12.5px] text-fg-subtle">{relativeTime(d.createdAt)}</span>
-              <ChevronRight className="size-4 shrink-0 text-fg-subtle" />
-            </button>
+            <DeploymentSummary d={d} service={service} onOpen={() => onOpen(d.id)} />
           </li>
         ))}
       </ul>

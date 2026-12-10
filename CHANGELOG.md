@@ -28,6 +28,10 @@ How to write an entry:
   (or typed as owner/name for a public one), and the branch from the repository's branches; both
   were typed by hand. The repository reads as a card with Change and Disconnect, and the branch
   shares one with deploying on push, turned on and off there.
+- **Overview:** the addresses read like Networking's (whether the private name answers yet and the
+  short names it also answers to; a TCP proxy as `host:port → :port`), and Recent deploys are the
+  same cards as Deployments, with the reason a deployment failed. An idle service's CPU axis no
+  longer reads 0% on every line.
 - **Deployments:** each deployment in History is a card of its own. A deployment from GitHub shows
   its commit's author, with their avatar and GitHub's mark (from the push, or from a GitHub private
   commit address); one from an image shows the service's logo. Icons no longer sit on a plate, in

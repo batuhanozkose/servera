@@ -1,5 +1,5 @@
 import * as RT from '@radix-ui/react-tabs'
-import { ArrowLeft, Ban, Container, Ellipsis, ExternalLink, Globe, RotateCcw, Rocket, ScrollText, Server, Square, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Ban, ChevronRight, Container, Ellipsis, ExternalLink, Globe, RotateCcw, Rocket, ScrollText, Server, Square, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
@@ -385,6 +385,33 @@ function DeploymentCard({
         </div>
       )}
     </article>
+  )
+}
+
+/** A deployment as one card that opens it: what the Overview lists as recent. */
+export function DeploymentSummary({ d, service, onOpen }: { d: Deployment; service: Pick<Service, 'template' | 'icon' | 'kind'>; onOpen: () => void }) {
+  const src = sourceOf(d)
+  const failed = d.statusDetail && (d.status === 'failed' || d.status === 'crashed')
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn(
+        'group flex w-full items-center gap-3.5 rounded-[16px] px-5 py-3.5 text-left transition-colors',
+        d.status === 'active'
+          ? 'bg-success-soft/25 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--success)_30%,transparent)] hover:bg-success-soft/40'
+          : 'bg-surface-2/70 shadow-[inset_0_0_0_1px_var(--border)] hover:bg-surface-2 hover:shadow-[inset_0_0_0_1px_var(--border-strong)]',
+      )}
+    >
+      <StatusPill status={d.status} className="w-[84px] justify-center" />
+      <SourceMark d={d} service={service} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14.5px] font-medium">{src.title}</span>
+        <Meta d={d} />
+        {failed && <span className="mt-0.5 block truncate text-[12.5px] text-danger">{d.statusDetail}</span>}
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5" />
+    </button>
   )
 }
 
