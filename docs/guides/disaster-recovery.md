@@ -57,4 +57,5 @@ cannot be decrypted at all.
 | Data loss (RPO) | about 1 minute (WAL shipping interval) | up to the backup schedule: a day by default, an hour when hourly ([how often](backups.md#how-often)) |
 | Time to recover (RTO) | server provisioning + install + restore time; minutes for small databases | same |
 
-A synchronous replica on a second server (planned) reduces Postgres data loss to zero.
+A synchronous standby on a second server ([high availability](high-availability.md)) reduces
+Postgres data loss to zero: no acknowledged commit is lost when the database's server is.

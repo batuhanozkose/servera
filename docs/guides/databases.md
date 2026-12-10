@@ -108,8 +108,8 @@ restored or recreated database gets them back.
 - **Remove** drops the extension and takes it off the list; a library loaded at start leaves with
   the next deploy. PostgreSQL refuses to drop one a table still uses.
 
-Extensions the image does not ship (Citus, PGroonga, pg_net, pgmq) need a custom image; that is
-coming with custom images for databases.
+Extensions the image does not ship (Citus, PGroonga, pg_net, pgmq) need a custom image that has
+them: see [Custom images](#custom-images) above.
 
 
 Every database service (Postgres, MySQL, MariaDB, MongoDB, Redis and Valkey) has a **Database** tab

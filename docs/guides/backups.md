@@ -72,7 +72,8 @@ this server. It is a notice, not a requirement: **I keep backups another way** h
 Postgres services created by Servera archive their write-ahead log (WAL) continuously: every
 completed segment, and at least one per minute. When off-site storage is configured, the agent
 ships new segments every minute. Data loss on a total server failure is limited to roughly the last
-minute of writes. Zero loss needs a synchronous replica on a second server (planned).
+minute of writes. Zero loss needs a synchronous standby on a second server
+([high availability](high-availability.md)).
 
 To restore: open the database → Backups → Point-in-time recovery, pick a time between the oldest
 base backup and now, and click **Restore to new database**. Servera:

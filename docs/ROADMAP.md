@@ -42,7 +42,7 @@ A milestone is done only when all of these hold:
 
 ---
 
-## Current state (2026-12-09): public preview, v0.1.0-rc.5
+## Current state (2026-12-10): public preview, v0.1.0-rc.8
 
 The repository is public under Apache-2.0, release candidates are published with signed images, and
 a staging installation runs on a real server. The work covers most of M1-M11; each milestone below
@@ -63,7 +63,8 @@ lists what is done (✅) and what remains.
 - ✅ Database tab: browse and edit Postgres, MySQL and MariaDB tables, MongoDB documents and Redis
   keys, read-only queries by default, health findings with fixes, Postgres extensions
   ([guide](guides/databases.md), [ADR 0026](adr/0026-database-browser.md)); ○ PgBouncer connection pooling;
-  ○ high availability (replicas with automatic failover, its own milestone)
+  🚧 high availability: Postgres with a standby and automatic takeover (beta), MySQL and MongoDB next
+  (M12.5)
 - 🚧 Database images ([ADR 0027](adr/0027-database-images.md)): ✅ Servera's PostgreSQL 16/17/18
   images with ~95 extensions, built, tested and signed per release; ✅ version choice and a stable
   collation for new databases; ✅ declared extensions (loaded at start when needed, created after each
@@ -354,7 +355,7 @@ replicas) or back within minutes (without), and Postgres with a replica fails ov
 
 ## M14: Open-source release 🚧
 
-- ✅ License chosen and applied (Apache-2.0); ○ CLA/DCO decision
+- ✅ License chosen and applied (Apache-2.0); ✅ DCO sign-off, no CLA ([CONTRIBUTING.md](../CONTRIBUTING.md))
 - ✅ Repository public (2026-12-09), history cleaned of private data first
 - ✅ Guides for the major languages and frameworks, and the "move from Railway" guide; ○ docs site
 - ✅ README for the public: what it is, screenshots, install, upgrade, links
