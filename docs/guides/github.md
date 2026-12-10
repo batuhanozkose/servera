@@ -25,6 +25,13 @@ Install the app on more accounts or organizations with **Install on another acco
 Servera requests a short-lived installation token (one hour) per account when it needs one; tokens
 are passed to the build for that clone only and are never written to disk or logs.
 
+**Choosing a repository and branch.** Settings → Source lists the repositories the app can read,
+newest push first, searched as you type; a public repository it cannot list is entered as
+owner/name. Branch lists the repository's branches, read from GitHub, with its default branch
+marked; when GitHub cannot be read the branch is typed instead. A deployment from GitHub shows its
+commit's author and their avatar: GitHub names them on a push, or a GitHub private commit address
+(`…@users.noreply.github.com`) does.
+
 ## Deploying on push
 
 - **Public installations** (dashboard on a public HTTPS domain): the app is created with a webhook

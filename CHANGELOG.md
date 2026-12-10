@@ -24,6 +24,10 @@ How to write an entry:
 - **Image:** a database's image is one card, its name and what it is, with a newer image or build
   shown under it in blue with **Update**, for Servera's PostgreSQL image and for images from a
   registry alike.
+- **Source:** the repository is chosen from the ones the GitHub App can read, searched as you type
+  (or typed as owner/name for a public one), and the branch from the repository's branches; both
+  were typed by hand. The repository reads as a card with Change and Disconnect, and the branch
+  shares one with deploying on push, turned on and off there.
 - **Deployments:** each deployment in History is a card of its own. A deployment from GitHub shows
   its commit's author, with their avatar and GitHub's mark (from the push, or from a GitHub private
   commit address); one from an image shows the service's logo. Icons no longer sit on a plate, in

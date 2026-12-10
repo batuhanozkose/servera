@@ -10,8 +10,10 @@ import {
   Code,
   EthernetPort,
   Gauge,
+  GitBranch,
   Globe,
   HardDrive,
+  Pencil,
   Plus,
   Rocket,
   Search,
@@ -20,11 +22,12 @@ import {
   Trash2,
   TriangleAlert,
   Truck,
+  Zap,
   Database as DatabaseIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ServiceIcon } from '@/components/ServiceIcon'
+import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
@@ -36,6 +39,8 @@ import { Skeleton, SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ImageUpdate } from './settings/ImageUpdate'
+import { BranchPicker, RepoPicker } from './settings/SourcePickers'
+import { repoName } from '@/lib/github'
 import { bytes, relativeTime } from '@/lib/format'
 import { isTypingTarget } from '@/lib/platform'
 import { presetOf, SCHEDULE_PRESETS } from '@/lib/backupSchedule'
@@ -424,9 +429,17 @@ function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext
   const { c, set } = draft
   const isRepo = c.source.type === 'repo'
   const [editing, setEditing] = useState(!c.source.type)
-  const label = isRepo
-    ? (c.source.repo ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') || 'No repository'
-    : c.source.image || 'No image'
+  // What the source was when Change was pressed: Cancel puts it back.
+  const [before, setBefore] = useState<ServiceConfig['source'] | null>(null)
+  const [disconnect, setDisconnect] = useState(false)
+  const repo = repoName(c.source.repo)
+  const qc = useQueryClient()
+  const startEditing = () => {
+    setBefore({ ...c.source })
+    setEditing(true)
+    // Listing every repository takes GitHub a few seconds: start before the list is opened.
+    void qc.prefetchQuery({ queryKey: ['github', 'repos'], queryFn: api.githubRepos, staleTime: 60_000 })
+  }
   return (
     <>
       <Setting title={isRepo ? 'Repository' : c.source.type === 'image' ? 'Image' : 'Source'} description={c.source.type ? undefined : 'Where the code or image comes from.'} keywords="source repo github image docker">
@@ -454,40 +467,82 @@ function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext
             {c.source.type === 'image' ? (
               <Input aria-label="Image" spellCheck={false} placeholder="ghcr.io/owner/app:latest" className="font-mono" value={c.source.image ?? ''} onChange={(e) => set('source', { image: e.target.value })} />
             ) : (
-              <Input aria-label="Repository" spellCheck={false} placeholder="owner/repository" className="font-mono" value={c.source.repo ?? ''} onChange={(e) => set('source', { type: 'repo', repo: e.target.value })} />
+              // A new repository builds its own default branch until another is picked.
+              <RepoPicker value={repo} onChange={(r, branch) => set('source', { type: 'repo', repo: r, branch: branch ?? '' })} />
             )}
-            {c.source.type && (
-              <div>
-                <Button size="sm" onClick={() => setEditing(false)}>
+            <div className="flex gap-2">
+              {c.source.type && (c.source.type === 'image' ? !!c.source.image : !!repo) && (
+                <Button size="sm" variant="primary" onClick={() => setEditing(false)}>
                   Done
                 </Button>
-              </div>
-            )}
+              )}
+              {before?.type && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    set('source', before)
+                    setEditing(false)
+                  }}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="flex items-center gap-3 rounded-[14px] bg-surface-2/60 py-2.5 pr-2.5 pl-4">
-            <ServiceIcon service={ctx.node.service} source={c.source} />
-            <span className="min-w-0 flex-1 truncate font-mono text-[13.5px]">{label}</span>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-              Change
+          <div className="flex items-center gap-3.5 rounded-[14px] bg-surface-2/60 py-3 pr-3 pl-4">
+            {isRepo ? <GitHubMark className="size-7 shrink-0" /> : <ServiceIcon service={ctx.node.service} source={c.source} />}
+            {isRepo && repo ? (
+              <a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 truncate text-[15px] font-medium hover:underline">
+                {repo}
+              </a>
+            ) : (
+              <span className="min-w-0 flex-1 truncate font-mono text-[14px]">{isRepo ? 'No repository' : c.source.image || 'No image'}</span>
+            )}
+            <IconButton label={isRepo ? 'Change repository' : 'Change image'} onClick={startEditing}>
+              <Pencil className="size-4" />
+            </IconButton>
+            <Button size="sm" variant="outline" className="bg-transparent" onClick={() => setDisconnect(true)}>
+              Disconnect
             </Button>
           </div>
         )}
         {!editing && c.source.type === 'image' && <ImageUpdate ctx={ctx} />}
+        <ConfirmDialog
+          open={disconnect}
+          onOpenChange={setDisconnect}
+          title={isRepo ? `Disconnect ${repo}?` : 'Disconnect the image?'}
+          description="The running deployment keeps running. Nothing new can be deployed until another source is connected."
+          confirmLabel="Disconnect"
+          onConfirm={() => {
+            set('source', { type: '', repo: '', branch: '', image: '', autoDeploy: false })
+            setDisconnect(false)
+            setBefore(null)
+            setEditing(true)
+          }}
+        />
       </Setting>
 
       {isRepo && (
         <>
-          <Setting title="Branch" description="Deployments build this branch." keywords="git branch">
-            <Input aria-label="Branch" spellCheck={false} placeholder="Default branch" className="font-mono" value={c.source.branch ?? ''} onChange={(e) => set('source', { branch: e.target.value })} />
+          <Setting title="Branch" description="Deployments build this branch." keywords="git branch auto deploy automatic github push">
+            <div className="overflow-hidden rounded-[14px] bg-surface-2/60">
+              <div className="flex items-center gap-3 py-1 pr-3 pl-4">
+                <GitBranch className="size-[18px] shrink-0 text-fg-muted" aria-hidden />
+                <BranchPicker repo={repo} value={c.source.branch ?? ''} onChange={(b) => set('source', { branch: b })} />
+              </div>
+              <div className="flex items-center gap-3 border-t border-border bg-[color-mix(in_srgb,var(--fg)_2%,transparent)] py-2.5 pr-3 pl-4">
+                <Zap className={cn('size-[18px] shrink-0', c.source.autoDeploy ? 'text-fg' : 'text-fg-subtle')} aria-hidden />
+                <p className={cn('min-w-0 flex-1 text-[14px]', !c.source.autoDeploy && 'text-fg-muted')}>
+                  {c.source.autoDeploy ? `Deploys when ${c.source.branch || 'the branch'} is pushed to GitHub` : 'Deploys only when you deploy it'}
+                </p>
+                <Button size="sm" variant="outline" className="bg-transparent" onClick={() => set('source', { autoDeploy: !c.source.autoDeploy })}>
+                  {c.source.autoDeploy ? 'Disable' : 'Enable'}
+                </Button>
+              </div>
+            </div>
           </Setting>
-          <ToggleSetting
-            title="Deploy on push"
-            description={`A push to ${c.source.branch || 'the branch'} deploys it.`}
-            keywords="auto deploy automatic github push"
-            checked={c.source.autoDeploy}
-            onChange={(v) => set('source', { autoDeploy: v })}
-          />
           <OptionalSetting
             title="Root directory"
             description="For monorepos: build from this folder."

@@ -428,6 +428,8 @@ export const api = {
     request<GitHubManifest>('POST', '/github/manifest', { body: { organization: organization ?? '', returnTo } }),
   githubDisconnect: () => request<void>('DELETE', '/github'),
   githubRepos: () => request<GitHubRepo[]>('GET', '/github/repos'),
+  githubBranches: (repo: string) =>
+    request<{ defaultBranch: string; private: boolean; branches: string[] }>('GET', '/github/branches', { query: { repo } }),
   stacks: () => request<Stack[]>('GET', '/stacks'),
   createStack: (projectId: UUID, key: string) => request<Service[]>('POST', `/projects/${projectId}/stacks/${key}`),
 

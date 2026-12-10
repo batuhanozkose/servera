@@ -559,6 +559,50 @@ func (s *Server) githubRepos(w http.ResponseWriter, r *http.Request) {
 
 // githubWebhook handles push events: services whose repository and branch match get a
 // deployment of the pushed commit. Signatures are verified with the app's webhook secret.
+// githubRepoRe is an owner/name on GitHub: what a path to its API may hold.
+var githubRepoRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`)
+
+// githubBranches lists a repository's branches for the Branch setting: through the app's
+// installation on its owner, the static token, or, for a public repository, no token at all.
+func (s *Server) githubBranches(w http.ResponseWriter, r *http.Request) {
+	if s.denyRestricted(w, r) {
+		return
+	}
+	repo := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(r.URL.Query().Get("repo")), "https://github.com/"), ".git")
+	if !githubRepoRe.MatchString(repo) || strings.Contains(repo, "..") {
+		writeError(w, http.StatusUnprocessableEntity, "repo must be owner/name on GitHub")
+		return
+	}
+	auth := ""
+	if tok := s.tokenForRepo(r.Context(), repo); tok != "" {
+		auth = "Bearer " + tok
+	}
+	var meta struct {
+		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+	}
+	if err := s.github.do(r.Context(), http.MethodGet, "/repos/"+repo, auth, nil, &meta); err != nil {
+		writeError(w, http.StatusNotFound, "Servera cannot read this repository: it does not exist, or it is private and the GitHub App has no access to it")
+		return
+	}
+	branches := []string{}
+	for page := 1; page <= 5; page++ {
+		var res []struct {
+			Name string `json:"name"`
+		}
+		if err := s.github.do(r.Context(), http.MethodGet, fmt.Sprintf("/repos/%s/branches?per_page=100&page=%d", repo, page), auth, nil, &res); err != nil {
+			break
+		}
+		for _, b := range res {
+			branches = append(branches, b.Name)
+		}
+		if len(res) < 100 {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"defaultBranch": meta.DefaultBranch, "private": meta.Private, "branches": branches})
+}
+
 func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
 	if err != nil {

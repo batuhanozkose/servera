@@ -252,6 +252,7 @@ func (s *Server) routes() http.Handler {
 			r.Get("/github/setup", s.githubSetup)
 			r.Delete("/github", s.githubDisconnect)
 			r.Get("/github/repos", s.githubRepos)
+			r.Get("/github/branches", s.githubBranches)
 			r.Post("/settings/control-plane-backups", s.createControlPlaneBackup)
 
 			r.Get("/projects", s.listProjects)
