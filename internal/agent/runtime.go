@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/distribution/reference"
 	"io"
 	"log/slog"
 	"net"
@@ -511,12 +512,28 @@ func (r *Runtime) ensureImage(ctx context.Context, ref string) error {
 	if _, err := r.docker.ImageInspect(ctx, ref); err == nil {
 		return nil
 	}
+	if localOnly(ref) {
+		return fmt.Errorf("%s is not on this server: Servera's own images are built or copied here, never pulled", ref)
+	}
 	r.log.Info("pulling image", "image", ref)
 	resp, err := r.docker.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", ref, err)
 	}
 	return resp.Wait(ctx)
+}
+
+// localOnly reports whether ref names one of Servera's own images: an app's build
+// ("servera/<service>:<deployment>"), the stack built from source ("servera/agent:…") or the Postgres
+// images every server builds ("servera/postgres:…"). Those exist only where they were built or
+// copied. They are never pulled: the name is Docker Hub's "servera" namespace, where anyone holding
+// that account could publish an image of the same name.
+func localOnly(ref string) bool {
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return false
+	}
+	return reference.Domain(named) == "docker.io" && strings.HasPrefix(reference.Path(named), "servera/")
 }
 
 func (r *Runtime) removeContainer(ctx context.Context, id string, timeout int) error {

@@ -86,6 +86,13 @@ The agent and the node's stack definition are switched; the agent must reconnect
 otherwise the previous ones come back. Agents of the previous version keep working with the new
 control plane, so nodes can be upgraded one at a time.
 
+**An installation built from source** (`--build`) has no images in a registry: each server builds
+its own, Servera's PostgreSQL images included, tagged with the version it was built from. Upgrade
+every server, the control plane's first, by running the installer again on each with `--build` and
+the same `--ref` (a worker node with its `--join` and `--node-token`). Until a server is rebuilt, new
+databases cannot be placed on it: it does not have the new version's PostgreSQL images, and
+Servera's own images are never pulled from a public registry.
+
 ## Private images
 
 The release images are public. For a private mirror, create a token that can read it and log in

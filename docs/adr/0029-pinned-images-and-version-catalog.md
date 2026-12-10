@@ -62,9 +62,11 @@ offered and until when must live in one file that anyone can update, checked by 
    server builds the Postgres images (ADR 0027) itself, in no registry, and Docker gives each build
    a digest of its own: a pin made on one server names an image no other server has, and a standby
    or a move fails. Those images run by their tag, which holds Servera's version, so every server
-   runs the build of the same commit; they are never pulled (a public registry account of the same
-   name could publish one) and get no update checks. A release's images are in a registry and are
-   pinned like any other.
+   runs the build of the same commit, once every server is rebuilt from it. The agent never pulls an
+   image of the `servera/` namespace (apps' builds, the stack and Postgres built from source): it is
+   Docker Hub's, where a stranger holding that account could publish one; such an image is built or
+   copied to a server, or it is missing. They get no update checks either. A release's images are in
+   a registry and are pinned like any other.
 
 ## Alternatives considered
 

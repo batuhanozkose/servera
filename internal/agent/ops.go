@@ -718,7 +718,7 @@ func parseImportCounts(out string) []protocol.ImportCount {
 
 // InspectImage pulls the image if needed and returns its exposed TCP ports, lowest first.
 func (r *Runtime) InspectImage(ctx context.Context, ref string, pull bool, logf LogFunc) (*protocol.InspectImageResult, error) {
-	if pull && !strings.Contains(ref, "@") {
+	if pull && !strings.Contains(ref, "@") && !localOnly(ref) {
 		// The newest image the tag names, even if the node has an older one (ADR 0029).
 		logf("system", "Pulling "+ref)
 		err := func() error {

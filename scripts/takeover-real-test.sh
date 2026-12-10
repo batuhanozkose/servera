@@ -40,6 +40,7 @@ cleanup() {
   rm -f "$JAR"
 }
 trap cleanup EXIT
+trap 'printf "\033[31m✖ stopped at line %s: %s\033[0m\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 host() { # node name -> address, from HOSTS (no associative arrays: macOS ships bash 3)
   local kv
@@ -49,13 +50,18 @@ host() { # node name -> address, from HOSTS (no associative arrays: macOS ships 
 on() { local n=$1; shift; ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$(host "$n")" "$@"; }
 api() {
   local method=$1 path=$2 body=${3:-}
-  curl -sS --fail-with-body -m 120 -b "$JAR" -c "$JAR" -X "$method" "$PANEL/api/v1$path" \
-    -H "Content-Type: application/json" -H "Origin: $PANEL" ${body:+-d "$body"}
+  local out
+  if ! out=$(curl -sS --fail-with-body -m 120 -b "$JAR" -c "$JAR" -X "$method" "$PANEL/api/v1$path" \
+    -H "Content-Type: application/json" -H "Origin: $PANEL" ${body:+-d "$body"} 2>&1); then
+    printf '\033[31m✖ %s %s: %s\033[0m\n' "$method" "$path" "$out" >&2
+    return 1
+  fi
+  printf '%s' "$out"
 }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
-fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
+fail() { printf '\033[31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 login() {
   python3 -c "import json,sys; print(json.dumps({'email':sys.argv[1],'password':open(sys.argv[2]).read()}))" "$OWNER_EMAIL" "$OWNER_PASSWORD_FILE" |
     curl -sS --fail-with-body -o /dev/null -c "$JAR" -X POST "$PANEL/api/v1/auth/login" -H "Content-Type: application/json" -H "Origin: $PANEL" --data @-

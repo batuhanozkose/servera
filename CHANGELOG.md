@@ -70,8 +70,9 @@ How to write an entry:
 - On an installation built from source with more than one server, a standby, a takeover or a move of
   a Postgres database failed: the database was pinned to the digest of the image its server had
   built, which no other server has. Servera's own Postgres images on such an installation are now
-  run by their version tag on every server, and never looked for in a public registry, where an
-  account of the same name could have published one.
+  run by their version tag on every server. No server pulls any of Servera's own images (`servera/…`:
+  apps' builds, and the stack and Postgres built from source) from Docker Hub any more, where an
+  account of that name could have published one: they are built or copied, or reported missing.
 - Moving a service with a volume, or copying an image, between two servers set up by the installer
   could be turned away by the installer's firewall, which denies incoming connections and had no
   rule for the mesh. Servers now let each other in on the mesh (only servers: not the containers
