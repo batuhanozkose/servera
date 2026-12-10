@@ -513,7 +513,8 @@ func (r *Runtime) ensureImage(ctx context.Context, ref string) error {
 		return nil
 	}
 	if localOnly(ref) {
-		return fmt.Errorf("%s is not on this server: Servera's own images are built or copied here, never pulled", ref)
+		return fmt.Errorf("%s is not on this server: Servera's own images are built or copied here, never pulled "+
+			"(on an installation built from source, build this server from the control plane's commit)", ref)
 	}
 	r.log.Info("pulling image", "image", ref)
 	resp, err := r.docker.ImagePull(ctx, ref, client.ImagePullOptions{})

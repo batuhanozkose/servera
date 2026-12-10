@@ -89,7 +89,8 @@ control plane, so nodes can be upgraded one at a time.
 **An installation built from source** (`--build`) has no images in a registry: each server builds
 its own, Servera's PostgreSQL images included, tagged with the version it was built from. Upgrade
 every server, the control plane's first, by running the installer again on each with `--build` and
-the same `--ref` (a worker node with its `--join` and `--node-token`). Until a server is rebuilt, new
+the same `--ref` (a worker node with its `--join` and `--node-token`). Give a full commit hash rather
+than a branch: a branch that moves while the servers build gives them different versions. Until a server is rebuilt, new
 databases cannot be placed on it: it does not have the new version's PostgreSQL images, and
 Servera's own images are never pulled from a public registry.
 

@@ -67,6 +67,11 @@ How to write an entry:
 
 ### Fixed
 
+- The installer's `--ref` takes a full commit hash as well as a branch or tag, so the servers of an
+  installation built from source can all be built from one commit; a branch that moved while they
+  built left them on different versions, and a new database could not be placed on a server lacking
+  the control plane's PostgreSQL image. That error now says what to do.
+
 - The control plane could freeze for good when an agent connected while it computed a node's desired
   state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
   agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the

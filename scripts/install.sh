@@ -38,7 +38,8 @@
 #                         (servera-server and servera-agent of --version) instead of pulling
 #   --tls MODE            acme (Let's Encrypt, default), internal (own CA, for servers that are
 #                         not reachable from the internet) or none
-#   --ref REF             with --build: git branch/tag (default: main)
+#   --ref REF             with --build: git branch, tag or full commit hash (default: main); with
+#                         several servers, give them all the same commit
 #   --repo URL            with --build: git repository (default: https://github.com/tayfunerbilen/servera.git)
 #   --no-firewall         do not touch the firewall
 #   --keep-ssh-passwords  leave SSH password login as it is
@@ -404,12 +405,14 @@ if [ "$BUILD" -eq 1 ]; then
   log "Building Servera from $REPO ($REF)"
   command -v git >/dev/null 2>&1 || apt-get install -y -qq git >/dev/null
   SRC="$SERVERA_DIR/src"
-  if [ -d "$SRC/.git" ]; then
-    git -C "$SRC" fetch -q --depth 1 origin "$REF"
-    git -C "$SRC" checkout -q --force FETCH_HEAD
-  else
-    git clone -q --depth 1 --branch "$REF" "$REPO" "$SRC"
+  # A fetch rather than a clone takes a commit as well as a branch or tag.
+  if [ ! -d "$SRC/.git" ]; then
+    git init -q "$SRC"
+    git -C "$SRC" remote add origin "$REPO"
   fi
+  git -C "$SRC" remote set-url origin "$REPO"
+  git -C "$SRC" fetch -q --depth 1 origin "$REF" || die "cannot fetch $REF from $REPO"
+  git -C "$SRC" checkout -q --force FETCH_HEAD
   VERSION=$(git -C "$SRC" rev-parse --short HEAD)
   NEW_SERVER=servera/server:$VERSION
   NEW_AGENT=servera/agent:$VERSION
