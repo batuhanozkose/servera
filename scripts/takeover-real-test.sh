@@ -128,10 +128,18 @@ wait_active() { # service [not-this-deployment]
 }
 standby() { api GET "/services/$1/standby?environment=$ENV"; }
 tk() { standby "$1" | json "d['takeover']$2"; }
-wait_mode() { # service mode [seconds]
-  local m=""
+wait_mode() { # service mode [seconds]: the register, as read after this call, is in mode
+  # The dashboard shows the register as the control plane last read it. Cut off, it reads nothing,
+  # and the last reading stays: "sync" from before a cut while the database went alone during it.
+  local m="" since
+  since=$(date -u +%s)
   for _ in $(seq 1 $(( ${3:-120} / 3 ))); do
-    m=$(tk "$1" '.get("mode","")' 2>/dev/null || true)
+    m=$(standby "$1" | python3 -c "
+import sys, json, datetime, re
+t = json.load(sys.stdin)['takeover']
+raw = re.sub(r'\\.[0-9]+', '', t.get('readAt') or '1970-01-01T00:00:00Z').replace('Z', '+00:00')
+at = datetime.datetime.fromisoformat(raw).timestamp()
+print(t.get('mode', '') if at >= $since else 'stale')" 2>/dev/null || true)
     [ "$m" = "$2" ] && return 0
     sleep 3
   done
