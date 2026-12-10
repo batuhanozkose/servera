@@ -1393,6 +1393,8 @@ export interface TakeoverView {
   epoch?: number
   primary?: string
   readAt?: string
+  /** Read in the last 15 seconds; otherwise mode is the last known, not the current one. */
+  fresh: boolean
   voters: TakeoverVoter[]
   /** Servers that stopped this database because they were cut off or replaced. */
   fenced?: string[]

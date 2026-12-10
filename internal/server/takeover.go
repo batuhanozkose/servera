@@ -254,6 +254,9 @@ func (s *Server) releaseTakeover(id uuid.UUID) {
 	delete(s.takeovers.busy, id)
 }
 
+// takeoverFresh is how recent a reading of the register the dashboard trusts.
+const takeoverFresh = 15 * time.Second
+
 // leaseAges asks every voter how long since it heard primary.
 func (s *Server) leaseAges(ctx context.Context, r TakeoverRegister, primary string) []time.Duration {
 	var mu sync.Mutex
@@ -655,6 +658,9 @@ type TakeoverView struct {
 	Epoch   uint64     `json:"epoch,omitempty"`
 	Primary string     `json:"primary,omitempty"`
 	ReadAt  *time.Time `json:"readAt,omitempty"`
+	// Fresh: read in the last takeoverFresh. The control plane reads every 2 s; cut off from the
+	// voters it reads nothing, and the last reading may no longer be true (the database went alone).
+	Fresh bool `json:"fresh"`
 	// Voters: the register's, when on; the servers that could vote, when off.
 	Voters []TakeoverVoter `json:"voters"`
 	// Fenced: servers that stopped this database because they were cut off or replaced.
@@ -671,6 +677,7 @@ func (s *Server) takeoverView(ctx context.Context, t *dbTarget, hasStandby bool)
 	}
 	if r, err := s.store.ActiveTakeover(ctx, t.sv.ID, t.env.ID); err == nil {
 		v.Automatic, v.Mode, v.Epoch, v.ReadAt = true, r.Mode, r.Epoch, r.ReadAt
+		v.Fresh = r.ReadAt != nil && time.Since(*r.ReadAt) < takeoverFresh
 		if r.PrimaryNode != nil {
 			v.Primary = names[*r.PrimaryNode]
 		}

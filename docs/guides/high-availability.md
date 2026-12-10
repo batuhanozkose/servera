@@ -162,6 +162,9 @@ How it decides:
 - **The standby's server lost:** the database commits without it after about 12 seconds (the time
   PostgreSQL takes to notice), and waits for it again once it has caught up. Meanwhile the page
   says *Not ready*, and no takeover can happen.
+- **The control plane's server cut off** (it may be the standby's too): the page cannot ask the
+  voters and says *Unknown right now*, with the time of the last answer, rather than show that
+  answer as current. The servers decide among themselves without it.
 
 What it needs and what it changes:
 

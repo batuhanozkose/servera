@@ -71,6 +71,9 @@ How to write an entry:
   state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
   agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the
   dashboard's node list stopped.
+- The high-availability setting showed the last answer of the takeover register as current, so a
+  control plane cut off from the voters showed *Ready* while the database committed without its
+  standby. It now says *Unknown right now* with the time of the last answer.
 - A connection open through a service's private address to a target that went away (a database
   taken over, a replica gone) was meant to be forgotten by the address, so its next packet reached
   the new target and was reset; it was looked up by the wrong address and never was. A client kept

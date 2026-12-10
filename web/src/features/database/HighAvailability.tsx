@@ -8,7 +8,7 @@ import { CopyButton } from '@/components/ui/CopyButton'
 import { Switch } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { bytes } from '@/lib/format'
+import { bytes, relativeTime } from '@/lib/format'
 import { useIsOwner } from '@/lib/queries'
 import type { StandbyStatus, TakeoverView } from '@/lib/types'
 import { Setting } from '../service/settings/primitives'
@@ -123,7 +123,7 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
             <div className="rounded-[12px] bg-danger-soft px-4 py-3 text-[13px]">
               <p className="font-medium text-danger">{s.primaryNode ?? 'The database’s server'} is lost.</p>
               <p className="mt-0.5 text-fg-muted">
-                {s.takeover?.automatic && s.takeover.mode === 'sync'
+                {s.takeover?.automatic && s.takeover.fresh && s.takeover.mode === 'sync'
                   ? `The standby on ${s.node ?? 'another server'} takes over by itself once a majority of the servers agree it is lost.`
                   : `The standby on ${s.node ?? 'another server'} can take over. Do it only if ${s.primaryNode ?? 'that server'} is really off: if it is running cut off, the writes it takes would be lost.`}
               </p>
@@ -251,7 +251,8 @@ function AutomaticTakeover({
   pending: boolean
   onChange: (on: boolean) => void
 }) {
-  const ready = t.automatic && t.mode === 'sync'
+  const known = t.automatic && t.fresh
+  const ready = known && t.mode === 'sync'
   return (
     <div className="rounded-[14px] bg-surface-2/50 px-4 py-3 text-[13px]">
       <div className="flex items-start gap-3">
@@ -276,10 +277,12 @@ function AutomaticTakeover({
       {t.automatic && (
         <div className="mt-3 flex flex-col gap-2">
           <p className="flex items-center gap-2">
-            <span className={cn('size-2 shrink-0 rounded-full', ready ? 'bg-success' : 'bg-warning')} aria-hidden />
-            {ready
-              ? 'Ready: if this server is lost, the standby takes over within about half a minute.'
-              : 'Not ready: the database commits without its standby until it has caught up, and meanwhile no takeover can happen.'}
+            <span className={cn('size-2 shrink-0 rounded-full', !known ? 'bg-fg-subtle' : ready ? 'bg-success' : 'bg-warning')} aria-hidden />
+            {!known
+              ? `Unknown right now: the dashboard cannot reach a majority of the voters${t.readAt ? ` (last answer ${relativeTime(t.readAt)})` : ''}. The servers still decide among themselves.`
+              : ready
+                ? 'Ready: if this server is lost, the standby takes over within about half a minute.'
+                : 'Not ready: the database commits without its standby until it has caught up, and meanwhile no takeover can happen.'}
           </p>
           {!!t.fenced?.length && (
             <p className="text-fg-muted">
