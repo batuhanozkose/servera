@@ -28,7 +28,7 @@ import { keys, useTemplates } from '@/lib/queries'
 import type { CreateServiceInput, Stack } from '@/lib/types'
 import { ImportRailwayDialog } from '../projects/ImportRailwayDialog'
 import { MarkField } from './MarkField'
-import { StackMark } from './StackMark'
+import { StackMark } from '@/components/StackMark'
 
 type View = 'root' | 'repo' | 'database' | 'template' | 'image'
 

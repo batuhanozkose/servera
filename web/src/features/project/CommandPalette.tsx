@@ -14,7 +14,7 @@ import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
 import { keys, useTemplates } from '@/lib/queries'
 import type { CanvasService, CreateServiceInput, GitHubRepo, Service, Template } from '@/lib/types'
-import { StackMark } from '../new/StackMark'
+import { StackMark } from '@/components/StackMark'
 import { nextFreePosition } from './canvasLayout'
 
 type Mode = 'root' | 'repo' | 'image'
