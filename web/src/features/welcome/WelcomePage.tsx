@@ -11,6 +11,7 @@ import { CloudflareSection } from '@/features/settings/CloudflareSection'
 import { GitHubSection } from '@/features/settings/GitHubSection'
 import { NotificationsSection } from '@/features/settings/NotificationsSection'
 import { RecoveryKeyCard } from '@/features/settings/RecoveryKeyCard'
+import { TwoStepCard } from '../settings/AccountSection'
 import { STEP_ITEMS, STEP_TITLES, WELCOME_STEPS, type WelcomeStep } from './steps'
 
 function ProjectStep() {
@@ -47,7 +48,7 @@ function ProjectStep() {
 export function WelcomePage() {
   const navigate = useNavigate()
   const { step: requested } = useSearch({ from: '/welcome' })
-  const step: WelcomeStep = requested ?? 'backups'
+  const step: WelcomeStep = requested ?? 'security'
   const index = WELCOME_STEPS.indexOf(step)
   const checklist = useQuery({ queryKey: keys.checklist, queryFn: api.checklist, refetchInterval: 4000 })
   const done = (s: WelcomeStep) => STEP_ITEMS[s].every((id) => checklist.data?.items.find((i) => i.id === id)?.done)
@@ -108,6 +109,7 @@ export function WelcomePage() {
           <h1 className="mt-1 text-[26px] font-bold tracking-tight">{title}</h1>
           <p className="mt-2 max-w-[600px] text-[14px] text-fg-muted">{why}</p>
           <div className="mt-7 [&>section>div:first-child]:sr-only [&>div>section>div:first-child]:sr-only">
+            {step === 'security' && <TwoStepCard />}
             {step === 'backups' && (
               <div className="flex flex-col gap-5">
                 <BackupTargetSection />

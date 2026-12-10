@@ -2,6 +2,8 @@
 // the typed functions exported here (usually via the TanStack Query hooks in queries.ts).
 import type { References } from './references'
 import type {
+  AccountSecurity,
+  TwoStepSetup,
   DashboardBlock,
   LogHistogram,
   LogPage,
@@ -169,7 +171,19 @@ export const api = {
   getSetup: () => request<{ needsSetup: boolean; setupTokenRequired?: boolean }>('GET', '/setup'),
   setup: (input: { email: string; name: string; password: string; setupToken: string }) =>
     request<User>('POST', '/setup', { body: input }),
-  login: (input: { email: string; password: string }) => request<User>('POST', '/auth/login', { body: input }),
+  /** A password sign-in: the user, or a challenge when the account asks for a second step (ADR 0034). */
+  login: (input: { email: string; password: string }) =>
+    request<User | { twoStep: true; challenge: string }>('POST', '/auth/login', { body: input }),
+  loginTwoStep: (input: { challenge: string; code: string }) => request<User>('POST', '/auth/login/two-step', { body: input }),
+  accountSecurity: () => request<AccountSecurity>('GET', '/me/security'),
+  changePassword: (input: { current: string; new: string }) => request<void>('POST', '/me/password', { body: input }),
+  twoStepSetup: () => request<TwoStepSetup>('POST', '/me/two-step/setup'),
+  twoStepEnable: (code: string) => request<{ recoveryCodes: string[] }>('POST', '/me/two-step/enable', { body: { code } }),
+  twoStepDisable: (input: { password: string; code: string }) => request<void>('POST', '/me/two-step/disable', { body: input }),
+  twoStepRecoveryCodes: (input: { password: string; code: string }) =>
+    request<{ recoveryCodes: string[] }>('POST', '/me/two-step/recovery-codes', { body: input }),
+  /** Signs out one session, or every other one ("others"). */
+  endSession: (id: string) => request<void>('DELETE', `/me/sessions/${id}`),
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<Me>('GET', '/me'),
   cliLoginInfo: (code: string) =>

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { Archive, ArrowUpCircle, Bell, Cloud, GitBranch, KeyRound, ShieldAlert } from 'lucide-react'
+import { Archive, ArrowUpCircle, Bell, Cloud, GitBranch, KeyRound, ShieldAlert, UserRound } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { InfoTip } from '@/components/ui/InfoTip'
 import { cn } from '@/lib/cn'
 import { meQuery } from '@/lib/queries'
+import { AccountSection } from './AccountSection'
 import { ApiTokensSection } from './ApiTokensSection'
 import { BackupTargetSection } from './BackupTargetSection'
 import { CloudflareSection } from './CloudflareSection'
@@ -14,7 +15,7 @@ import { NotificationsSection } from './NotificationsSection'
 import { RecoveryKeyCard } from './RecoveryKeyCard'
 import { UpdatesSection } from './UpdatesSection'
 
-type Pane = 'backups' | 'github' | 'cloudflare' | 'notifications' | 'updates' | 'tokens'
+type Pane = 'backups' | 'github' | 'cloudflare' | 'notifications' | 'updates' | 'account' | 'tokens'
 
 interface PaneInfo {
   id: Pane
@@ -61,6 +62,13 @@ const panes: PaneInfo[] = [
     icon: <ArrowUpCircle />,
     summary: 'The version this installation runs, newer releases with their notes, and the command that installs them safely.',
     ownerOnly: true,
+  },
+  {
+    id: 'account',
+    title: 'Account',
+    icon: <UserRound />,
+    summary: 'How you sign in: two-step sign-in with an authenticator app, your password, and the browsers signed in as you.',
+    ownerOnly: false,
   },
   {
     id: 'tokens',
@@ -145,6 +153,7 @@ export function SettingsPage() {
                 {current.id === 'cloudflare' && <CloudflareSection />}
                 {current.id === 'notifications' && <NotificationsSection />}
                 {current.id === 'updates' && <UpdatesSection />}
+                {current.id === 'account' && <AccountSection />}
                 {current.id === 'tokens' && <ApiTokensSection />}
               </div>
             </div>

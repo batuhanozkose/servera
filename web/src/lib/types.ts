@@ -9,6 +9,8 @@ export interface User {
   email: string
   name: string
   createdAt: ISODate
+  /** Signing in asks for a code from an authenticator app. */
+  twoStep: boolean
 }
 
 export interface Workspace {
@@ -1130,7 +1132,23 @@ export interface SetupChecklist {
   /** Databases run and nothing is copied off the server; until set up or dismissed. */
   offsiteNotice: boolean
 }
-export type SetupItemId = 'backups' | 'recovery-key' | 'notifications' | 'cloudflare' | 'github' | 'project'
+export type SetupItemId = 'two-step' | 'backups' | 'recovery-key' | 'notifications' | 'cloudflare' | 'github' | 'project'
+
+/** The signed-in account's security (ADR 0034). */
+export interface AccountSecurity {
+  twoStep: boolean
+  enabledAt: string | null
+  recoveryCodesLeft: number
+  sessions: Array<{ id: string; userAgent: string; ip: string; createdAt: string; lastSeenAt: string; current: boolean }>
+}
+
+/** A two-step sign-in being set up: the secret, its otpauth URI and the URI as a QR code (SVG). */
+export interface TwoStepSetup {
+  secret: string
+  uri: string
+  qr: string
+  account: string
+}
 
 // ---- database browser (ADR 0026) ----------------------------------------------------------------
 

@@ -58,7 +58,9 @@ type User struct {
 	Email     string    `json:"email"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
-	hash      string
+	// TwoStep is whether signing in asks for a code from an authenticator app (ADR 0034).
+	TwoStep bool `json:"twoStep"`
+	hash    string
 }
 
 type Workspace struct {
@@ -334,15 +336,15 @@ func (s *Store) CreateOwner(ctx context.Context, email, name, hash string) (*Use
 
 func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 	u := &User{}
-	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash FROM users WHERE lower(email)=lower($1)`, email).
-		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash)
+	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash,totp_enabled_at IS NOT NULL FROM users WHERE lower(email)=lower($1)`, email).
+		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash, &u.TwoStep)
 	return u, mapErr(err)
 }
 
 func (s *Store) UserByID(ctx context.Context, id uuid.UUID) (*User, error) {
 	u := &User{}
-	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash FROM users WHERE id=$1`, id).
-		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash)
+	err := s.db.QueryRow(ctx, `SELECT id,email,name,created_at,password_hash,totp_enabled_at IS NOT NULL FROM users WHERE id=$1`, id).
+		Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.hash, &u.TwoStep)
 	return u, mapErr(err)
 }
 

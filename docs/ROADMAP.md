@@ -174,7 +174,9 @@ lists what is done (✅) and what remains.
 ## M3: Control plane
 
 - Data model: workspace → project → environment → service → deployment; volumes; variables
-- Users, teams, roles (owner/admin/member/viewer), API tokens, sessions, 2FA
+- Users, teams, roles (owner/admin/member/viewer), API tokens, sessions; ✅ two-step sign-in with
+  recovery codes, password changes, session list and recovery on the server
+  ([guide](guides/account-security.md), [ADR 0034](adr/0034-account-security.md)); ○ passkeys
 - Desired-state store and scheduler (which node runs what): node capacity, placement rules,
   draining a node, moving services and volumes between nodes
 - Control-plane state is replicated and backed up; the platform survives the loss of any single node once there are three or more

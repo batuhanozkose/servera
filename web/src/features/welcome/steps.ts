@@ -6,6 +6,11 @@ import type { SetupItemId } from '@/lib/types'
  * always agree. The welcome steps group the two backup items into one page.
  */
 export const SETUP_ITEMS: Record<SetupItemId, { title: string; why: string; step: WelcomeStep }> = {
+  'two-step': {
+    title: 'Two-step sign-in',
+    why: 'A code from your phone after the password, so a stolen password alone does not open this installation.',
+    step: 'security',
+  },
   backups: {
     title: 'Off-site backups',
     why: 'Every database backup is encrypted and copied off this server, so it survives losing the machine.',
@@ -38,10 +43,15 @@ export const SETUP_ITEMS: Record<SetupItemId, { title: string; why: string; step
   },
 }
 
-export const WELCOME_STEPS = ['backups', 'notifications', 'cloudflare', 'github', 'project'] as const
+export const WELCOME_STEPS = ['security', 'backups', 'notifications', 'cloudflare', 'github', 'project'] as const
 export type WelcomeStep = (typeof WELCOME_STEPS)[number]
 
 export const STEP_TITLES: Record<WelcomeStep, { label: string; title: string; why: string }> = {
+  security: {
+    label: 'Sign-in',
+    title: 'Protect your sign-in',
+    why: 'This dashboard controls every server, database and secret here. Add a code from your phone after the password.',
+  },
   backups: {
     label: 'Backups',
     title: 'Keep backups off this server',
@@ -71,6 +81,7 @@ export const STEP_TITLES: Record<WelcomeStep, { label: string; title: string; wh
 
 /** Which checklist items a welcome step completes. */
 export const STEP_ITEMS: Record<WelcomeStep, SetupItemId[]> = {
+  security: ['two-step'],
   backups: ['backups', 'recovery-key'],
   notifications: ['notifications'],
   cloudflare: ['cloudflare'],

@@ -205,12 +205,20 @@ func (s *Server) routes() http.Handler {
 		r.Post("/setup", s.postSetup)
 		r.Post("/auth/login", s.login)
 		r.Post("/auth/logout", s.logout)
+		r.Post("/auth/login/two-step", s.loginTwoStep)
 		r.Post("/cli/login", s.cliLoginStart)
 		r.Get("/cli/login/{deviceCode}", s.cliLoginPoll)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
+			r.Get("/me/security", s.getAccountSecurity)
+			r.Post("/me/password", s.changePassword)
+			r.Post("/me/two-step/setup", s.setupTwoStep)
+			r.Post("/me/two-step/enable", s.enableTwoStep)
+			r.Post("/me/two-step/disable", s.disableTwoStep)
+			r.Post("/me/two-step/recovery-codes", s.newRecoveryCodes)
+			r.Delete("/me/sessions/{sessionID}", s.deleteAccountSession)
 			r.Get("/changes", s.streamChanges)
 			r.Get("/system/version", s.getVersion)
 			r.Get("/system/upgrade", s.getUpgrade)
@@ -478,6 +486,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		s.accountLimiter.allow(account)
 		writeError(w, http.StatusUnauthorized, "email or password is incorrect")
+		return
+	}
+	if u.TwoStep {
+		// The password was right: the session waits for the code (ADR 0034).
+		writeJSON(w, http.StatusOK, map[string]any{"twoStep": true, "challenge": s.challenges.issue(u.ID)})
 		return
 	}
 	s.store.Audit(r.Context(), nil, &u.ID, "user", "auth.login", "user", &u.ID, map[string]string{"ip": ip})

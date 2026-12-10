@@ -39,6 +39,7 @@ record supersedes an earlier one.
 | [0031](0031-surviving-a-node-loss.md) | Surviving the loss of a node: image copies, spread replicas, automatic recovery | Accepted |
 | [0032](0032-postgres-high-availability.md) | Highly available Postgres: a standby, and when failover may be automatic | Accepted |
 | [0033](0033-automatic-takeover.md) | Automatic takeover of a Postgres database, decided by a majority | Accepted |
+| [0034](0034-account-security.md) | Two-step sign-in, passwords, sessions and recovery | Accepted |
 
 ## Template
 

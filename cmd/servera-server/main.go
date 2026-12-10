@@ -26,6 +26,13 @@ func main() {
 		fmt.Println("servera-server", version)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "account" {
+		if err := account(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
@@ -130,4 +137,45 @@ func durationEnv(key string, def, min time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// account recovers an account from the server itself (ADR 0034): whoever can run commands here has
+// the server and its secret key already.
+//
+//	servera-server account reset-password <email>   a new random password, printed once
+//	servera-server account reset-two-step <email>    two-step sign-in off
+func account(args []string) error {
+	if len(args) != 2 || (args[0] != "reset-password" && args[0] != "reset-two-step") {
+		return errors.New("usage: servera-server account reset-password <email> | reset-two-step <email>")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	dbURL, err := env.Required("SERVERA_DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	box, err := secretbox.FromBase64(os.Getenv("SERVERA_SECRET_KEY"))
+	if err != nil {
+		return errors.New("SERVERA_SECRET_KEY is missing or not valid: run this inside the servera-server container")
+	}
+	pool, err := db.Open(ctx, dbURL, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	st := server.NewStore(pool, box)
+	switch args[0] {
+	case "reset-password":
+		pw, err := server.ResetPassword(ctx, st, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("New password for %s (signed out everywhere): %s\nChange it after signing in: Settings → Account.\n", args[1], pw)
+	case "reset-two-step":
+		if err := server.ResetTwoStep(ctx, st, args[1]); err != nil {
+			return err
+		}
+		fmt.Printf("Two-step sign-in is off for %s, and it is signed out everywhere. Turn it on again from Settings → Account.\n", args[1])
+	}
+	return nil
 }

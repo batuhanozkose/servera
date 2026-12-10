@@ -55,9 +55,9 @@ export function DialogContent({
           {!hideClose && (
             <RD.Close
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-7 items-center justify-center rounded-full bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+              className="-mt-1.5 -mr-2 inline-flex size-9 items-center justify-center text-fg-muted transition-colors hover:text-fg"
             >
-              <X className="size-4" />
+              <X className="size-5 stroke-[1.75]" />
             </RD.Close>
           )}
         </div>

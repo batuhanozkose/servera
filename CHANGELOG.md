@@ -15,6 +15,15 @@ How to write an entry:
 
 ### Added
 
+- **Two-step sign-in.** Settings → Account turns on a code from an authenticator app after the
+  password, with ten recovery codes shown once; signing in asks for the code, and six digits sign in
+  without a click. The setup checklist and the first steps after installing ask the owner to turn it
+  on. API tokens are not asked for a code.
+- **Your account:** change the password (other browsers are signed out), see every browser signed in
+  as you and sign any of them out.
+- **Locked out?** `servera-server account reset-two-step <email>` and `reset-password <email>`, run on
+  the control plane's server, open the account again.
+
 - **The Database tab for MySQL, MariaDB and MongoDB.** Their data can be browsed and edited like
   Postgres's and Redis's: tables with filters, sorting and staged row changes for MySQL and MariaDB;
   collections of every database for MongoDB, with documents filtered the way the shell does it,
@@ -26,6 +35,7 @@ How to write an entry:
 
 ### Fixed
 
+- A dialog's close button no longer sits on a plate, like the service sheet's.
 - The installer waits for the server's own package updates to finish instead of failing on their
   lock, which a new server often hits in its first minutes.
 - After an agent reconnected, a service's logs could skip up to a second of lines.

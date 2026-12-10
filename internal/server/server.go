@@ -109,8 +109,10 @@ type Server struct {
 	loginLimiter *limiter
 	// accountLimiter caps failed sign-ins per account, whatever address they come from.
 	accountLimiter *limiter
-	proxies        *trustedProxies
-	setupToken     string
+	// challenges are sign-ins waiting for their second step (account.go).
+	challenges challenges
+	proxies    *trustedProxies
+	setupToken string
 	// outbound sends webhooks and notifications (no redirects); gitHTTP polls Git hosts. Both
 	// refuse private destinations unless the installation allows them.
 	outbound *http.Client
