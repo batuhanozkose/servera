@@ -143,6 +143,9 @@ func (s *Server) checkImages(ctx context.Context) (int, error) {
 			return found, ctx.Err()
 		}
 		tag, current := splitImage(d.Image)
+		if s.localImage(tag) {
+			continue // built by every server, in no registry: Servera's upgrade updates it
+		}
 		if current == "" {
 			// Deployed before digests were recorded: the node says which image it runs. The
 			// deployment keeps its record (changing it would recreate the container).

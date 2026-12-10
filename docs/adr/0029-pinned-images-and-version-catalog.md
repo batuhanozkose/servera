@@ -58,6 +58,13 @@ offered and until when must live in one file that anyone can update, checked by 
    changes and any new series not yet offered (PostgreSQL 19, a new MySQL LTS). Offering a new series
    stays a person's change: it needs its image, its upgrade path and its tests. The catalog ships
    inside each release, so an installation never calls endoflife.date itself.
+6. **Except Servera's own images on an installation built from source** (2026-12-10). There every
+   server builds the Postgres images (ADR 0027) itself, in no registry, and Docker gives each build
+   a digest of its own: a pin made on one server names an image no other server has, and a standby
+   or a move fails. Those images run by their tag, which holds Servera's version, so every server
+   runs the build of the same commit; they are never pulled (a public registry account of the same
+   name could publish one) and get no update checks. A release's images are in a registry and are
+   pinned like any other.
 
 ## Alternatives considered
 

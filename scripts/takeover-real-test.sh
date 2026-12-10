@@ -41,9 +41,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-declare -A HOST
-for kv in $HOSTS; do HOST[${kv%%=*}]=${kv#*=}; done
-host() { echo "${HOST[$1]:?no host for node $1}"; }
+host() { # node name -> address, from HOSTS (no associative arrays: macOS ships bash 3)
+  local kv
+  for kv in $HOSTS; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done
+  fail "no host for node $1"
+}
 on() { local n=$1; shift; ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$(host "$n")" "$@"; }
 api() {
   local method=$1 path=$2 body=${3:-}
@@ -63,7 +65,7 @@ login() {
 cut() {
   local n=$1 me others="" o
   me=$(curl -s -m 10 https://api.ipify.org)
-  for o in "${!HOST[@]}"; do [ "$o" != "$n" ] && others="$others ${HOST[$o]}"; done
+  for o in $HOSTS; do [ "${o%%=*}" != "$n" ] && others="$others ${o#*=}"; done
   on "$n" "iptables -N SERVERA-TEST-CUT 2>/dev/null || iptables -F SERVERA-TEST-CUT
     for ip in $others; do iptables -A SERVERA-TEST-CUT -s \$ip -j DROP; iptables -A SERVERA-TEST-CUT -d \$ip -j DROP; done
     iptables -A SERVERA-TEST-CUT -d 10.127.0.0/16 -j DROP; iptables -A SERVERA-TEST-CUT -s 10.127.0.0/16 -j DROP

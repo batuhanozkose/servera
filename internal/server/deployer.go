@@ -353,7 +353,7 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		}
 		// One exact image for every node, restart and move of this deployment (ADR 0029).
 		dep.Image = pinImage(cfg.Source.Image, insp.Digest)
-		if insp.Digest == "" {
+		if insp.Digest == "" || d.srv.localImage(ref) {
 			dep.Image = ref
 		}
 		_, digest := splitImage(dep.Image)

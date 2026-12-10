@@ -40,6 +40,34 @@ func shortDigest(d string) string {
 	return algo + ":" + hex[:12]
 }
 
+// localImage reports whether image is one of Servera's own images that every server builds for
+// itself: an installation built from source has its Postgres images in no registry (ADR 0027).
+// Such an image is never pulled: a registry account of the same name could publish one. Nor is it
+// pinned to a digest: each server's build has its own, so a pin made on one server names an image
+// no other server has. The tag holds Servera's version, which every server built from the same
+// commit.
+func (s *Server) localImage(image string) bool {
+	repo := imageRepo(s.cfg.PostgresImage)
+	if repo == "" || strings.Contains(repo, "<") {
+		return false
+	}
+	if first, _, _ := strings.Cut(repo, "/"); strings.ContainsAny(first, ".:") || first == "localhost" {
+		return false // in a registry: pulled and pinned like any other image
+	}
+	return imageRepo(image) == repo
+}
+
+// imageRepo is a reference's repository, without tag or digest ("registry:5000/pg:18" is
+// "registry:5000/pg").
+func imageRepo(ref string) string {
+	name := imageName(ref)
+	slash := strings.LastIndex(name, "/")
+	if colon := strings.LastIndex(name, ":"); colon > slash {
+		return name[:colon]
+	}
+	return name
+}
+
 // imageToRun is the image a new deployment of an image source runs, and whether the node should
 // pull the tag for its newest image:
 //   - a tag that names a digest runs it;
@@ -47,6 +75,9 @@ func shortDigest(d string) string {
 //   - a database keeps the digest it runs unless the deployment is an image update;
 //   - anything else takes the newest image of the tag.
 func (d *deployer) imageToRun(ctx context.Context, dep Deployment, sv Service, ref string) (string, bool) {
+	if d.srv.localImage(ref) {
+		return imageName(ref), false
+	}
 	if strings.Contains(ref, "@") {
 		return ref, false
 	}
