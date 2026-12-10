@@ -5,7 +5,7 @@ If the database's server is lost, one confirmed click makes the standby the data
 same name, address and variables, so apps reconnect on their own. Design:
 [ADR 0032](../adr/0032-postgres-high-availability.md).
 
-> Comes with the first release after v0.1.0-rc.6. Every server must run that release.
+> Comes with v0.1.0-rc.7. Every server must run it.
 
 It needs a second server ([Several servers](multi-node.md)). With one server, the protection is
 backups: see [Backups](backups.md) and [Disaster recovery](disaster-recovery.md).
@@ -142,7 +142,7 @@ sudo bash install.sh --join https://servera.example.com --node-token srvnode_...
 ``` Design:
 [ADR 0033](../adr/0033-automatic-takeover.md).
 
-> Beta. Comes with the first release after v0.1.0-rc.6; every server must run it.
+> Beta, off until you turn it on. Comes with v0.1.0-rc.7; every server must run it.
 
 How it decides:
 

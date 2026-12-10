@@ -11,7 +11,7 @@ How to write an entry:
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
-## Unreleased
+## v0.1.0-rc.7 (2026-12-10)
 
 ### Added
 
@@ -25,10 +25,11 @@ How to write an entry:
   The standby follows the database's image, settings and extensions: an update reaches the standby
   first, and a database whose standby cannot run it keeps running as it was. Settings → Database →
   High availability.
-- **Automatic takeover (beta).** With three servers or more (a small one that takes no work counts),
-  a database's standby takes over by itself when the database's server is lost: a majority of the
-  servers decides, and no acknowledged write is lost. Settings → Database → High availability →
-  Take over automatically.
+- **Automatic takeover (beta).** With three servers or more (a small one that takes no work counts,
+  joined with the installer's `--witness` on 1 GB of RAM), a database's standby takes over by itself
+  when the database's server is lost: a majority of the servers decides, and no acknowledged write
+  is lost. Off until you turn it on: Settings → Database → High availability → Take over
+  automatically. Tested on real servers of three providers with power cuts and network cuts.
 - **Backup schedules in words.** A database's backups can run every day (default), every 6 hours or
   every hour, or on a cron expression as before; the Backups tab says plainly how much losing the
   server could cost. Frequent backups are thinned after two days to one a day, and Postgres still
@@ -67,11 +68,15 @@ How to write an entry:
 
 ### Fixed
 
+- **Security:** a server missing one of Servera's own images (an app's build, or on an installation
+  built from source the stack and Postgres images, all named `servera/…`) asked Docker Hub for it,
+  where whoever holds the `servera` account could have published an image of that name, which the
+  server would then have run. No server pulls those images any more: they are built here or copied
+  from another server over the mesh, or the deployment says they are missing.
 - The installer's `--ref` takes a full commit hash as well as a branch or tag, so the servers of an
   installation built from source can all be built from one commit; a branch that moved while they
   built left them on different versions, and a new database could not be placed on a server lacking
   the control plane's PostgreSQL image. That error now says what to do.
-
 - The control plane could freeze for good when an agent connected while it computed a node's desired
   state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
   agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the
@@ -98,9 +103,7 @@ How to write an entry:
 - On an installation built from source with more than one server, a standby, a takeover or a move of
   a Postgres database failed: the database was pinned to the digest of the image its server had
   built, which no other server has. Servera's own Postgres images on such an installation are now
-  run by their version tag on every server. No server pulls any of Servera's own images (`servera/…`:
-  apps' builds, and the stack and Postgres built from source) from Docker Hub any more, where an
-  account of that name could have published one: they are built or copied, or reported missing.
+  run by their version tag on every server.
 - Moving a service with a volume, or copying an image, between two servers set up by the installer
   could be turned away by the installer's firewall, which denies incoming connections and had no
   rule for the mesh. Servers now let each other in on the mesh (only servers: not the containers
@@ -119,8 +122,12 @@ How to write an entry:
 
 ### Upgrade notes
 
-- With several servers, upgrade every server's agent (Settings → Updates → Upgrade Servers):
-  replicas spread, and images are copied, only between servers whose agents can do it.
+- From v0.1.0-rc.6, upgrade with Settings → Updates → Upgrade, then, with several servers, upgrade
+  every server's agent (Settings → Updates → Upgrade Servers): the security fix is in the agent, and
+  replicas spread, images are copied and takeovers are voted only between servers whose agents can
+  do it.
+- An installation built from source: run the installer again on every server, the control plane's
+  first, with `--build` and the same `--ref`, a full commit hash.
 - Point your domains' DNS at more than one server, or at a load balancer, if they must stay up when
   a server is lost.
 
