@@ -261,13 +261,36 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 	if err != nil {
 		return nil, err
 	}
-	target := filepath.Join(backupDir, filepath.Clean("/"+req.Target))
+	res, err := writeBackupFile(backupDir, req.Target, func(w io.Writer) error {
+		var stderr strings.Builder
+		code, err := r.execIn(ctx, req.Container, cmd, nil, w, &stderr)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("dump exited with code %d: %s", code, strings.TrimSpace(stderr.String()))
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if req.Offsite != nil && req.OffsiteKey != "" {
+		if err := uploadBackupFile(ctx, backupDir, req.Target, req.OffsiteKey, *req.Offsite); err != nil {
+			res.OffsiteError = err.Error()
+		}
+	}
+	return res, nil
+}
+
+// writeBackupFile writes what produce writes to a new backup file under backupDir, with its
+// SHA-256: through a .partial file, synced, then linked into place, so a backup is whole or absent
+// and never replaces another.
+func writeBackupFile(backupDir, location string, produce func(io.Writer) error) (*protocol.BackupResult, error) {
+	target := filepath.Join(backupDir, filepath.Clean("/"+location))
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return nil, err
 	}
 	// Never overwrite an existing backup.
 	if _, err := os.Stat(target); err == nil {
-		return nil, fmt.Errorf("backup %s already exists", req.Target)
+		return nil, fmt.Errorf("backup %s already exists", location)
 	}
 	tmp := target + ".partial"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
@@ -276,11 +299,7 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 	}
 	defer os.Remove(tmp)
 	h := sha256.New()
-	var stderr strings.Builder
-	code, err := r.execIn(ctx, req.Container, cmd, nil, io.MultiWriter(f, h), &stderr)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("dump exited with code %d: %s", code, strings.TrimSpace(stderr.String()))
-	}
+	err = produce(io.MultiWriter(f, h))
 	if err == nil {
 		err = f.Sync()
 	}
@@ -305,13 +324,7 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 		_ = d.Sync() // persist the directory entry
 		d.Close()
 	}
-	res := &protocol.BackupResult{Location: req.Target, SizeBytes: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil))}
-	if req.Offsite != nil && req.OffsiteKey != "" {
-		if err := uploadBackupFile(ctx, backupDir, req.Target, req.OffsiteKey, *req.Offsite); err != nil {
-			res.OffsiteError = err.Error()
-		}
-	}
-	return res, nil
+	return &protocol.BackupResult{Location: location, SizeBytes: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
 // Restore verifies a backup's checksum and streams it into the database.

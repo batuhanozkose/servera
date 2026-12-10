@@ -102,6 +102,14 @@ func subcommand(ctx context.Context, log *slog.Logger, name string, args []strin
 		image := fs.String("image", "", "image to send")
 		_ = fs.Parse(args)
 		return agent.ImageSendMain(ctx, *to, *token, *image)
+	case "volume-archive":
+		dir := fs.String("dir", "/data", "volume directory")
+		_ = fs.Parse(args)
+		return agent.VolumeArchiveMain(*dir, os.Stdout, os.Stderr)
+	case "volume-extract":
+		dir := fs.String("dir", "/data", "volume directory")
+		_ = fs.Parse(args)
+		return agent.VolumeExtractMain(*dir, os.Stdin)
 	case "volume-send":
 		to := fs.String("to", "", "receiver address")
 		token := fs.String("token", "", "one-time transfer token")

@@ -16,6 +16,7 @@ import { keys, useIsOwner, useNodes } from '@/lib/queries'
 import type { CanvasService, Environment, Volume } from '@/lib/types'
 import { TimeChart } from '../observability/TimeChart'
 import { Setting, SettingsSection } from '../service/settings/primitives'
+import { VolumeBackups } from './VolumeBackups'
 
 /** The chart colour of a volume (--series-7), the same in its bar of the server's disk. */
 const VOLUME_SLOT = 6
@@ -48,7 +49,9 @@ export function VolumePanel({
   onClose: () => void
   onOpenService: () => void
 }) {
-  const [tab, setTab] = useState<'metrics' | 'settings'>('metrics')
+  const [tab, setTab] = useState<'metrics' | 'backups' | 'settings'>('metrics')
+  // A database's volume is backed up as the database (dumps, base backups), in its own Backups tab.
+  const isDatabase = node.service.kind === 'database'
   const nodes = useNodes(30_000)
   const server = nodes.data?.find((n) => n.id === volume.nodeId)
   const multi = (nodes.data?.length ?? 0) > 1
@@ -94,9 +97,9 @@ export function VolumePanel({
           <X className="size-6 stroke-[1.75]" />
         </button>
       </header>
-      <TabsRoot value={tab} onValueChange={(v) => setTab(v as 'metrics' | 'settings')} className="flex min-h-0 flex-1 flex-col">
+      <TabsRoot value={tab} onValueChange={(v) => setTab(v as 'metrics' | 'backups' | 'settings')} className="flex min-h-0 flex-1 flex-col">
         <RT.List aria-label="Volume sections" className="flex items-end gap-6 border-b border-border px-7">
-          {(['metrics', 'settings'] as const).map((t) => (
+          {(isDatabase ? (['metrics', 'settings'] as const) : (['metrics', 'backups', 'settings'] as const)).map((t) => (
             <RT.Trigger
               key={t}
               value={t}
@@ -114,6 +117,11 @@ export function VolumePanel({
           <TabsContent value="metrics" className="h-full overflow-y-auto focus:outline-none">
             <VolumeMetrics projectId={projectId} environment={environment} node={node} volume={volume} free={server?.capacity?.diskFree} total={server?.capacity?.diskBytes} serverName={server?.name} />
           </TabsContent>
+          {!isDatabase && (
+            <TabsContent value="backups" className="h-full overflow-y-auto focus:outline-none">
+              <VolumeBackups environment={environment} node={node} volume={volume} />
+            </TabsContent>
+          )}
           <TabsContent value="settings" className="h-full overflow-y-auto focus:outline-none">
             <VolumeSettings environment={environment} node={node} volume={volume} serverName={server?.name} free={server?.capacity?.diskFree} total={server?.capacity?.diskBytes} multi={multi} onDeleted={onClose} onOpenService={onOpenService} />
           </TabsContent>

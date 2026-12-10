@@ -103,6 +103,8 @@ type BackupConfig struct {
 	// DrillIntervalDays: how often the latest backup is restored into a throwaway database
 	// to prove it works. 0 = every 7 days, -1 = never.
 	DrillIntervalDays int `json:"drillIntervalDays,omitempty"`
+	// Pause freezes an app while its volume is backed up, so every file is copied whole (ADR 0035).
+	Pause bool `json:"pause,omitempty"`
 }
 
 // Defaults returns the config with defaults filled in. It never mutates c.

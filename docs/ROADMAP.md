@@ -219,7 +219,8 @@ lists what is done (✅) and what remains.
 - Optional replicas on another node with automatic failover (high availability)
 - Scheduled backups to S3-compatible storage / SFTP (Hetzner Storage Box), 3-2-1 policy, retention, encryption
 - ✅ One-click restore into the same or a new service; ✅ restore drills run automatically and alert on failure
-- Volume snapshots, backups and replication for arbitrary services
+- ✅ Backups of app volumes, scheduled, off-site and restorable ([ADR 0035](adr/0035-volume-backups.md));
+  ○ snapshots where the disk supports them; ○ incremental backups for large volumes
 - Guard rails: soft delete with a grace period for services, volumes and databases; confirmation
   and automatic final backup before any destructive action
 

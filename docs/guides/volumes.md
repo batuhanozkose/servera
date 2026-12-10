@@ -12,7 +12,37 @@ volume in a sheet of its own:
 - **Metrics**: how much it holds, over the last hour, 6 hours, a day or a week, and how much that
   changed over the window. Below, the disk of the server it is on: this volume, everything else on
   that disk, and what is free.
+- **Backups** (an app's volume): whether and how often it is backed up, how the copy treats the
+  running app, its backups, and Restore (below). A database's volume is backed up as the database,
+  in the database's own Backups tab.
 - **Settings**: where it is mounted and in which service, which server keeps it, and its removal.
+
+## Backups
+
+An app's volume (uploads, an n8n or Gitea data directory, a SQLite file) is backed up as a compressed
+copy of its files ([ADR 0035](../adr/0035-volume-backups.md)), stored like a database's backups: on
+the server that keeps the volume, checked with a SHA-256, and, with off-site storage set up (Settings →
+Backups), encrypted and copied off the server.
+
+- **On by default for new volumes**: every day, kept 7 days. Volumes made before this release stay
+  off until you turn them on; their Backups tab says *Not backed up* with **Turn On**.
+- **How often** (every day, every 6 hours, every hour, off) and **Keep for** (3 to 90 days) apply at
+  once, no deploy needed. More than one a day are thinned after two days to one a day.
+- **Back Up Now** takes one at any time, scheduled or not.
+- **While the volume is copied**:
+  - *Keep the app running* (default): no interruption. A file written during the copy may be copied
+    half-written; the backup then names the files that changed ("1 file changed while copied:
+    app.db").
+  - *Pause the app*: its containers are frozen while the files are copied, so every file is as it was
+    at one moment. Requests wait meanwhile. Choose it for SQLite and other single-file databases.
+- **Restore** replaces the volume's contents with a backup. What the volume holds now is backed up
+  first (*Before a restore*), the app stops while the files are put back and starts again after, on
+  the same deployment. Owners, modes and times are kept; the archive's checksum is verified first,
+  from the server's copy or the off-site one.
+
+Each backup is a full copy: a volume of 20 GB kept 7 days takes about 7 times its compressed size on
+the server, and off-site. Volume backups need agents from this release: a server with an older agent
+says so (Settings → Updates → Upgrade Servers).
 
 ## Size
 

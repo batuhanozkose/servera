@@ -40,6 +40,7 @@ record supersedes an earlier one.
 | [0032](0032-postgres-high-availability.md) | Highly available Postgres: a standby, and when failover may be automatic | Accepted |
 | [0033](0033-automatic-takeover.md) | Automatic takeover of a Postgres database, decided by a majority | Accepted |
 | [0034](0034-account-security.md) | Two-step sign-in, passwords, sessions and recovery | Accepted |
+| [0035](0035-volume-backups.md) | Backups of app volumes | Accepted |
 
 ## Template
 

@@ -867,6 +867,9 @@ type NewService struct {
 func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, error) {
 	sv := Service{ID: ids.New(), ProjectID: ns.ProjectID, Name: ns.Name, Slug: model.Slugify(ns.Name),
 		Kind: ns.Kind, Template: ns.Template, Icon: ns.Icon, CanvasX: ns.CanvasX, CanvasY: ns.CanvasY, StandbyOf: ns.StandbyOf}
+	if ns.VolumeMount != "" {
+		ns.Config = withVolumeBackups(ns.Config, ns.Kind) // ADR 0035
+	}
 	cfg, err := json.Marshal(ns.Config)
 	if err != nil {
 		return sv, err

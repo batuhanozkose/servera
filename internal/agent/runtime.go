@@ -64,6 +64,9 @@ type Runtime struct {
 	// hold says a workload must not run on this node now (a database fenced by its guard, or one
 	// deployed for an older takeover epoch, ADR 0033): it is stopped, not started, and kept.
 	hold func(protocol.Workload) bool
+	// restoring are containers stopped while their volume is restored (ADR 0035): reconciliation
+	// leaves them stopped, and their status says why.
+	restoring sync.Map
 }
 
 type keptAddr struct {
@@ -147,6 +150,11 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	r.mu.Unlock()
 	for _, w := range ds.Workloads {
 		cur, ok := existing[w.Name]
+		if ok {
+			if _, busy := r.restoring.Load(cur.ID); busy {
+				continue
+			}
+		}
 		if r.hold != nil && r.hold(w) {
 			if ok && (cur.State == container.StateRunning || cur.State == container.StateRestarting) {
 				r.log.Warn("stopping a database held by automatic takeover", "name", w.Name)
@@ -731,7 +739,10 @@ func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error)
 			r.mu.Lock()
 			h := r.health[name]
 			r.mu.Unlock()
+			_, restoring := r.restoring.Load(c.ID)
 			switch {
+			case restoring:
+				ws.State, ws.Detail = protocol.StateStarting, "restoring a volume backup"
 			case c.State == container.StateExited || c.State == container.StateDead:
 				ws.State = protocol.StateExited
 				if h != nil && h.healthy && ws.ExitCode == 0 {

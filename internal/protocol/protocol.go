@@ -390,6 +390,9 @@ const (
 	RequestExecTTY       = "exec_tty" // interactive command in a running container (ssh, connect)
 	RequestRestart       = "restart"  // restart a deployment's containers without rebuilding
 	RequestVolumeSend    = "volume_send"
+	// Volume backups (ADR 0035).
+	RequestVolumeBackup  = "volume_backup"
+	RequestVolumeRestore = "volume_restore"
 	// RequestImageReceive and RequestImageSend copy a built image between nodes (ADR 0031).
 	RequestImageReceive = "image_receive"
 	RequestImageSend    = "image_send"
@@ -939,3 +942,33 @@ const FeatureImageGC = "image-gc"
 
 // FeatureTakeover: the agent votes on database registers and guards their primaries (ADR 0033).
 const FeatureTakeover = "takeover"
+
+// VolumeBackupRequest archives an app's volume into the node's backup directory (ADR 0035).
+type VolumeBackupRequest struct {
+	BackupID string `json:"backupId"`
+	Volume   string `json:"volume"` // the Docker volume
+	Target   string `json:"target"` // path under the node's backup directory
+	// Pause freezes the containers using the volume while it is copied, so every file is as it
+	// was at one moment.
+	Pause      bool            `json:"pause,omitempty"`
+	Offsite    *offsite.Target `json:"offsite,omitempty"`
+	OffsiteKey string          `json:"offsiteKey,omitempty"`
+}
+
+type VolumeBackupResult struct {
+	BackupResult
+	Files int `json:"files"`
+	// Changed lists files whose size or time changed while they were copied (not paused).
+	Changed []string `json:"changed,omitempty"`
+	Skipped int      `json:"skipped,omitempty"` // sockets, devices, pipes
+}
+
+// VolumeRestoreRequest replaces a volume's contents with a backup: the containers using it stop
+// for the restore and start again after it.
+type VolumeRestoreRequest struct {
+	BackupID string      `json:"backupId"`
+	Volume   string      `json:"volume"`
+	Location string      `json:"location"`
+	SHA256   string      `json:"sha256"`
+	Offsite  *OffsiteRef `json:"offsite,omitempty"`
+}

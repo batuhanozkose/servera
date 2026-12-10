@@ -150,6 +150,8 @@ export interface BackupConfig {
   schedule?: string
   retentionDays?: number
   drillIntervalDays?: number
+  /** An app's volume: pause the app while it is copied (ADR 0035). */
+  pause?: boolean
 }
 
 export interface ServiceConfig {
@@ -493,7 +495,7 @@ export interface DNSRecord {
   value: string
 }
 
-export type BackupKind = 'logical' | 'base'
+export type BackupKind = 'logical' | 'base' | 'volume'
 export type OffsiteStatus = 'none' | 'pending' | 'uploaded' | 'failed'
 
 export interface Backup {

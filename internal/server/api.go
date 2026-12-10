@@ -1827,6 +1827,7 @@ func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.enableVolumeBackups(r.Context(), sv, env.ID)
 	s.audit(r, &sv.ProjectID, "volume.create", "volume", &v.ID, in)
 	writeJSON(w, http.StatusCreated, v)
 }
@@ -1852,10 +1853,12 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if engineOf(sv.Template) == "" {
-		writeError(w, http.StatusConflict, "backups are available for database services")
-		return
-	}
-	if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID); err != nil {
+		// An app's volume is backed up (ADR 0035).
+		if _, err := s.serviceVolume(r.Context(), sv.ID, env.ID); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+	} else if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID); err != nil {
 		writeError(w, http.StatusConflict, "the database is not running")
 		return
 	}

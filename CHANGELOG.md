@@ -15,6 +15,13 @@ How to write an entry:
 
 ### Added
 
+- **Backups of app volumes.** An app's volume (uploads, an n8n or Gitea data directory, a SQLite
+  file) is backed up like a database: on a schedule, encrypted off-site when that is set up, kept a
+  number of days, and restored from its sheet's new Backups tab (what it holds is backed up first,
+  and the app stops and starts again around the restore). New volumes are backed up every day and
+  kept 7 days; existing ones stay off until turned on. A backup can copy the files while the app runs
+  (and names any that changed during the copy) or pause the app so every file is copied whole.
+
 - **Two-step sign-in.** Settings → Account turns on a code from an authenticator app after the
   password, with ten recovery codes shown once; signing in asks for the code, and six digits sign in
   without a click. The setup checklist and the first steps after installing ask the owner to turn it
@@ -45,6 +52,13 @@ How to write an entry:
   metrics.
 - A server's status is read in parallel, faster with many containers, and the agent no longer keeps
   data about containers and services that are gone.
+
+### Upgrade notes
+
+- With several servers, run Upgrade Servers (Settings → Updates) after upgrading: volume backups and
+  the edge's new timeouts are in the agent, and a server with an older agent says so when a backup
+  of a volume on it is asked for.
+
 
 ## v0.1.0-rc.8 (2026-12-10)
 

@@ -112,7 +112,8 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 	}
 	engine := engineOf(sv.Template)
 	if engine == "" {
-		return Backup{}, errors.New("backups are available for database services")
+		// An app: its volume is what is backed up (ADR 0035).
+		return s.runVolumeBackup(ctx, sv, envID, trigger)
 	}
 	if kind == "base" {
 		if engine != "postgres" {
@@ -182,6 +183,7 @@ func (s *Server) scheduledBackup(ctx context.Context, si ServiceInstance) {
 		return
 	}
 	if sv, err := s.store.GetService(ctx, si.ServiceID); err == nil && engineOf(sv.Template) == "postgres" {
+		// (An app's scheduled backup above was its volume: runBackupKind sends it there.)
 		if _, err := s.runBackupKind(ctx, si.ServiceID, si.EnvironmentID, "base", "schedule"); err != nil {
 			s.log.Warn("scheduled base backup failed", "service", si.ServiceID, "err", err)
 		}
@@ -207,6 +209,9 @@ func (s *Server) offsiteRef(ctx context.Context, b Backup) *protocol.OffsiteRef 
 // restoreBackup takes a safety backup first, then restores the chosen one. The local
 // file is used when present; otherwise the off-site copy is downloaded and verified.
 func (s *Server) restoreBackup(ctx context.Context, b Backup) error {
+	if b.Status == "succeeded" && b.Kind == "volume" {
+		return s.restoreVolumeBackup(ctx, b)
+	}
 	if b.Status != "succeeded" || b.Kind != "logical" {
 		return errors.New("only successful logical backups can be restored in place; use point-in-time recovery for base backups")
 	}
