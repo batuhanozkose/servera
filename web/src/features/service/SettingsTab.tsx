@@ -1065,20 +1065,29 @@ function VolumeSettings({ ctx }: { ctx: ServicePanelContext }) {
     },
   })
   const volume = volumes.data?.[0]
+  const navigate = useNavigate()
   return (
     <Setting title="Volume" description="Storage that survives deploys and restarts." keywords="disk persistent data mount">
       {volumes.isPending ? (
         <Skeleton className="h-14 w-full" />
       ) : volume ? (
-        <div className="flex items-center gap-3.5 rounded-[14px] bg-surface-2/60 px-4 py-3">
-          <HardDrive className="size-4 shrink-0 text-fg-muted" />
+        // Its usage over time, its server and its removal are in the volume's own sheet.
+        <button
+          type="button"
+          onClick={() => void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, volume: volume.id, service: undefined, tab: undefined }) })}
+          className="group flex w-full items-center gap-3.5 rounded-[14px] bg-surface-2/60 px-4 py-3 text-left transition-colors hover:bg-surface-2"
+        >
+          <HardDrive className="size-[18px] shrink-0 text-fg-muted" />
           <div className="min-w-0 flex-1">
-            <p className="font-mono text-[13.5px]">{volume.mountPath}</p>
-            <p className="mt-0.5 text-[12px] text-fg-muted">
-              {volume.usedBytes ? `${bytes(volume.usedBytes)} used` : 'Size not measured yet'} · created {relativeTime(volume.createdAt)}
+            <p className="font-mono text-[14px]">{volume.mountPath}</p>
+            <p className="mt-0.5 text-[12.5px] text-fg-muted">
+              {volume.name} · {volume.usedBytes ? `${bytes(volume.usedBytes)} used` : 'size not measured yet'} · created {relativeTime(volume.createdAt)}
             </p>
           </div>
-        </div>
+          <span className="flex items-center gap-1 text-[12.5px] text-fg-muted group-hover:text-fg">
+            Open <ArrowRight className="size-3.5" />
+          </span>
+        </button>
       ) : adding ? (
         <form
           className="flex items-center gap-2 rounded-[14px] bg-surface-2/60 p-2"

@@ -10,6 +10,7 @@ import { errorMessage } from '@/lib/api'
 import { isTypingTarget, modKey } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
 import { ServicePanel } from '../service/ServicePanel'
+import { VolumePanel } from '../volume/VolumePanel'
 import { CommandPalette } from './CommandPalette'
 import { MigrationPanel } from './MigrationPanel'
 import { PendingChangesBar } from './PendingChangesBar'
@@ -30,6 +31,8 @@ export function ProjectPage() {
   const canvas = useCanvas(projectId, env?.id)
   const services = useMemo(() => canvas.data?.services ?? [], [canvas.data])
   const selected = services.find((s) => s.service.id === search.service)
+  const volumeOwner = search.volume ? services.find((s) => s.volumes.some((v) => v.id === search.volume)) : undefined
+  const openVolume = volumeOwner?.volumes.find((v) => v.id === search.volume)
 
   const setSearch = useCallback(
     (patch: Partial<typeof search>) => void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true }),
@@ -37,7 +40,11 @@ export function ProjectPage() {
   )
   const selectService = useCallback(
     (id: string | undefined, tab?: ServiceTab) =>
-      setSearch({ service: id, tab: id ? tab : undefined, deployment: undefined }),
+      setSearch({ service: id, tab: id ? tab : undefined, deployment: undefined, volume: undefined }),
+    [setSearch],
+  )
+  const selectVolume = useCallback(
+    (id: string | undefined) => setSearch({ volume: id, service: undefined, tab: undefined, deployment: undefined }),
     [setSearch],
   )
 
@@ -48,13 +55,13 @@ export function ProjectPage() {
         setPaletteOpen((o) => !o)
         return
       }
-      if (e.key === 'Escape' && search.service && !isTypingTarget(e.target) && !document.querySelector('[role="dialog"]')) {
+      if (e.key === 'Escape' && search.service && !search.volume && !isTypingTarget(e.target) && !document.querySelector('[role="dialog"]')) {
         selectService(undefined)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [search.service, selectService])
+  }, [search.service, search.volume, selectService])
 
   if (project.isError) {
     return (
@@ -120,8 +127,9 @@ export function ProjectPage() {
             environmentId={env.id}
             services={services}
             connections={canvas.data?.connections ?? []}
-            selectedId={search.service}
+            selectedId={search.service ?? volumeOwner?.service.id}
             onSelect={(id) => selectService(id, search.tab)}
+            onOpenVolume={selectVolume}
             onCreate={() => setPaletteOpen(true)}
           />
         )}
@@ -140,6 +148,18 @@ export function ProjectPage() {
           onDeploymentChange={(id) => setSearch({ deployment: id })}
           onClose={() => selectService(undefined)}
           onSelectService={(id) => selectService(id, 'overview')}
+        />
+      )}
+
+      {openVolume && volumeOwner && env && (
+        <VolumePanel
+          key={openVolume.id}
+          projectId={projectId}
+          environment={env}
+          node={volumeOwner}
+          volume={openVolume}
+          onClose={() => selectVolume(undefined)}
+          onOpenService={() => selectService(volumeOwner.service.id, 'overview')}
         />
       )}
 

@@ -24,6 +24,9 @@ How to write an entry:
 - **Image:** a database's image is one card, its name and what it is, with a newer image or build
   shown under it in blue with **Update**, for Servera's PostgreSQL image and for images from a
   registry alike.
+- **A volume's own sheet.** The strip under a service's card opens its volume: its usage over an
+  hour, 6 hours, a day or a week, the server's disk it grows into, where it is mounted, which
+  server keeps it, and, for an app's volume, Delete. Settings → Storage opens it too.
 - **Networking:** a TCP proxy reads `host:port → :5432`, with copy and remove; a database adds one with
   a button instead of a switch. The private name says whether it answers yet and the short names it
   also answers to.

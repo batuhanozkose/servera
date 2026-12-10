@@ -153,6 +153,8 @@ export interface ProjectSearch {
   deployment?: string
   /** A Settings section to bring into view once (from a "needs attention" item). */
   section?: string
+  /** A volume open in its own sheet, instead of a service. */
+  volume?: string
 }
 
 export const projectRoute = createRoute({
@@ -164,6 +166,7 @@ export const projectRoute = createRoute({
     tab: SERVICE_TABS.includes(s.tab as ServiceTab) ? (s.tab as ServiceTab) : undefined,
     deployment: typeof s.deployment === 'string' ? s.deployment : undefined,
     section: typeof s.section === 'string' && /^[a-z-]{1,32}$/.test(s.section) ? s.section : undefined,
+    volume: typeof s.volume === 'string' ? s.volume : undefined,
   }),
   // The canvas (React Flow) and command palette load on demand.
   component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),

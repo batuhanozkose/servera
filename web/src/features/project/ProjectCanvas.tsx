@@ -16,7 +16,7 @@ import {
 } from '@xyflow/react'
 import { CircleAlert, HardDrive, LayoutDashboard, Plus } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { ServiceIcon } from '@/components/ServiceIcon'
@@ -45,6 +45,7 @@ export function ProjectCanvas({
   connections,
   selectedId,
   onSelect,
+  onOpenVolume,
   onCreate,
 }: {
   projectId: string
@@ -53,6 +54,7 @@ export function ProjectCanvas({
   connections: Connection[]
   selectedId: string | undefined
   onSelect: (id: string | undefined) => void
+  onOpenVolume: (id: string) => void
   onCreate: () => void
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ServiceNodeType>([])
@@ -133,6 +135,7 @@ export function ProjectCanvas({
   }, [services, positions, selectedId, neighbours, nodeNames, setNodes])
 
   return (
+    <OpenVolume.Provider value={onOpenVolume}>
     <div className="h-full w-full" aria-label="Project canvas">
       <ReactFlow<ServiceNodeType>
         nodes={nodes}
@@ -193,6 +196,7 @@ export function ProjectCanvas({
         </div>
       )}
     </div>
+    </OpenVolume.Provider>
   )
 }
 
@@ -259,7 +263,6 @@ function FocusSelected({ selectedId, refocus }: { selectedId: string | undefined
   }, [refocus])
   useEffect(() => {
     if (!selectedId || !ready || done.current === selectedId) return
-    done.current = selectedId
     // Wait a frame for the inspector to mount so its edge is known.
     const id = requestAnimationFrame(() => {
       const node = flow.getNode(selectedId)
@@ -274,6 +277,8 @@ function FocusSelected({ selectedId, refocus }: { selectedId: string | undefined
       const offset = (paneRect.width - visibleWidth) / 2 / zoom
       const cx = node.position.x + NODE_WIDTH / 2 + offset
       const cy = node.position.y + (node.measured?.height ?? 140) / 2
+      // Marked here, once it moves: a frame cancelled by a re-measure must not count as done.
+      done.current = selectedId
       void flow.setCenter(cx, cy, { zoom, duration: 520, ease: easeOutQuint })
     })
     return () => cancelAnimationFrame(id)
@@ -282,6 +287,9 @@ function FocusSelected({ selectedId, refocus }: { selectedId: string | undefined
 }
 
 const easeOutQuint = (t: number) => 1 - Math.pow(1 - t, 5)
+
+/** Opens a volume's sheet from the strip under its service's card. */
+const OpenVolume = createContext<(id: string) => void>(() => {})
 
 /** Seconds since a moment, ticking once a second while `on`. */
 function useElapsed(since: string | null | undefined, on: boolean): string {
@@ -303,6 +311,7 @@ function useElapsed(since: string | null | undefined, on: boolean): string {
  */
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
   const { item, dimmed, linked } = data
+  const openVolume = useContext(OpenVolume)
   const { service, config, deployment, domains, volumes } = item
   const status = serviceStatusInfo(deployment)
   const domain = domains[0]
@@ -395,18 +404,24 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
       </div>
 
       {volume && (
-        <div
+        // Opens the volume's own sheet; the card above opens the service.
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            openVolume(volume.id)
+          }}
           className={cn(
-            '-mt-4 flex items-center gap-2.5 rounded-b-[16px] border border-t-0 px-5 pt-[26px] pb-3 text-[13px] text-fg-muted',
+            'nodrag -mt-4 flex w-full cursor-pointer items-center gap-2.5 rounded-b-[16px] border border-t-0 px-5 pt-[26px] pb-3 text-left text-[13px] text-fg-muted transition-colors hover:text-fg',
             changed ? 'border-[color-mix(in_srgb,var(--change)_35%,transparent)]' : 'border-border-strong',
-            'bg-[color-mix(in_srgb,var(--fg)_3%,var(--bg))]',
+            'bg-[color-mix(in_srgb,var(--fg)_3%,var(--bg))] hover:bg-[color-mix(in_srgb,var(--fg)_6%,var(--bg))]',
           )}
-          title={`Volume mounted at ${volume.mountPath}`}
+          title={`Volume mounted at ${volume.mountPath}: open it`}
         >
           <HardDrive className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{volume.name}</span>
           {volume.usedBytes > 0 && <span className="font-mono text-[11.5px] tabular-nums">{bytes(volume.usedBytes, 0)}</span>}
-        </div>
+        </button>
       )}
     </div>
   )

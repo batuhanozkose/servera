@@ -393,6 +393,8 @@ export const api = {
     request<Volume[]>('GET', `/services/${id}/volumes`, { query: env(environmentId) }),
   createVolume: (id: UUID, environmentId: UUID, mountPath: string) =>
     request<Volume>('POST', `/services/${id}/volumes`, { query: env(environmentId), body: { mountPath } }),
+  deleteVolume: (id: UUID, environmentId: UUID, volumeId: UUID) =>
+    request<void>('DELETE', `/services/${id}/volumes/${volumeId}`, { query: env(environmentId) }),
   backups: (id: UUID, environmentId: UUID) =>
     request<Backup[]>('GET', `/services/${id}/backups`, { query: env(environmentId) }),
   /** Starts a logical backup in the background (202); the backup list shows progress. */
