@@ -13,20 +13,9 @@ How to write an entry:
 
 ## Unreleased
 
+## v0.1.0-rc.9 (2026-12-11)
+
 ### Added
-
-- **Point-in-time recovery for MySQL and MariaDB.** A database can be restored to any second since
-  its oldest backup into a new database, as Postgres can: the binary log is copied out every minute
-  (and off-site when that is set up), each backup records its place in the log, and a restore loads
-  the newest backup before the chosen time and replays the log up to it. New MariaDB databases start
-  with the binary log on; an older one turns it on from Backups → Point-in-time recovery.
-
-- **Backups of app volumes.** An app's volume (uploads, an n8n or Gitea data directory, a SQLite
-  file) is backed up like a database: on a schedule, encrypted off-site when that is set up, kept a
-  number of days, and restored from its sheet's new Backups tab (what it holds is backed up first,
-  and the app stops and starts again around the restore). New volumes are backed up every day and
-  kept 7 days; existing ones stay off until turned on. A backup can copy the files while the app runs
-  (and names any that changed during the copy) or pause the app so every file is copied whole.
 
 - **Two-step sign-in.** Settings → Account turns on a code from an authenticator app after the
   password, with ten recovery codes shown once; signing in asks for the code, and six digits sign in
@@ -36,18 +25,39 @@ How to write an entry:
   as you and sign any of them out.
 - **Locked out?** `servera-server account reset-two-step <email>` and `reset-password <email>`, run on
   the control plane's server, open the account again.
-
+- **Point-in-time recovery for MySQL and MariaDB.** A database can be restored to any second since
+  its oldest backup into a new database, as Postgres can: the binary log is copied out every minute
+  (and off-site when that is set up), each backup records its place in the log, and a restore loads
+  the newest backup before the chosen time and replays the log up to it. New MariaDB databases start
+  with the binary log on; an older one turns it on from Backups → Point-in-time recovery.
+- **Backups of app volumes.** An app's volume (uploads, an n8n or Gitea data directory, a SQLite
+  file) is backed up like a database: on a schedule, encrypted off-site when that is set up, kept a
+  number of days, and restored from its sheet's new Backups tab (what it holds is backed up first,
+  and the app stops and starts again around the restore). New volumes are backed up every day and
+  kept 7 days; existing ones stay off until turned on. A backup can copy the files while the app runs
+  (and names any that changed during the copy) or pause the app so every file is copied whole.
 - **The Database tab for MySQL, MariaDB and MongoDB.** Their data can be browsed and edited like
   Postgres's and Redis's: tables with filters, sorting and staged row changes for MySQL and MariaDB;
   collections of every database for MongoDB, with documents filtered the way the shell does it,
   shown as cards with a tree that opens and closes and colours values by kind, in the shell's
-  notation, and inserted, edited or deleted as Extended JSON. Query
-  runs SQL or a mongosh expression, read-only unless writes are allowed, and Health lists what needs
-  attention (long queries with Cancel Query, connections near the limit, tables without a primary
-  key), the server's numbers and the largest tables or collections.
+  notation, and inserted, edited or deleted as Extended JSON. Query runs SQL or a mongosh
+  expression, read-only unless writes are allowed, and Health lists what needs attention (long
+  queries with Cancel Query, connections near the limit, tables without a primary key), the server's
+  numbers and the largest tables or collections.
 
 ### Fixed
 
+- Built with Go 1.27.5, which fixes six vulnerabilities in Go's HTTP, HTTP/2, JSON and multipart
+  code that let a client exhaust a server's CPU or memory, or mix up connections behind an HTTPS
+  proxy.
+- A terminal opened on a replica that runs on another server reaches it, instead of failing to find
+  its container; a replica number that does not exist is refused.
+- Excluding a field in log search (`-@route:/health`) no longer hides every line without that field,
+  plain-text lines included.
+- The Postgres browser runs a statement wrapped in block comments instead of calling it empty, and
+  understands Postgres's nested comments.
+- Deleting old logs once an hour no longer holds up the logs arriving meanwhile, which could drop
+  some of them.
 - Apps started from a template show their own mark on the canvas, on project cards and in search,
   instead of Docker's.
 - The edge cuts off a client that sends its request headers slowly to hold connections open
@@ -60,6 +70,8 @@ How to write an entry:
   metrics.
 - A server's status is read in parallel, faster with many containers, and the agent no longer keeps
   data about containers and services that are gone.
+- In a choice of two options shown as cards, the one not chosen now reads as an option, with a radio
+  mark and an edge, in both themes.
 
 ### Upgrade notes
 
@@ -68,6 +80,8 @@ How to write an entry:
 - With several servers, run Upgrade Servers (Settings → Updates) after upgrading: volume backups and
   the edge's new timeouts are in the agent, and a server with an older agent says so when a backup
   of a volume on it is asked for.
+- Turn on two-step sign-in (Settings → Account): this release adds it, off until each person turns
+  it on.
 
 
 ## v0.1.0-rc.8 (2026-12-10)
