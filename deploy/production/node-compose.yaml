@@ -26,6 +26,7 @@ services:
       SERVERA_ACME_EMAIL: ${SERVERA_ACME_EMAIL:-}
       SERVERA_AGENT_IMAGE: ${SERVERA_AGENT_IMAGE:?set by the installer}
       SERVERA_MESH_ENDPOINT: ${SERVERA_MESH_ENDPOINT:?}
+      SERVERA_WITNESS: ${SERVERA_WITNESS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/servera:/var/lib/servera

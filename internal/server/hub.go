@@ -256,6 +256,14 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := h.srv.store.NodeSeen(ctx, node.ID, "online", hello.AgentVersion, addr, capRaw); err != nil {
 		h.srv.log.Error("node seen", "err", err)
 	}
+	// A witness votes and takes no work (ADR 0033): it has too little memory for any, by design.
+	if hello.Witness && node.Schedulable {
+		if err := h.srv.store.SetNodeSchedulable(ctx, node.ID, false); err != nil {
+			h.srv.log.Error("witness: take no work", "err", err)
+		} else {
+			h.srv.log.Info("a witness joined: it takes no work", "node", node.Name)
+		}
+	}
 	meshIndex := 0
 	if hello.WGPublicKey != "" {
 		if meshIndex, err = h.srv.store.SetNodeMesh(ctx, node.ID, hello.WGPublicKey, hello.MeshEndpoint); err != nil {

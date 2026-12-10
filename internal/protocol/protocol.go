@@ -60,6 +60,8 @@ type Hello struct {
 	// Features the agent supports beyond the protocol version, so a control plane newer than a
 	// node's agent plans what that agent can run (nodes of a cluster upgrade one at a time).
 	Features []string `json:"features,omitempty"`
+	// Witness: the server was installed to vote only (ADR 0033): it takes no work.
+	Witness bool `json:"witness,omitempty"`
 }
 
 // FeatureAddresses: the agent runs address holders (ADR 0028).

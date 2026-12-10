@@ -50,6 +50,7 @@ func main() {
 		SystemContainers: env.List("SERVERA_SYSTEM_CONTAINERS", []string{"servera-edge", "servera-agent"}),
 		AgentImage:       env.String("SERVERA_AGENT_IMAGE", "servera/agent:dev"),
 		MeshEndpoint:     env.String("SERVERA_MESH_ENDPOINT", ""),
+		Witness:          env.String("SERVERA_WITNESS", "") == "1",
 		NetworkGrace:     networkGrace(),
 	}
 	a, err := agent.New(cfg, log)

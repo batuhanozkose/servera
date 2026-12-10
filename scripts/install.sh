@@ -24,6 +24,8 @@
 # Flags:
 #   --join URL            join an existing installation as a worker node (with --node-token)
 #   --node-token TOKEN    node token from the dashboard
+#   --witness             with --join: a server that only votes on automatic takeover (ADR 0033)
+#                         and takes no work; 1 GB of RAM is enough
 #   --panel-domain HOST   dashboard hostname (DNS A/AAAA record must point to this server)
 #   --apps-domain DOMAIN  base domain for generated service domains (wildcard DNS *.DOMAIN)
 #   --email EMAIL         contact for Let's Encrypt (optional)
@@ -54,6 +56,7 @@ FIREWALL=1
 SSH_KEYS_ONLY=1
 ASSUME_YES=0
 JOIN_URL=""
+WITNESS=0
 NODE_TOKEN=""
 VERSION_TAG=latest
 REGISTRY=ghcr.io/tayfunerbilen/servera
@@ -85,6 +88,7 @@ while [ $# -gt 0 ]; do
     --keep-ssh-passwords) SSH_KEYS_ONLY=0; shift ;;
     --join)         JOIN_URL=${2%/}; shift 2 ;;
     --node-token)   NODE_TOKEN=$2; shift 2 ;;
+    --witness)      WITNESS=1; shift ;;
     --yes|-y)       ASSUME_YES=1; shift ;;
     -h|--help)      sed -n '2,40p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -104,7 +108,12 @@ ARCH=$(dpkg --print-architecture)
 case $ARCH in amd64|arm64) ;; *) die "unsupported architecture $ARCH" ;; esac
 
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-[ "$MEM_MB" -ge 1800 ] || die "at least 2 GB of RAM is required (found ${MEM_MB} MB)"
+if [ "$WITNESS" -eq 1 ]; then
+  # A witness runs the agent and its voter only (ADR 0033).
+  [ "$MEM_MB" -ge 900 ] || die "a witness needs at least 1 GB of RAM (found ${MEM_MB} MB)"
+else
+  [ "$MEM_MB" -ge 1800 ] || die "at least 2 GB of RAM is required (found ${MEM_MB} MB); a server that only votes on automatic takeover can join with --witness"
+fi
 DISK_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
 [ "$DISK_GB" -ge 20 ] || die "at least 20 GB of free disk space is required (found ${DISK_GB} GB)"
 
@@ -135,6 +144,8 @@ if [ -n "$JOIN_URL" ]; then
   if [ "$UPGRADE" -eq 1 ] && [ -z "${SERVERA_SERVER_URL:-}" ]; then
     die "this server already runs a full Servera installation"
   fi
+elif [ "$WITNESS" -eq 1 ]; then
+  die "--witness joins an existing installation: use it with --join"
 else
   ask PANEL_DOMAIN "Dashboard hostname (e.g. servera.example.com)"
   ask APPS_DOMAIN "Base domain for apps (e.g. apps.example.com, needs wildcard DNS)"
@@ -343,6 +354,7 @@ if [ -n "$JOIN_URL" ]; then
     echo "SERVERA_SERVER_URL=$WS_URL/api/agent/connect"
     echo "SERVERA_NODE_TOKEN=$NODE_TOKEN"
     echo "SERVERA_MESH_ENDPOINT=$PUBLIC_IP:51820"
+    [ "$WITNESS" -eq 1 ] && echo "SERVERA_WITNESS=1"
     echo "SERVERA_AGENT_IMAGE="
   } > "$SERVERA_DIR/.env"
   umask 022
@@ -402,8 +414,9 @@ if [ "$BUILD" -eq 1 ]; then
   fi
   docker build -q -f "$SRC/deploy/docker/Dockerfile" --target agent --build-arg VERSION="$VERSION" -t "$NEW_AGENT" "$SRC" >/dev/null
   # Servera's PostgreSQL images (ADR 0027): every server may run a database, so every server builds
-  # them. Unchanged images come from the build cache.
+  # them (a witness runs none). Unchanged images come from the build cache.
   for major in 16 17 18; do
+    [ "$WITNESS" -eq 1 ] && break
     log "Building PostgreSQL $major"
     docker build -q --build-arg PG_MAJOR="$major" -t "servera/postgres:$major-$VERSION" "$SRC/images/postgres" >/dev/null ||
       die "cannot build the PostgreSQL $major image"

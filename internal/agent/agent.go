@@ -46,6 +46,8 @@ type Config struct {
 	AgentImage string
 	// MeshEndpoint is how other nodes reach this node's WireGuard port (host:port).
 	MeshEndpoint string
+	// Witness: installed to vote on automatic takeover only (ADR 0033): it takes no work.
+	Witness bool
 	// NetworkGrace is how old a network of a gone environment must be before it is removed
 	// (DefaultNetworkGrace if zero).
 	NetworkGrace time.Duration
@@ -183,6 +185,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Capacity:        a.capacity(ctx),
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
+		Witness:         a.cfg.Witness,
 		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune, protocol.FeatureTakeover},
 	}); err != nil {
 		return err

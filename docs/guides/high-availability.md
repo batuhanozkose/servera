@@ -112,7 +112,12 @@ standby copies the database, on that server or another.
 
 With three servers that can vote, the standby can take over **without anyone**: the database page →
 High availability → **Take over automatically** (installation owner). A server that takes no work
-counts as a voter, so two servers and a small third one are enough. Design:
+counts as a voter, so two servers and a small third one are enough: join it with `--witness`
+(1 GB of RAM is enough; it never takes work):
+
+```bash
+sudo bash install.sh --join https://servera.example.com --node-token srvnode_... --witness
+``` Design:
 [ADR 0033](../adr/0033-automatic-takeover.md).
 
 > Beta. Comes with the first release after v0.1.0-rc.6; every server must run it.
