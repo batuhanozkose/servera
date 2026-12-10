@@ -97,8 +97,10 @@ type GuardConfig struct {
 	ReadEvery  time.Duration // read the register at least this often
 }
 
-// DefaultGuardConfig is ADR 0033's timing: the lease is 15 seconds, fencing comes before it.
-var DefaultGuardConfig = GuardConfig{AloneAfter: 10 * time.Second, SyncAfter: 10 * time.Second, FenceAfter: 10 * time.Second, ReadEvery: 2 * time.Second}
+// DefaultGuardConfig is ADR 0033's timing: the lease is 15 seconds, fencing comes before it. A
+// standby is seen not streaming only once the primary's wal_sender_timeout (10 s) noticed it, so
+// AloneAfter adds little: commits wait about as long as with ADR 0032's sync guard.
+var DefaultGuardConfig = GuardConfig{AloneAfter: 2 * time.Second, SyncAfter: 10 * time.Second, FenceAfter: 10 * time.Second, ReadEvery: 2 * time.Second}
 
 // Guard runs on the primary's node and keeps the database's waiting for its standby in step with
 // the register, one operation at a time:

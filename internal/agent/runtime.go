@@ -60,6 +60,9 @@ type Runtime struct {
 	stuckNets map[string]bool
 	// networkGrace is how old a network nothing wants must be before it is removed.
 	networkGrace time.Duration
+	// hold says a workload must not run on this node now (a database fenced by its guard, or one
+	// deployed for an older takeover epoch, ADR 0033): it is stopped, not started, and kept.
+	hold func(protocol.Workload) bool
 }
 
 type keptAddr struct {
@@ -143,6 +146,16 @@ func (r *Runtime) Apply(ctx context.Context, ds protocol.DesiredState) error {
 	r.mu.Unlock()
 	for _, w := range ds.Workloads {
 		cur, ok := existing[w.Name]
+		if r.hold != nil && r.hold(w) {
+			if ok && (cur.State == container.StateRunning || cur.State == container.StateRestarting) {
+				r.log.Warn("stopping a database held by automatic takeover", "name", w.Name)
+				timeout := stopTimeout(cur)
+				if _, err := r.docker.ContainerStop(ctx, cur.ID, client.ContainerStopOptions{Timeout: &timeout}); err != nil {
+					errs = append(errs, fmt.Errorf("stop %s: %w", w.Name, err))
+				}
+			}
+			continue
+		}
 		if ok && cur.Labels[LabelConfigHash] == w.ConfigHash {
 			// The restart policy changes in place: turning a database's standby on or off must not
 			// restart it (the hash leaves "supervised" and "on-failure" alike for this reason).

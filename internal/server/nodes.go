@@ -260,6 +260,15 @@ func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) doMoveService(ctx context.Context, sv Service, envID uuid.UUID, target Node, by *uuid.UUID) error {
+	// The register of automatic takeover names the database's server and its voters (ADR 0033):
+	// a database moved, or its standby moved off them, would be stopped as replaced.
+	db := sv.ID
+	if sv.StandbyOf != nil {
+		db = *sv.StandbyOf
+	}
+	if _, err := s.store.ActiveTakeover(ctx, db, envID); err == nil {
+		return errors.New("this database has automatic takeover: turn it off (Settings → Database → High availability) to move it or its standby, then on again")
+	}
 	inst, err := s.store.GetInstance(ctx, sv.ID, envID)
 	if err != nil {
 		return err

@@ -308,6 +308,8 @@ export const api = {
   addStandby: (id: UUID, environmentId: UUID, nodeId?: UUID) =>
     request<StandbyStatus>('POST', `/services/${id}/standby`, { query: env(environmentId), body: nodeId ? { nodeId } : {} }),
   removeStandby: (id: UUID, environmentId: UUID) => request<StandbyStatus>('DELETE', `/services/${id}/standby`, { query: env(environmentId) }),
+  setTakeover: (id: UUID, environmentId: UUID, automatic: boolean) =>
+    request<StandbyStatus>('POST', `/services/${id}/standby/takeover`, { query: env(environmentId), body: { automatic } }),
   promoteStandby: (id: UUID, environmentId: UUID, confirmName: string) =>
     request<{ node: string; previousVolume: string }>('POST', `/services/${id}/standby/promote`, { query: env(environmentId), body: { confirmName } }),
   setOffsiteNoticeDismissed: (dismissed: boolean) =>

@@ -24,6 +24,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/tayfunerbilen/servera/internal/protocol"
+	"github.com/tayfunerbilen/servera/internal/takeover"
 	"github.com/tayfunerbilen/servera/internal/wire"
 )
 
@@ -81,6 +82,7 @@ type Agent struct {
 	hostUsage               hostUsage
 	meshPrivate, meshPublic string
 	inputs                  map[string]chan protocol.Input
+	takeover                *takeoverSvc
 }
 
 func New(cfg Config, log *slog.Logger) (*Agent, error) {
@@ -100,7 +102,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 	rt := NewRuntime(docker, log, cfg.SystemContainers)
 	rt.SetAgentImage(cfg.AgentImage)
 	rt.networkGrace = cfg.NetworkGrace
-	return &Agent{
+	a := &Agent{
 		meshPrivate: priv,
 		meshPublic:  pub,
 		cfg:         cfg,
@@ -115,7 +117,14 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 		kick:     make(chan struct{}, 1),
 		requests: map[string]context.CancelFunc{},
 		unsent:   map[string]unsentResult{},
-	}, nil
+	}
+	tk, err := newTakeoverSvc(a)
+	if err != nil {
+		return nil, fmt.Errorf("takeover: %w", err)
+	}
+	a.takeover = tk
+	rt.hold = tk.Hold
+	return a, nil
 }
 
 // Run connects to the control plane and reconnects with backoff until ctx is done.
@@ -132,6 +141,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	go a.reconcileLoop(ctx)
 	go a.syncGuardLoop(ctx)
+	go a.takeover.Start(ctx)
 	go a.runtime.RunVolumeMeter(ctx)
 	go a.shipper.Run(ctx)
 	backoff := time.Second
@@ -173,7 +183,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Capacity:        a.capacity(ctx),
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
-		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune},
+		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune, protocol.FeatureTakeover},
 	}); err != nil {
 		return err
 	}
@@ -264,6 +274,14 @@ func (a *Agent) setDesired(ds *protocol.DesiredState) {
 	}
 }
 
+// kickReconcile applies the desired state again now.
+func (a *Agent) kickReconcile() {
+	select {
+	case a.kick <- struct{}{}:
+	default:
+	}
+}
+
 // reconcileLoop applies the latest desired state on every change and every 30s, so
 // manual changes on the host (a removed container, a stopped proxy) are repaired.
 func (a *Agent) reconcileLoop(ctx context.Context) {
@@ -292,6 +310,9 @@ func (a *Agent) reconcileLoop(ctx context.Context) {
 		if perr := a.runtime.applyProxies(actx, a.cfg.AgentImage, ds.Proxies); perr != nil {
 			err = errors.Join(err, perr)
 		}
+		if terr := a.takeover.Apply(actx, ds.Takeover); terr != nil {
+			err = errors.Join(err, terr)
+		}
 		a.access.SetRoutes(ds.Routes)
 		if eerr := a.edge.Apply(actx, ds.Routes); eerr != nil {
 			err = errors.Join(err, eerr)
@@ -315,7 +336,7 @@ func (a *Agent) statusLoop(ctx context.Context, conn *wire.Conn) {
 		ws, err := a.runtime.Status(ctx)
 		if err == nil {
 			a.desiredMu.Lock()
-			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes(), EnvNetworks: a.runtime.EnvNetworks()}
+			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes(), EnvNetworks: a.runtime.EnvNetworks(), Takeover: a.takeover.Status()}
 			a.desiredMu.Unlock()
 			if err := conn.Send(ctx, protocol.TypeNodeStatus, "", st); err != nil {
 				return
@@ -447,6 +468,26 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.ExecTTYRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.execTTY(ctx, conn, id, p)
+		}
+	case protocol.RequestTakeoverVote:
+		var m takeover.Msg
+		if err = json.Unmarshal(req.Payload, &m); err == nil {
+			data, err = a.takeover.Vote(m)
+		}
+	case protocol.RequestTakeoverLease:
+		var p protocol.TakeoverLeaseRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data = a.takeover.Lease(p)
+		}
+	case protocol.RequestTakeoverPromote:
+		var p protocol.TakeoverPromoteRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.takeover.Promote(ctx, p)
+		}
+	case protocol.RequestTakeoverForget:
+		var p protocol.TakeoverForgetRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			err = a.takeover.Forget(p.Key)
 		}
 	case protocol.RequestRestart:
 		var p protocol.RestartRequest

@@ -327,8 +327,9 @@ Adding servers should mean a lost server does not take the apps down, not only m
   (`scripts/standby-follow-test.sh`); 🚧 automatic takeover with three or more nodes, or two and a
   witness ([ADR 0033](adr/0033-automatic-takeover.md)): ✅ the protocol and its register checked
   with TLA+ (`scripts/tla-check.sh`, in CI); ✅ the register, the guard and the command gate in Go,
-  in a deterministic fault simulation (`internal/takeover`, in CI); ○ the agents' mesh transport
-  and the control plane's takeover; ○ the
+  in a deterministic fault simulation (`internal/takeover`, in CI); ✅ the agents' voters on the
+  mesh, the guard on real Postgres, the control plane's takeover and the dashboard switch
+  (`scripts/takeover-test.sh`: power cut, server cut off, standby lost, agent restart); ○ the
   takeover, with a three-node nemesis on the dev stack; ○ on real servers, then 72 hours under load
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
 

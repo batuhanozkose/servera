@@ -14,6 +14,7 @@ import (
 
 	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/protocol"
+	"github.com/tayfunerbilen/servera/internal/takeover"
 )
 
 // A standby for a Postgres database (ADR 0032): a service of its own on another node, which takes a
@@ -144,6 +145,8 @@ type StandbyStatus struct {
 	PrimaryLost bool `json:"primaryLost"`
 	// Previous are the data volumes a failover left on lost servers, kept until removed by hand.
 	Previous []PreviousData `json:"previous"`
+	// Takeover is automatic takeover (ADR 0033).
+	Takeover *TakeoverView `json:"takeover"`
 }
 
 // PreviousData is a volume a failover detached from the database (ADR 0032).
@@ -191,6 +194,7 @@ func (s *Server) standbyStatus(ctx context.Context, t *dbTarget) StandbyStatus {
 		st.PrimaryLost = s.hub.OfflineFor(*t.dep.NodeID) >= promoteSafeAfter
 	}
 	sb, err := s.store.StandbyOf(ctx, t.sv.ID, t.env.ID)
+	st.Takeover = s.takeoverView(ctx, t, err == nil)
 	if err != nil {
 		st.CanAdd, st.Reason = s.canAddStandby(ctx, t)
 		return st
@@ -444,6 +448,18 @@ func (s *Server) removeStandby(w http.ResponseWriter, r *http.Request) {
 // dropStandby deletes the standby service (its container and volume) and, when the database runs,
 // its replication slot, so the database stops keeping WAL for it.
 func (s *Server) dropStandby(ctx context.Context, t *dbTarget, sb Service) error {
+	// Without a standby there is nothing to take over: automatic takeover goes off first, and the
+	// database's waiting goes back to ADR 0032's sync guard.
+	if r, err := s.store.ActiveTakeover(ctx, t.sv.ID, t.env.ID); err == nil {
+		if !s.claimTakeover(r.ID) {
+			return errors.New("a takeover of this database is under way")
+		}
+		err := s.disableTakeover(ctx, r)
+		s.releaseTakeover(r.ID)
+		if err != nil {
+			return err
+		}
+	}
 	if err := s.deleteServiceNow(ctx, sb, t.env.ID); err != nil {
 		return err
 	}
@@ -522,7 +538,8 @@ func (s *Server) promoteStandby(w http.ResponseWriter, r *http.Request) {
 // failoverToStandby promotes the standby and hands its volume to the database, which then runs on the
 // standby's server with its usual settings, name and address. The lost server's volume is kept as the
 // database's previous data. It refuses while the database's server is connected: two primaries must
-// never take writes.
+// never take writes. With automatic takeover on, it goes through the register (ADR 0033): refused
+// while the database may commit without its standby, and promoted through the standby's gate.
 func (s *Server) failoverToStandby(ctx context.Context, t *dbTarget) (map[string]any, error) {
 	sb, err := s.store.StandbyOf(ctx, t.sv.ID, t.env.ID)
 	if err != nil {
@@ -540,25 +557,51 @@ func (s *Server) failoverToStandby(ctx context.Context, t *dbTarget) (map[string
 	if err != nil || sdep.NodeID == nil || sdep.Status != "active" || !s.hub.Online(*sdep.NodeID) {
 		return nil, errors.New("the standby is not running")
 	}
-	target := *sdep.NodeID
+	t.dep = prev
+	if r, err := s.store.ActiveTakeover(ctx, t.sv.ID, t.env.ID); err == nil {
+		if !s.claimTakeover(r.ID) {
+			return nil, errors.New("a takeover of this database is under way")
+		}
+		defer s.releaseTakeover(r.ID)
+		res, err := s.takeoverClient(r).Do(ctx, takeover.TakeOver(lost.String(), sdep.NodeID.String()))
+		if err != nil {
+			return nil, fmt.Errorf("the voters did not answer: %w", err)
+		}
+		if res.Value.Primary != sdep.NodeID.String() {
+			return nil, errors.New("the database was allowed to commit without its standby when it was lost: the standby may lack its last writes, and is not promoted. Turn automatic takeover off to promote it anyway")
+		}
+		_ = s.store.RecordTakeoverRead(ctx, r.ID, res.Value)
+		return s.finishTakeover(ctx, r, t, res.Value, "failover")
+	}
 	st := &dbTarget{sv: sb, env: t.env, dep: sdep, engine: "postgres"}
+	if _, _, err := s.pgRun(ctx, st, `SELECT pg_promote(true, 60);
+`, 2*time.Minute); err != nil {
+		return nil, fmt.Errorf("promote the standby: %w", err)
+	}
+	return s.completeTakeover(ctx, t, sb, st, "failover")
+}
 
+// completeTakeover follows the promotion of the standby st (ADR 0032): it forgets the primary it
+// followed, hands its volume to the database t, whose old deployment and volume stay with the lost
+// server, and runs the database on the standby's server, unchanged.
+func (s *Server) completeTakeover(ctx context.Context, t *dbTarget, sb Service, st *dbTarget, trigger string) (map[string]any, error) {
+	prev := t.dep
+	target := *st.dep.NodeID
 	// 1. What the standby has: the last write it received and replayed.
 	info, _, _ := s.pgRun(ctx, st, `\pset tuples_only on
 SELECT coalesce(pg_last_wal_replay_lsn()::text, '') || ' ' || coalesce(pg_last_xact_replay_timestamp()::text, '');
 `, 10*time.Second)
 
-	// 2. Promote it, and forget the primary it followed. Commits must not wait for a standby it does
-	// not have (the copy may carry the old primary's synchronous_standby_names).
-	if _, _, err := s.pgRun(ctx, st, `SELECT pg_promote(true, 60);
-ALTER SYSTEM RESET primary_conninfo;
+	// 2. Forget the primary it followed. Commits must not wait for a standby it does not have (the
+	// copy may carry the old primary's synchronous_standby_names).
+	if _, _, err := s.pgRun(ctx, st, `ALTER SYSTEM RESET primary_conninfo;
 ALTER SYSTEM RESET primary_slot_name;
 ALTER SYSTEM RESET synchronous_standby_names;
 ALTER SYSTEM RESET max_slot_wal_keep_size;
 ALTER SYSTEM RESET wal_sender_timeout;
 SELECT pg_reload_conf();
 `, 2*time.Minute); err != nil {
-		return nil, fmt.Errorf("promote the standby: %w", err)
+		return nil, fmt.Errorf("reset the promoted standby: %w", err)
 	}
 	if out, _, err := s.pgRun(ctx, st, `\pset tuples_only on
 SELECT pg_is_in_recovery();
@@ -573,7 +616,7 @@ SELECT pg_is_in_recovery();
 		return nil, fmt.Errorf("hand the standby's data to the database: %w", err)
 	}
 	// 4. The database runs on its new server, unchanged: same image, settings, name and address.
-	d, err := s.runElsewhere(ctx, prev, target, nil, "failover")
+	d, err := s.runElsewhere(ctx, prev, target, nil, trigger)
 	if err != nil {
 		return nil, err
 	}

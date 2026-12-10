@@ -73,6 +73,7 @@ var eventCatalog = []EventInfo{
 	{EventBackupFailed, "Backups", "Backup failed", "critical", "A scheduled or manual database backup failed"},
 	{EventDrillFailed, "Backups", "Restore drill failed", "warning", "A backup could not be restored in the weekly drill"},
 	{EventRebuildFailed, "Databases", "Rebuild failed", "warning", "A database rebuild stopped; the database runs as before"},
+	{EventTakeover, "Databases", "Taken over", "critical", "A database's server was lost and its standby took over automatically"},
 	{EventRebuildSwitched, "Databases", "Rebuilt", "info", "A database runs on its rebuilt data, verified; Roll Back stays possible until it is finished"},
 	{EventMonitorTriggered, "Monitors", "Triggered", "critical", "A monitor crossed its threshold"},
 	{EventMonitorResolved, "Monitors", "Resolved", "info", "A monitor is back within its threshold"},

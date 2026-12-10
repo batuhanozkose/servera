@@ -198,10 +198,22 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	// other nodes' services through proxies, as before (ADR 0028).
 	holders := s.hub.hasFeature(nodeID, protocol.FeatureAddresses)
 
-	// Databases with a standby, and standbys, are restarted by the agent only (ADR 0032).
+	// Databases with a standby, and standbys, are restarted by the agent only (ADR 0032); so are
+	// databases with automatic takeover, with or without a standby now (ADR 0033).
 	haPrimaries, err := s.store.StandbyPrimaries(ctx)
 	if err != nil {
 		return ds, err
+	}
+	takeovers, err := s.loadTakeoverPlan(ctx)
+	if err != nil {
+		return ds, err
+	}
+	var guarded map[[2]uuid.UUID]string // database → its primary container on this node
+	if takeovers != nil {
+		guarded = map[[2]uuid.UUID]string{}
+		for k := range takeovers.byDB {
+			haPrimaries[k] = true
+		}
 	}
 
 	// Workloads on this node.
@@ -275,7 +287,13 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			// The hash is of the service's own policy: supervision (ADR 0032) is applied in place by
 			// the agent, so a database gaining or losing its standby keeps running.
 			w.Restart = restartFor(w.Restart, d.service, d.EnvironmentID, haPrimaries)
-			if haPrimaries[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] {
+			dbKey := [2]uuid.UUID{d.ServiceID, d.EnvironmentID}
+			if r, ok := takeovers.register(dbKey); ok {
+				// Its register's guard keeps its waiting for the standby (ADR 0033), and the agent does
+				// not start it for an older epoch than it knows.
+				w.TakeoverKey, w.TakeoverEpoch = r.Key(), r.Epoch
+				guarded[dbKey] = w.Name
+			} else if haPrimaries[dbKey] {
 				w.SyncStandby = standbySlot
 			}
 			if holders {
@@ -560,6 +578,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	}
 	ds.Proxies = append(ds.Proxies, tcp...)
 	sort.Slice(ds.Proxies, func(i, j int) bool { return ds.Proxies[i].Name < ds.Proxies[j].Name })
+	ds.Takeover = takeovers.forNode(nodeID, guarded)
 	return ds, nil
 }
 

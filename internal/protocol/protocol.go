@@ -18,6 +18,7 @@ import (
 
 	"github.com/tayfunerbilen/servera/internal/model"
 	"github.com/tayfunerbilen/servera/internal/offsite"
+	"github.com/tayfunerbilen/servera/internal/takeover"
 )
 
 // Version is bumped on incompatible changes. The control plane accepts agents
@@ -134,6 +135,63 @@ type DesiredState struct {
 	Proxies []Proxy `json:"proxies,omitempty"`
 	// Mesh is the node's WireGuard mesh configuration; nil on single-node installs.
 	Mesh *Mesh `json:"mesh,omitempty"`
+	// Takeover is what the node needs to vote on the registers of databases with automatic
+	// takeover and to guard the primaries it runs (ADR 0033); nil when there are none.
+	Takeover *Takeover `json:"takeover,omitempty"`
+}
+
+// Takeover configures a node's agent as a voter (ADR 0033).
+type Takeover struct {
+	Self   string `json:"self"`   // this node's id, its name as a voter
+	Secret string `json:"secret"` // base64; signs the requests between agents
+	// Listen is where the node's voter is reached: its mesh address and the voter port.
+	Listen string `json:"listen"`
+	// Peers are the other voters: node id → their Listen.
+	Peers     map[string]string  `json:"peers"`
+	Registers []TakeoverRegister `json:"registers"`
+}
+
+// TakeoverRegister is one database's register.
+type TakeoverRegister struct {
+	Key    string   `json:"key"`    // <service>/<environment>/<generation>
+	Voters []string `json:"voters"` // node ids, fixed for the register's generation
+	// Container is the database's primary on this node, when it runs here: the agent guards it.
+	Container string `json:"container,omitempty"`
+	// StandbyName is the standby's application_name, what synchronous_standby_names names.
+	StandbyName string `json:"standbyName,omitempty"`
+}
+
+// TakeoverStatus is a node's part in automatic takeover.
+type TakeoverStatus struct {
+	// Voting: the agent serves its voter, reached on its mesh address.
+	Voting bool   `json:"voting"`
+	Error  string `json:"error,omitempty"`
+	// Fenced are the registers whose primary this node stopped (ADR 0033, section 4).
+	Fenced []string `json:"fenced,omitempty"`
+}
+
+// TakeoverLeaseRequest asks a voter how long since it heard Primary as the primary of Key.
+type TakeoverLeaseRequest struct {
+	Key     string `json:"key"`
+	Primary string `json:"primary"`
+}
+
+type TakeoverLeaseResult struct {
+	AgeMs int64 `json:"ageMs"`
+}
+
+// TakeoverPromoteRequest asks the standby's agent to promote it, if the register still says what
+// the command assumes (the gate, ADR 0033 section 4b).
+type TakeoverPromoteRequest struct {
+	Key       string           `json:"key"`
+	Container string           `json:"container"`
+	Command   takeover.Command `json:"command"`
+}
+
+// TakeoverForgetRequest removes what a voter keeps for a register (the database is gone, or a new
+// generation replaced it).
+type TakeoverForgetRequest struct {
+	Key string `json:"key"`
 }
 
 // Address is a service's stable private address on a node (ADR 0028): a small container on the
@@ -221,6 +279,11 @@ type Workload struct {
 	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
 	Restart     string       `json:"restart"`
 	MaxRestarts int          `json:"maxRestarts,omitempty"`
+	// TakeoverKey and TakeoverEpoch, on a database with automatic takeover (ADR 0033): the agent
+	// does not start it while its gate knows a newer epoch, or while it fenced it. Not part of the
+	// hash.
+	TakeoverKey   string `json:"takeoverKey,omitempty"`
+	TakeoverEpoch uint64 `json:"takeoverEpoch,omitempty"`
 	// SyncStandby, on a Postgres primary with a standby, is the standby's application name: the agent
 	// makes commits wait for it while it streams, and stops waiting the moment it does not (ADR 0032).
 	// Not part of the hash: it changes without restarting the database.
@@ -264,6 +327,8 @@ type NodeStatus struct {
 	// EnvNetworks are the environment networks on the node (FeatureNetworkPrune); null until
 	// the agent has listed them, so the control plane keeps their subnets.
 	EnvNetworks []string `json:"envNetworks"`
+	// Takeover is the node's part in automatic takeover (FeatureTakeover); nil when it has none.
+	Takeover *TakeoverStatus `json:"takeover,omitempty"`
 }
 
 // Workload states.
@@ -336,6 +401,11 @@ const (
 	RequestPGProbe      = "pg_probe"      // read a Postgres image's major and the clusters on a volume (ADR 0027)
 	RequestRedisProbe   = "redis_probe"   // read a Redis/Valkey image and check a volume's data with it (ADR 0027)
 	RequestMySQLProbe   = "mysql_probe"   // read a MySQL/MariaDB image and the server that wrote a volume's data (ADR 0027)
+	// Automatic takeover (ADR 0033): the control plane's proposer reaches the voters through these.
+	RequestTakeoverVote    = "takeover_vote"    // a takeover.Msg for the agent's acceptor
+	RequestTakeoverLease   = "takeover_lease"   // how long since the voter heard the primary
+	RequestTakeoverPromote = "takeover_promote" // promote the standby, through the gate
+	RequestTakeoverForget  = "takeover_forget"  // drop a register's state
 )
 
 // Durable reports whether a request is a finite job that finishes, and reports its result, even
@@ -861,3 +931,6 @@ const FeatureNetworkPrune = "network-prune"
 
 // FeatureImageGC: the agent removes built images the control plane no longer keeps (ADR 0031).
 const FeatureImageGC = "image-gc"
+
+// FeatureTakeover: the agent votes on database registers and guards their primaries (ADR 0033).
+const FeatureTakeover = "takeover"

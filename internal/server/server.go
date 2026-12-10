@@ -91,6 +91,7 @@ type Config struct {
 }
 
 type Server struct {
+	takeovers    takeoverState // automatic takeover (ADR 0033)
 	cfg          Config
 	cronRunning  sync.Map                   // "serviceID/envID" of cron services with a run in progress
 	logQueue     chan []protocol.ShippedLog // shipped runtime logs on their way to the store
@@ -182,6 +183,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runUpdateChecks(ctx)
 	go s.runImageChecks(ctx)
 	go s.runStandbyWatch(ctx)
+	go s.runTakeovers(ctx)
 	go s.runMonitors(ctx)
 	go s.runMetricsSampler(ctx)
 	go s.runLogWriter(ctx)

@@ -221,6 +221,7 @@ func (s *Server) routes() http.Handler {
 			r.Post("/services/{serviceID}/standby", s.addStandby)
 			r.Delete("/services/{serviceID}/standby", s.removeStandby)
 			r.Post("/services/{serviceID}/standby/promote", s.promoteStandby)
+			r.Post("/services/{serviceID}/standby/takeover", s.setTakeover)
 			r.Get("/setup/checklist", s.getChecklist)
 			r.Put("/setup/checklist", s.putChecklist)
 			r.Post("/system/version/check", s.postVersionCheck)
@@ -1178,6 +1179,14 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
 			if _, err := s.runBackup(r.Context(), sv.ID, e.ID, "pre-delete"); err != nil {
 				writeError(w, http.StatusConflict, "final backup failed, nothing was deleted: "+err.Error())
 				return
+			}
+		}
+	}
+	// Automatic takeover goes off with it (ADR 0033): the voters drop its registers.
+	if regs, err := s.store.ActiveTakeovers(r.Context()); err == nil {
+		for _, reg := range regs {
+			if reg.ServiceID == sv.ID {
+				_ = s.disableTakeover(r.Context(), reg)
 			}
 		}
 	}

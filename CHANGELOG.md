@@ -25,6 +25,10 @@ How to write an entry:
   The standby follows the database's image, settings and extensions: an update reaches the standby
   first, and a database whose standby cannot run it keeps running as it was. Settings → Database →
   High availability.
+- **Automatic takeover (beta).** With three servers or more (a small one that takes no work counts),
+  a database's standby takes over by itself when the database's server is lost: a majority of the
+  servers decides, and no acknowledged write is lost. Settings → Database → High availability →
+  Take over automatically.
 - **Backup schedules in words.** A database's backups can run every day (default), every 6 hours or
   every hour, or on a cron expression as before; the Backups tab says plainly how much losing the
   server could cost. Frequent backups are thinned after two days to one a day, and Postgres still
@@ -63,6 +67,10 @@ How to write an entry:
 
 ### Fixed
 
+- Moving a service with a volume, or copying an image, between two servers set up by the installer
+  could be turned away by the installer's firewall, which denies incoming connections and had no
+  rule for the mesh. Servers now let each other in on the mesh (only servers: not the containers
+  running on them).
 - A server could run out of networks: every environment ever deployed on it kept one of its 256
   subnets, even after being deleted, so after enough preview environments new deployments failed.
   Servers now remove the networks of deleted environments, and their subnets are used again.

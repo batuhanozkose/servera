@@ -240,6 +240,14 @@ func MeshApply(r io.Reader) error {
 	if err := ensureFirst(run, ipt, "nat", "POSTROUTING", natRule); err != nil {
 		return err
 	}
+	// The other servers reach this one's own mesh address (volume and image transfers, the voter
+	// of ADR 0033): a host firewall that denies incoming traffic (the installer's ufw) must let
+	// them in. Only from servers' mesh addresses: a container of another server keeps its own
+	// address across the mesh and is not let in.
+	inputRule := []string{"-s", MeshRange, "-i", MeshInterface, "-j", "ACCEPT"} // iptables -S canonical order
+	if err := ensureFirst(run, ipt, "filter", "INPUT", inputRule); err != nil {
+		return err
+	}
 	// Docker drops packets to container addresses that arrive on non-bridge interfaces
 	// (raw PREROUTING); allow those coming from the mesh, the filter chain decides.
 	rawRule := []string{"-d", ContainerRange, "-i", MeshInterface, "-j", "ACCEPT"} // iptables -S canonical order

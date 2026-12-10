@@ -7,13 +7,16 @@
 #
 #   scripts/dev-node.sh up      create (or recreate) node 2
 #   scripts/dev-node.sh down    remove node 2 and its data
+#
+# NODE_NAME=node3 makes a third one (automatic takeover needs three voters, ADR 0033).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 URL=${SERVERA_URL:-http://servera.localhost}
 EMAIL=${SERVERA_EMAIL:-admin@example.com}
 PASSWORD=${SERVERA_PASSWORD:-correct-horse-battery}
-NODE=servera-node2
+NODE_NAME=${NODE_NAME:-node2}
+NODE=servera-$NODE_NAME
 ENV_FILE=deploy/dev/.env
 
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
@@ -21,7 +24,7 @@ inner() { docker exec "$NODE" docker "$@"; }
 
 down() {
   docker rm -f "$NODE" >/dev/null 2>&1 || true
-  docker volume rm servera-node2-docker >/dev/null 2>&1 || true
+  docker volume rm "servera-$NODE_NAME-docker" >/dev/null 2>&1 || true
 }
 
 up() {
@@ -37,22 +40,22 @@ up() {
   trap 'rm -f "$JAR"' RETURN
   curl -sS --fail-with-body -c "$JAR" -H "Content-Type: application/json" -H "Origin: $URL" \
     -X POST "$URL/api/v1/auth/login" -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
-  # Reuse the node2 record (its services stay assigned to it) with a fresh token.
-  OLD=$(curl -sS -b "$JAR" "$URL/api/v1/nodes" | json '([n["id"] for n in d if n["name"]=="node2"] or [""])[0]')
+  # Reuse the node's record (its services stay assigned to it) with a fresh token.
+  OLD=$(curl -sS -b "$JAR" "$URL/api/v1/nodes" | python3 -c "import sys,json; d=json.load(sys.stdin); print(([n['id'] for n in d if n['name']=='$NODE_NAME'] or [''])[0])")
   if [ -n "$OLD" ]; then
     TOKEN=$(curl -sS --fail-with-body -b "$JAR" -H "Origin: $URL" -X POST "$URL/api/v1/nodes/$OLD/token" | json 'd["token"]')
   else
     TOKEN=$(curl -sS --fail-with-body -b "$JAR" -H "Content-Type: application/json" -H "Origin: $URL" \
-      -X POST "$URL/api/v1/nodes" -d '{"name":"node2"}' | json 'd["token"]')
+      -X POST "$URL/api/v1/nodes" -d "{\"name\":\"$NODE_NAME\"}" | json 'd["token"]')
   fi
 
   # Recreate the node container; its Docker data (volumes, images) persists in a volume.
   docker rm -f "$NODE" >/dev/null 2>&1 || true
-  docker run -d --name "$NODE" --hostname node2 --privileged --network servera-system \
-    -v servera-node2-docker:/var/lib/docker docker:29-dind >/dev/null
+  docker run -d --name "$NODE" --hostname "$NODE_NAME" --privileged --network servera-system \
+    -v "servera-$NODE_NAME-docker:/var/lib/docker" docker:29-dind >/dev/null
   for _ in $(seq 1 60); do inner info >/dev/null 2>&1 && break; sleep 1; done
 
-  echo "Loading images into node 2"
+  echo "Loading images into $NODE_NAME"
   for img in servera/agent:dev caddy:2.11-alpine moby/buildkit:v0.35.1; do
     docker save "$img" | docker exec -i "$NODE" docker load -q >/dev/null
   done
@@ -75,6 +78,7 @@ up() {
   inner network create servera-build >/dev/null 2>&1 || true
   inner volume create servera-edge-admin >/dev/null 2>&1 || true
   inner volume create servera-buildkit-run >/dev/null 2>&1 || true
+  inner volume create servera-agent-data >/dev/null 2>&1 || true
   inner run -d --name servera-buildkit --network servera-build --restart unless-stopped --privileged \
     -v servera-buildkit-run:/run/buildkit \
     moby/buildkit:v0.35.1 --addr unix:///run/buildkit/buildkitd.sock >/dev/null
@@ -92,8 +96,9 @@ up() {
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v servera-edge-admin:/run/servera-edge \
     -v servera-buildkit-run:/run/buildkit \
+    -v servera-agent-data:/var/lib/servera \
     servera/agent:dev >/dev/null
-  echo "Node 2 is up (mesh endpoint $NODE_IP:51820). Node 1 mesh endpoint $GW:51820."
+  echo "$NODE_NAME is up (mesh endpoint $NODE_IP:51820). Node 1 mesh endpoint $GW:51820."
 }
 
 case ${1:-up} in

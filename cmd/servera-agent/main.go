@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -75,6 +76,11 @@ func subcommand(ctx context.Context, log *slog.Logger, name string, args []strin
 		return agent.RunProxy(ctx, *listen, *target, log)
 	case "mesh-apply":
 		return agent.MeshApply(os.Stdin)
+	case "voter-relay":
+		listen := fs.String("listen", "", "mesh address and port to listen on")
+		socket := fs.String("socket", "", "the agent's voter socket")
+		_ = fs.Parse(args)
+		return agent.RunVoterRelay(ctx, *listen, *socket, netip.MustParsePrefix(agent.MeshRange), log)
 	case "volume-receive":
 		listen := fs.String("listen", "", "mesh address to listen on")
 		token := fs.String("token", "", "one-time transfer token")

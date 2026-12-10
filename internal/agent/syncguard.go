@@ -111,6 +111,24 @@ func (a *Agent) syncGuardLoop(ctx context.Context) {
 			}
 		}
 		g.mu.Unlock()
+		// A primary with automatic takeover is its register's guard's (ADR 0033): forget it here,
+		// without touching its setting.
+		g.mu.Lock()
+		forgot := false
+		for name := range wanted {
+			if a.takeover.Manages(name) {
+				delete(wanted, name)
+				if g.synced[name] || g.apps[name] != "" {
+					delete(g.synced, name)
+					delete(g.apps, name)
+					forgot = true
+				}
+			}
+		}
+		if forgot {
+			g.save()
+		}
+		g.mu.Unlock()
 		for name, want := range wanted {
 			a.guardOne(ctx, g, name, want)
 		}

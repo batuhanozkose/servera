@@ -108,6 +108,47 @@ control plane says runs there (measured: with `on-failure` or `always`, Docker s
 container on its own). Its old data stays, detached. To be protected again, **Add Standby**: a new
 standby copies the database, on that server or another.
 
+## Automatic takeover (three servers or more)
+
+With three servers that can vote, the standby can take over **without anyone**: the database page →
+High availability → **Take over automatically** (installation owner). A server that takes no work
+counts as a voter, so two servers and a small third one are enough. Design:
+[ADR 0033](../adr/0033-automatic-takeover.md).
+
+> Beta. Comes with the first release after v0.1.0-rc.6; every server must run it.
+
+How it decides:
+
+- **A majority of the servers decides**, not the control plane alone and not the database's own
+  server. A small register, kept by every voter's agent (CASPaxos), says which server runs the
+  database and whether it may commit without its standby.
+- **Nothing acknowledged is lost.** The database stops waiting for its standby (its standby is
+  gone) only after the majority agreed, and the standby is never promoted while the database may
+  commit without it. So a server that is only cut off, still running, cannot acknowledge a write
+  the standby lacks.
+- **When:** the database's server has not been heard by a majority for 15 seconds, and the database
+  was in sync. Measured on the dev stack: the standby took over 27 seconds after a power cut, and a
+  client writing through the database's name wrote again a second later.
+- **A server cut off but running** stops its database after 10 seconds without a majority, so its
+  clients reconnect to the new one; it starts it again by itself if, once it hears the majority
+  again, no takeover happened.
+- **The standby's server lost:** the database commits without it after about 12 seconds (the time
+  PostgreSQL takes to notice), and waits for it again once it has caught up. Meanwhile the page
+  says *Not ready*, and no takeover can happen.
+
+What it needs and what it changes:
+
+- Each server's agent is reached by the others on its mesh address, port 7600 (a small container,
+  `servera-voter`, passes it to the agent). Only other servers can reach it; every request is
+  signed.
+- The voters are fixed when it is turned on. Adding or removing a server: turn it off and on again.
+  A database with automatic takeover, or its standby, cannot be moved: turn it off first.
+- While it is on, **Make the Standby the Database** goes through the majority too, and refuses when
+  the database may have committed writes the standby lacks.
+- Turning it off (or removing the standby) brings back the confirmed takeover above.
+- It is not a protection against a database that does not start on a running server, nor against
+  losing the control plane's server: while the control plane is down, no takeover happens.
+
 ## Removing a standby
 
 **Remove Standby** deletes the standby and its copy, drops the replication slot, and the database
@@ -115,7 +156,8 @@ stops waiting for it. The database does not restart.
 
 ## Not yet
 
-- Automatic takeover with three or more servers (a majority decides; step 2b in the ADR).
+- Automatic takeover while the control plane's server is lost (it needs the control plane to carry
+  the takeover out).
 - Changing the database's major version while it has a standby: remove the standby, upgrade, add a
   standby again.
 
@@ -129,4 +171,8 @@ scripts/standby-follow-test.sh  # new images in both orders, an image the standb
                                 # settings, ALTER SYSTEM, extensions, the standby's server offline
 scripts/takeover-pitr-test.sh   # recovery to times before a takeover, from off-site copies, with
                                 # WAL the lost server never shipped
+scripts/takeover-test.sh        # automatic takeover on three servers: the standby lost, a power
+                                # cut, a server cut off but running, an agent restart, on and off
+scripts/tla-check.sh            # the TLA+ models of the protocol (docs/formal)
+go test ./internal/takeover/    # the protocol's code in a fault simulation
 ```

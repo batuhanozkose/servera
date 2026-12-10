@@ -1,6 +1,6 @@
 # 0033. Automatic takeover of a Postgres database, decided by a majority
 
-- **Status:** Accepted (2026-12-10); being built
+- **Status:** Accepted (2026-12-10); built as a beta (2026-12-10), real-server tests open
 - **Date:** 2026-12-10
 
 ## Context
@@ -154,7 +154,9 @@ explores every order of events within the model's bounds:
   happen or happen at any moment, and the control plane's commands (promote, start, rebuild), each
   of which may arrive at any later time, again. Property: every acknowledged write is on the server
   the register names as the primary. With three writes and two takeovers TLC explored 11,987,064
-  distinct states: **no violation**. Three flawed variants show the property is not true by
+  distinct states: **no violation**. `TakeoverDeep.cfg` (four writes, three takeovers) ran for an
+  hour on a laptop and explored 136 million distinct states without a violation before it was
+  stopped: not exhaustive, and run again on a larger machine before the feature leaves beta. Three flawed variants show the property is not true by
   accident:
   - *the primary stops waiting for its standby on its own* (today's sync guard): a lost write in 5
     steps (write, stop waiting, takeover, acknowledgement);
@@ -192,17 +194,23 @@ recovers.
 
 ### 5c. How it is built into Servera
 
-**The voters' network.** The agent runs on the system bridge, not on the host's network, and the
-register must work while the control plane is down. Each server therefore gets a small network of
-its own for the agents to vote over, `servera-voters`, with the subnet `10.(128+N).255.0/24` at the
-top of its container range (so environment subnets end at `.254`): the mesh already routes every
-server's container range, and the mesh firewall admits traffic into that subnet only from the
-other servers' voter subnets (the same rule that keeps environments apart). Environment containers
-cannot reach it: on their own server Docker keeps bridges apart, and across the mesh only the same
-environment is admitted. The agent joins it at `10.(128+N).255.2` and serves on port 7600; every
-request is also signed (HMAC-SHA256 over the body and a timestamp, refused when more than 60
-seconds off) with an installation secret the control plane gives the agents. A server whose `.255`
-subnet is already an environment's cannot vote; the dashboard says so.
+**How the voters reach each other.** The agent runs on the system bridge, not on the host's
+network, and the register must work while the control plane is down. A first design gave the
+agents a network of their own in the mesh's container range; it would have worked only with
+replies leaving the agent by another path than the requests came in, which a server with strict
+reverse-path filtering drops. So the voter is reached like volume and image transfers already are:
+on the server's own mesh address (`10.127.0.N:7600`), by a small container on the host's network
+(`servera-voter`, the agent's image, no capabilities, read-only) that passes each connection to the
+agent's voter over a unix socket on the agent's data volume. It takes connections only from other
+servers' mesh addresses; a container of an environment keeps its own address across the mesh and
+is turned away, on its own server and on others. Every request is also signed (HMAC-SHA256 over
+the body, the path and a timestamp, refused when more than 60 seconds off) with an installation
+secret the control plane gives the agents. Requests the agent sends to another server's mesh
+address leave through its bridge and the host, as every other request between servers does.
+
+The mesh firewall now lets other servers' mesh addresses in to the server itself: the installer's
+ufw denies incoming traffic, and without this rule the voter, and volume and image transfers
+between real servers, were turned away (the dev stack has no ufw, which is why it never showed).
 
 **What the agents keep on disk** (`/var/lib/servera/takeover`): the acceptor state of every register
 (written to a temporary file, synced, renamed, the directory synced, before the acceptor answers),
@@ -260,6 +268,28 @@ and every proposer outbid retries with a higher ballot after a random wait of up
 
 **Add Standby** asks *Take over automatically* or *Ask me first*. Automatic is preselected when the
 installation has three voters or more; either can be changed later.
+
+### 5d. Measured on the dev stack
+
+`scripts/takeover-test.sh`, three servers (Docker-in-Docker for two of them), the database on
+node 2, its standby on node 3, node 1 the third voter, a client writing a row every 100 ms
+through the database's name:
+
+- turned on, the register went from `alone` to `sync` once the standby had caught up; an
+  environment's container sending a request to a voter, on its own server and across the mesh,
+  got no answer;
+- node 3 (the standby's) frozen: the database committed alone and wrote again (24 s with the
+  first timing, which waited 10 s more after PostgreSQL noticed; now 2 s), and no takeover
+  happened in the 25 s after;
+- node 2 (the database's) frozen: the standby took over 27 s after the power cut, the client
+  wrote again a second later, and all 533 commits it had been told succeeded were there; node 2,
+  back, did not start the old database and kept its data;
+- with a new standby, node 3 (now the database's) cut off from the network but running: it
+  stopped its database 12 s later, the standby on node 2 took over, all 844 acknowledged commits
+  were there, and node 3 kept its database stopped once back;
+- the agent of the database's server restarted: no takeover, back in sync;
+- turned off: ADR 0032's guard made commits wait for the standby again; all 1,394 acknowledged
+  commits there.
 
 ## Alternatives
 

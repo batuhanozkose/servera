@@ -120,7 +120,13 @@ scripts/replica-spread-test.sh  # replicas on both nodes, by domain and private 
 scripts/node-loss-test.sh     # node 2 loses power under load; what keeps answering, what moves
 scripts/image-gc-test.sh      # old built images removed on both nodes; what must stay, stays
 scripts/dev-node.sh down      # removes it
+NODE_NAME=node3 scripts/dev-node.sh up   # a third node, for automatic takeover (ADR 0033)
+scripts/takeover-test.sh      # automatic takeover on three nodes
 ```
+
+The servers reach each other on their mesh addresses (volume and image transfers, the voters of
+automatic takeover): the mesh firewall lets the other servers' mesh addresses in, also through a
+host firewall such as the installer's ufw, and nothing else from the mesh.
 
 After rebuilding `servera-server` locally, run `scripts/dev-node.sh up` again: the simulated node connects
 to the server container's address, which changes when the container is recreated.

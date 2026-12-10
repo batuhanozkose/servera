@@ -1370,4 +1370,30 @@ export interface StandbyStatus {
   primaryLost: boolean
   /** Data volumes failovers left on lost servers, kept until removed by hand. */
   previous: Array<{ name: string; node: string; docker: string }>
+  /** Automatic takeover (ADR 0033). */
+  takeover?: TakeoverView | null
+}
+
+export interface TakeoverVoter {
+  nodeId: UUID
+  name: string
+  online: boolean
+  /** Its agent serves its voter. */
+  voting: boolean
+  reason?: string
+}
+
+export interface TakeoverView {
+  automatic: boolean
+  /** It can be turned on now; reason says why not. */
+  available: boolean
+  reason?: string
+  /** What the register said when last read: sync (the standby may take over) or alone. */
+  mode?: 'sync' | 'alone' | string
+  epoch?: number
+  primary?: string
+  readAt?: string
+  voters: TakeoverVoter[]
+  /** Servers that stopped this database because they were cut off or replaced. */
+  fenced?: string[]
 }

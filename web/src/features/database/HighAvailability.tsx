@@ -5,11 +5,12 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { CopyButton } from '@/components/ui/CopyButton'
+import { Switch } from '@/components/ui/Input'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { bytes } from '@/lib/format'
 import { useIsOwner } from '@/lib/queries'
-import type { StandbyStatus } from '@/lib/types'
+import type { StandbyStatus, TakeoverView } from '@/lib/types'
 import { Setting } from '../service/settings/primitives'
 import type { ServicePanelContext } from '../service/ServicePanel'
 
@@ -52,6 +53,20 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
+  const [turningOff, setTurningOff] = useState(false)
+  const takeover = useMutation({
+    mutationFn: (automatic: boolean) => api.setTakeover(service.id, envId, automatic),
+    onSuccess: (st, automatic) => {
+      setTurningOff(false)
+      qc.setQueryData(key, st)
+      toast.success(
+        automatic
+          ? 'Automatic takeover is on: it is ready once the standby has caught up'
+          : 'Automatic takeover is off: a takeover needs your confirmation again',
+      )
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const promote = useMutation({
     mutationFn: () => api.promoteStandby(service.id, envId, service.name),
     onSuccess: (r) => {
@@ -80,10 +95,17 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
     <Setting
       title="High availability"
       description={
-        <>
-          A standby on another server follows this database. If this server is lost, one confirmed click makes the standby the
-          database; while it is in sync, no committed write is lost. It doubles the database's memory and disk.
-        </>
+        s?.takeover?.automatic ? (
+          <>
+            A standby on another server follows this database. If this server is lost, the standby takes over by itself; while it is in
+            sync, no committed write is lost. It doubles the database's memory and disk.
+          </>
+        ) : (
+          <>
+            A standby on another server follows this database. If this server is lost, one confirmed click makes the standby the
+            database; while it is in sync, no committed write is lost. It doubles the database's memory and disk.
+          </>
+        )
       }
       keywords="standby replica failover high availability ha"
       action={
@@ -101,8 +123,9 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
             <div className="rounded-[12px] bg-danger-soft px-4 py-3 text-[13px]">
               <p className="font-medium text-danger">{s.primaryNode ?? 'The database’s server'} is lost.</p>
               <p className="mt-0.5 text-fg-muted">
-                The standby on {s.node ?? 'another server'} can take over. Do it only if {s.primaryNode ?? 'that server'} is really off: if it
-                is running cut off, the writes it takes would be lost.
+                {s.takeover?.automatic && s.takeover.mode === 'sync'
+                  ? `The standby on ${s.node ?? 'another server'} takes over by itself once a majority of the servers agree it is lost.`
+                  : `The standby on ${s.node ?? 'another server'} can take over. Do it only if ${s.primaryNode ?? 'that server'} is really off: if it is running cut off, the writes it takes would be lost.`}
               </p>
               {isOwner && (
                 <Button size="sm" variant="danger" className="mt-3" onClick={() => setPromoting(true)}>
@@ -130,6 +153,14 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
               </li>
             )}
           </ul>
+          {s.takeover && (
+            <AutomaticTakeover
+              t={s.takeover}
+              canChange={isOwner}
+              pending={takeover.isPending}
+              onChange={(on) => (on ? takeover.mutate(true) : setTurningOff(true))}
+            />
+          )}
           {isOwner && (
             <div>
               <Button size="sm" variant="destructive" onClick={() => setRemoving(true)}>
@@ -137,6 +168,16 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
               </Button>
             </div>
           )}
+        </div>
+      )}
+      {s?.takeover?.automatic && !has && (
+        <div className="mt-3">
+          <AutomaticTakeover
+            t={s.takeover}
+            canChange={isOwner}
+            pending={takeover.isPending}
+            onChange={(on) => (on ? takeover.mutate(true) : setTurningOff(true))}
+          />
         </div>
       )}
       {s && s.previous.length > 0 && (
@@ -168,6 +209,15 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
         onConfirm={() => remove.mutate()}
       />
       <ConfirmDialog
+        open={turningOff}
+        onOpenChange={setTurningOff}
+        title="Turn automatic takeover off?"
+        description={`If this server is lost, the standby takes over only once you confirm that ${s?.primaryNode ?? 'the server'} is really off.`}
+        confirmLabel="Turn Off"
+        loading={takeover.isPending}
+        onConfirm={() => takeover.mutate(false)}
+      />
+      <ConfirmDialog
         open={promoting}
         onOpenChange={setPromoting}
         title={`Make the standby ${service.name}?`}
@@ -186,5 +236,69 @@ export function HighAvailabilitySetting({ ctx }: { ctx: ServicePanelContext }) {
         onConfirm={() => promote.mutate()}
       />
     </Setting>
+  )
+}
+
+/** Automatic takeover (ADR 0033): a majority of the servers decides, and nothing acknowledged is lost. */
+function AutomaticTakeover({
+  t,
+  canChange,
+  pending,
+  onChange,
+}: {
+  t: TakeoverView
+  canChange: boolean
+  pending: boolean
+  onChange: (on: boolean) => void
+}) {
+  const ready = t.automatic && t.mode === 'sync'
+  return (
+    <div className="rounded-[14px] bg-surface-2/50 px-4 py-3 text-[13px]">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">Take over automatically</p>
+          <p className="mt-0.5 text-fg-muted">
+            A majority of the servers decides that this one is lost, and the standby takes over without waiting for anyone. Nothing
+            acknowledged is lost: while the database commits without its standby, the standby does not take over.
+          </p>
+        </div>
+        {canChange && (
+          <Switch
+            checked={t.automatic}
+            disabled={pending || (!t.automatic && !t.available)}
+            onChange={onChange}
+            label="Take over automatically"
+          />
+        )}
+      </div>
+      {!t.automatic && !t.available && t.reason && <p className="mt-2 text-fg-muted">{t.reason}</p>}
+      {pending && !t.automatic && <p className="mt-2 text-fg-muted">Asking the servers to vote: this takes up to a minute.</p>}
+      {t.automatic && (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="flex items-center gap-2">
+            <span className={cn('size-2 shrink-0 rounded-full', ready ? 'bg-success' : 'bg-warning')} aria-hidden />
+            {ready
+              ? 'Ready: if this server is lost, the standby takes over within about half a minute.'
+              : 'Not ready: the database commits without its standby until it has caught up, and meanwhile no takeover can happen.'}
+          </p>
+          {!!t.fenced?.length && (
+            <p className="text-fg-muted">
+              {t.fenced.join(', ')} stopped {t.fenced.length === 1 ? 'its copy' : 'their copies'} of the database after being cut off or
+              replaced, and {t.fenced.length === 1 ? 'keeps it' : 'keep them'} stopped.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-muted">
+            <span>Voters</span>
+            {t.voters.map((v) => (
+              <span key={v.nodeId} className="inline-flex items-center gap-1.5" title={v.reason}>
+                <span className={cn('size-1.5 rounded-full', v.voting ? 'bg-success' : v.online ? 'bg-warning' : 'bg-danger')} aria-hidden />
+                <span className="text-fg">{v.name}</span>
+                {!v.online && <span>offline</span>}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
