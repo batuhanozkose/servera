@@ -7,3 +7,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (!t) return false
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
 }
+
+/**
+ * True while a layer above the page is open (a dialog, a menu, a picker): Escape closes that layer
+ * first, not the sheet under it. Read when the key is pressed, before the layer unmounts.
+ */
+export function overlayOpen(): boolean {
+  return !!document.querySelector('[role="dialog"],[role="alertdialog"],[data-radix-popper-content-wrapper]')
+}

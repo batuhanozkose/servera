@@ -11,7 +11,7 @@ import { TabsContent, TabsRoot } from '@/components/ui/Tabs'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { bytes, relativeTime } from '@/lib/format'
-import { isTypingTarget } from '@/lib/platform'
+import { isTypingTarget, overlayOpen } from '@/lib/platform'
 import { keys, useIsOwner, useNodes } from '@/lib/queries'
 import type { CanvasService, Environment, Volume } from '@/lib/types'
 import { TimeChart } from '../observability/TimeChart'
@@ -55,7 +55,7 @@ export function VolumePanel({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isTypingTarget(e.target) && !document.querySelector('[role="dialog"]')) onClose()
+      if (e.key === 'Escape' && !isTypingTarget(e.target) && !overlayOpen()) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { ErrorState } from '@/components/ui/EmptyState'
 import { Kbd } from '@/components/ui/Kbd'
 import { errorMessage } from '@/lib/api'
-import { isTypingTarget, modKey } from '@/lib/platform'
+import { isTypingTarget, modKey, overlayOpen } from '@/lib/platform'
 import { useCanvas, useProject } from '@/lib/queries'
 import { ServicePanel } from '../service/ServicePanel'
 import { VolumePanel } from '../volume/VolumePanel'
@@ -55,7 +55,7 @@ export function ProjectPage() {
         setPaletteOpen((o) => !o)
         return
       }
-      if (e.key === 'Escape' && search.service && !search.volume && !isTypingTarget(e.target) && !document.querySelector('[role="dialog"]')) {
+      if (e.key === 'Escape' && search.service && !search.volume && !isTypingTarget(e.target) && !overlayOpen()) {
         selectService(undefined)
       }
     }
