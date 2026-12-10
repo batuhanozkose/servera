@@ -680,59 +680,83 @@ func (r *Runtime) waitHealthy(ctx context.Context, w protocol.Workload) error {
 	}
 }
 
+const statusConcurrency = 16
+
 // Status reports every managed workload with its health and resource usage.
 func (r *Runtime) Status(ctx context.Context) ([]protocol.WorkloadStatus, error) {
 	existing, err := r.listWorkloads(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]protocol.WorkloadStatus, 0, len(existing))
+	type item struct {
+		name string
+		c    container.Summary
+	}
+	items := make([]item, 0, len(existing))
+	alive := make(map[string]bool, len(existing))
 	for name, c := range existing {
-		ws := protocol.WorkloadStatus{Name: name, DeploymentID: c.Labels[LabelDeployment]}
-		insp, err := r.docker.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
-		if err == nil {
-			if ns := insp.Container.NetworkSettings; ns != nil {
-				for netName, ep := range ns.Networks {
-					if strings.HasPrefix(netName, "servera-env-") && ep != nil && ep.IPAddress.IsValid() {
-						ws.IP = ep.IPAddress.String()
+		items = append(items, item{name: name, c: c})
+		alive[c.ID] = true
+	}
+	pruneCPUSamples(alive)
+
+	out := make([]protocol.WorkloadStatus, len(items))
+	sem := make(chan struct{}, statusConcurrency)
+	var wg sync.WaitGroup
+	for i, it := range items {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(idx int, name string, c container.Summary) {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			ws := protocol.WorkloadStatus{Name: name, DeploymentID: c.Labels[LabelDeployment]}
+			insp, err := r.docker.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
+			if err == nil {
+				if ns := insp.Container.NetworkSettings; ns != nil {
+					for netName, ep := range ns.Networks {
+						if strings.HasPrefix(netName, "servera-env-") && ep != nil && ep.IPAddress.IsValid() {
+							ws.IP = ep.IPAddress.String()
+						}
 					}
 				}
+				st := insp.Container.State
+				ws.Restarts = insp.Container.RestartCount
+				if st != nil {
+					ws.ExitCode = st.ExitCode
+					ws.OOMKilled = st.OOMKilled
+					ws.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
+				}
 			}
-			st := insp.Container.State
-			ws.Restarts = insp.Container.RestartCount
-			if st != nil {
-				ws.ExitCode = st.ExitCode
-				ws.OOMKilled = st.OOMKilled
-				ws.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
+			r.mu.Lock()
+			h := r.health[name]
+			r.mu.Unlock()
+			switch {
+			case c.State == container.StateExited || c.State == container.StateDead:
+				ws.State = protocol.StateExited
+				if h != nil && h.healthy && ws.ExitCode == 0 {
+					ws.State = protocol.StateHealthy // a finished one-off job
+				}
+			case c.State == container.StateRestarting:
+				ws.State, ws.Detail = protocol.StateStarting, "restarting after a crash"
+			case h != nil && h.failed:
+				ws.State, ws.Detail = protocol.StateFailed, h.detail
+			case h != nil && h.healthy:
+				ws.State = protocol.StateHealthy
+			default:
+				ws.State = protocol.StateStarting
+				if h != nil {
+					ws.Detail = h.detail
+				}
 			}
-		}
-		r.mu.Lock()
-		h := r.health[name]
-		r.mu.Unlock()
-		switch {
-		case c.State == container.StateExited || c.State == container.StateDead:
-			ws.State = protocol.StateExited
-			if h != nil && h.healthy && ws.ExitCode == 0 {
-				ws.State = protocol.StateHealthy // a finished one-off job
+			if c.State == container.StateRunning {
+				u := r.usage(ctx, c.ID)
+				ws.CPUPercent, ws.MemoryBytes, ws.NetRxBytes, ws.NetTxBytes = u.cpu, u.mem, u.rx, u.tx
 			}
-		case c.State == container.StateRestarting:
-			ws.State, ws.Detail = protocol.StateStarting, "restarting after a crash"
-		case h != nil && h.failed:
-			ws.State, ws.Detail = protocol.StateFailed, h.detail
-		case h != nil && h.healthy:
-			ws.State = protocol.StateHealthy
-		default:
-			ws.State = protocol.StateStarting
-			if h != nil {
-				ws.Detail = h.detail
-			}
-		}
-		if c.State == container.StateRunning {
-			u := r.usage(ctx, c.ID)
-			ws.CPUPercent, ws.MemoryBytes, ws.NetRxBytes, ws.NetTxBytes = u.cpu, u.mem, u.rx, u.tx
-		}
-		out = append(out, ws)
+			out[idx] = ws
+		}(i, it.name, it.c)
 	}
+	wg.Wait()
 	return out, nil
 }
 

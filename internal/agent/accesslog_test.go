@@ -54,3 +54,42 @@ func TestEntryRingWraps(t *testing.T) {
 		t.Fatalf("ring order wrong: first %d last %d len %d", s[0].Status, s[len(s)-1].Status, len(s))
 	}
 }
+
+func TestAccessLogWildcardAndPrune(t *testing.T) {
+	a := NewAccessLog("", nil)
+	a.SetRoutes([]protocol.Route{
+		{Host: "*.example.com", ServiceID: "broad", EnvironmentID: "env"},
+		{Host: "*.dev.example.com", ServiceID: "dev", EnvironmentID: "env"},
+		{Host: "api.dev.example.com", ServiceID: "exact", EnvironmentID: "env"},
+	})
+	now := float64(time.Now().Unix())
+	line := func(host string) []byte {
+		return []byte(fmt.Sprintf(`{"ts":%f,"request":{"method":"GET","host":%q,"uri":"/"},"duration":0.01,"status":200}`, now, host))
+	}
+
+	a.ingest(line("api.dev.example.com"))
+	a.ingest(line("foo.dev.example.com"))
+	a.ingest(line("tenant.example.com"))
+	a.ingest(line("a.b.example.com")) // multi-label must NOT match *.example.com (Caddy single-label semantics)
+	a.ingest(line("example.com"))     // bare apex must NOT match *.example.com
+
+	if got := len(a.Logs(protocol.HTTPLogsRequest{ServiceID: "exact", EnvironmentID: "env"})); got != 1 {
+		t.Fatalf("exact host: got %d, want 1", got)
+	}
+	if got := len(a.Logs(protocol.HTTPLogsRequest{ServiceID: "dev", EnvironmentID: "env"})); got != 1 {
+		t.Fatalf("more-specific wildcard: got %d, want 1", got)
+	}
+	if got := len(a.Logs(protocol.HTTPLogsRequest{ServiceID: "broad", EnvironmentID: "env"})); got != 1 {
+		t.Fatalf("broad wildcard: got %d, want 1", got)
+	}
+
+	// Remove all routes and prune past the window: recent rings must be released.
+	a.SetRoutes(nil)
+	a.pruneOnce(time.Now().Add(time.Hour).Unix())
+	a.mu.Lock()
+	remaining := len(a.recent)
+	a.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 recent rings after pruning removed services, got %d", remaining)
+	}
+}

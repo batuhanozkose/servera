@@ -4,14 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
@@ -126,8 +127,7 @@ func (s *logShipper) follow(ctx context.Context, id string, meta protocol.Shippe
 	opts := client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: true}
 	if !since.IsZero() {
 		// Docker's since is inclusive; one nanosecond later skips the line already shipped.
-		t := since.Add(time.Nanosecond)
-		opts.Since = strconv.FormatInt(t.Unix(), 10) + "." + strconv.Itoa(t.Nanosecond())
+		opts.Since = formatDockerSince(since)
 	}
 	rc, err := s.docker.ContainerLogs(ctx, id, opts)
 	if err != nil {
@@ -148,9 +148,7 @@ func (s *logShipper) follow(ctx context.Context, id string, meta protocol.Shippe
 		sc.Buffer(make([]byte, 64*1024), 4<<20)
 		for sc.Scan() {
 			ts, line := splitTimestamp(sc.Text())
-			if len(line) > shipLineMax {
-				line = line[:shipLineMax] + "…"
-			}
+			line = truncateUTF8(line, shipLineMax)
 			l := meta
 			l.TS, l.Stream, l.Line = ts, stream, line
 			s.add(id, l)
@@ -160,6 +158,29 @@ func (s *logShipper) follow(ctx context.Context, id string, meta protocol.Shippe
 	go pump(outR, "stdout")
 	go pump(errR, "stderr")
 	wg.Wait()
+}
+
+// formatDockerSince formats the Docker `since` timestamp one nanosecond past the last shipped
+// line, zero-padding nanoseconds so Docker does not misread e.g. 500ns as 500ms.
+func formatDockerSince(since time.Time) string {
+	t := since.Add(time.Nanosecond)
+	return fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond())
+}
+
+// truncateUTF8 shortens s to at most maxBytes without splitting a multi-byte UTF-8 sequence,
+// and strips invalid UTF-8 bytes so Postgres COPY never rejects a whole log batch.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) > maxBytes {
+		n := maxBytes
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n] + "…"
+	}
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "")
+	}
+	return s
 }
 
 func (s *logShipper) add(container string, l protocol.ShippedLog) {
@@ -187,7 +208,11 @@ func (s *logShipper) take(n int) []protocol.ShippedLog {
 	}
 	n = min(n, len(s.buf))
 	out := append([]protocol.ShippedLog(nil), s.buf[:n]...)
-	s.buf = s.buf[n:]
+	if n == len(s.buf) {
+		s.buf = nil
+	} else {
+		s.buf = s.buf[n:]
+	}
 	return out
 }
 

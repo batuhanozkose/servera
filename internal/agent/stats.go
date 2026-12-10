@@ -29,7 +29,7 @@ type usageStats struct {
 // container, memory in use excluding the page cache (what the kernel can reclaim), and the
 // container's network counters.
 func (r *Runtime) usage(ctx context.Context, id string) usageStats {
-	res, err := r.docker.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false})
+	res, err := r.docker.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false, IncludePreviousSample: false})
 	if err != nil {
 		return usageStats{}
 	}
@@ -64,6 +64,17 @@ func (r *Runtime) usage(ctx context.Context, id string) usageStats {
 	}
 	u.cpu = float64(cur.total-prev.total) / float64(cur.system-prev.system) * cpus * 100
 	return u
+}
+
+// pruneCPUSamples removes cached samples for containers that are no longer present.
+func pruneCPUSamples(alive map[string]bool) {
+	cpuMu.Lock()
+	defer cpuMu.Unlock()
+	for id := range cpuSamples {
+		if !alive[id] {
+			delete(cpuSamples, id)
+		}
+	}
 }
 
 // Volume sizes are measured every few minutes (walking a volume's files is not free) and

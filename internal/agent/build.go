@@ -152,6 +152,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 	}
 
 	pipeR, pipeW := io.Pipe()
+	defer pipeW.CloseWithError(errors.New("build aborted"))
 	loadErr := make(chan error, 1)
 	go func() {
 		res, err := b.Docker.ImageLoad(ctx, pipeR)
