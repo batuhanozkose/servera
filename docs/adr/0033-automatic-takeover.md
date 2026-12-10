@@ -133,7 +133,8 @@ explores every order of events within the model's bounds:
   messages delayed, duplicated or lost, proposers giving up at any point. Property: the values a
   majority accepted are totally ordered, each extending the last (linearizability). With three
   ballots TLC explored 365,025 distinct states (the voters' symmetry reduced): **no violation**;
-  `RegisterDeep.cfg` runs four ballots by hand. A proposer that takes any promised value instead of
+  `RegisterDeep.cfg`, run by hand with four ballots (two attempts per proposer),
+  explored 26,359,089 distinct states in under three minutes: no violation. A proposer that takes any promised value instead of
   the newest loses an accepted change in 13 steps.
 
 `scripts/tla-check.sh` runs all of them; CI runs it on every change.
