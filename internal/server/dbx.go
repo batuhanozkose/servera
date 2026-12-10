@@ -110,12 +110,7 @@ func scanSQL(sql string) (out []string, meta bool) {
 				i++
 			}
 		case c == '/' && i+1 < len(sql) && sql[i+1] == '*':
-			end := strings.Index(sql[i+2:], "*/")
-			if end < 0 {
-				i = len(sql)
-			} else {
-				i += end + 3
-			}
+			i = skipBlockComment(sql, i) - 1
 		case c == '$':
 			// $tag$ … $tag$
 			j := i + 1
@@ -139,6 +134,25 @@ func scanSQL(sql string) (out []string, meta bool) {
 		flush(len(sql))
 	}
 	return out, meta
+}
+
+// skipBlockComment returns the index just past a PostgreSQL block comment starting at start,
+// honouring nested /* ... */ comments. If unclosed, it returns len(s).
+func skipBlockComment(s string, start int) int {
+	depth := 1
+	for i := start + 2; i < len(s); i++ {
+		if s[i] == '/' && i+1 < len(s) && s[i+1] == '*' {
+			depth++
+			i++
+		} else if s[i] == '*' && i+1 < len(s) && s[i+1] == '/' {
+			depth--
+			i++
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
 }
 
 func isIdentChar(c byte) bool {
@@ -173,22 +187,13 @@ func stripLeadingComments(st string) string {
 			}
 			return ""
 		case strings.HasPrefix(st, "/*"):
-			if i := strings.Index(st, "*/"); i >= 0 {
-				st = st[i+2:]
-				continue
-			}
-			return ""
+			st = st[skipBlockComment(st, 0):]
+			continue
 		}
 		return st
 	}
 }
 
 func onlyComments(st string) bool {
-	for _, line := range strings.Split(st, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "--") {
-			return strings.HasPrefix(line, "/*") && strings.HasSuffix(st, "*/")
-		}
-	}
-	return true
+	return stripLeadingComments(st) == ""
 }

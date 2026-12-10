@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -59,6 +61,9 @@ func (s *Server) runLogWriter(ctx context.Context) {
 		}
 		pending = pending[:0]
 	}
+	var pruning atomic.Bool
+	var pruneWG sync.WaitGroup
+	defer pruneWG.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -89,7 +94,14 @@ func (s *Server) runLogWriter(ctx context.Context) {
 		case <-flush.C:
 			write()
 		case <-cleanup.C:
-			s.pruneLogs(ctx)
+			if pruning.CompareAndSwap(false, true) {
+				pruneWG.Add(1)
+				go func() {
+					defer pruneWG.Done()
+					defer pruning.Store(false)
+					s.pruneLogs(ctx)
+				}()
+			}
 		}
 	}
 }
