@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Archive, History, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -9,27 +9,49 @@ import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/Pop
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { modKey } from '@/lib/platform'
-import type { DBResultSet } from '@/lib/types'
+import type { DBResultSet, MongoDocument, MongoResult } from '@/lib/types'
+import type { BrowserEngine } from './DatabaseTab'
 import { DataGrid } from './DataGrid'
 import { count, queryHistory, remember } from './format'
+import { shellText } from './shell'
+
+const EDITOR: Record<BrowserEngine, { label: string; rows: number; first: string; placeholder: string }> = {
+  postgres: { label: 'SQL', rows: 6, first: 'select * from information_schema.tables limit 20', placeholder: 'select * from users where email like $$%@example.com$$' },
+  mysql: { label: 'SQL', rows: 6, first: 'show tables', placeholder: "select * from users where email like '%@example.com'" },
+  mongo: { label: 'Expression', rows: 4, first: 'db.getCollectionNames()', placeholder: 'db.users.find({ email: /@example\\.com$/ }).sort({ createdAt: -1 })' },
+  redis: { label: 'Command', rows: 2, first: 'INFO keyspace', placeholder: 'HGETALL user:1' },
+}
+
+type Reply = DBResultSet & MongoResult & { reply?: unknown; text?: string }
 
 /**
- * A query, or a Redis command, and its result. Read-only unless Allow Writes is on: the
- * database refuses a change rather than Servera guessing what a statement does. With writes on,
- * the editor wears the change colour and a backup is one click away.
+ * A query, a mongosh expression or a Redis command, and its result. Read-only unless Allow
+ * Writes is on: the database refuses a change rather than Servera guessing what a statement
+ * does. With writes on, the editor wears the change colour and a backup is one click away.
  */
-export function QueryView({ serviceId, envId, engine, canEdit }: { serviceId: string; envId: string; engine: 'postgres' | 'redis'; canEdit: boolean }) {
+export function QueryView({ serviceId, envId, engine, canEdit }: { serviceId: string; envId: string; engine: BrowserEngine; canEdit: boolean }) {
   const histKey = `servera.query.${serviceId}.${envId}`
-  const [text, setText] = useState(() => queryHistory(histKey)[0] ?? (engine === 'postgres' ? 'select * from information_schema.tables limit 20' : 'INFO keyspace'))
+  const ed = EDITOR[engine]
+  const sql = engine === 'postgres' || engine === 'mysql'
+  const [text, setText] = useState(() => queryHistory(histKey)[0] ?? ed.first)
   const [write, setWrite] = useState(false)
   const [history, setHistory] = useState(() => queryHistory(histKey))
+  const dbKey = `servera.query-db.${serviceId}.${envId}`
+  const [database, setDatabase] = useState(() => localStorage.getItem(dbKey) ?? '')
+  const databases = useQuery({
+    queryKey: ['service', serviceId, envId, 'db', 'databases'],
+    queryFn: () => api.dbDatabases(serviceId, envId),
+    enabled: engine === 'mongo',
+  })
+  const dbList = databases.data ?? []
+  const db = dbList.includes(database) ? database : (dbList[0] ?? 'test')
   const area = useRef<HTMLTextAreaElement>(null)
   const started = useRef(0)
   const [took, setTook] = useState<number>()
   const run = useMutation({
     mutationFn: (q: string) => {
       started.current = performance.now()
-      return api.dbQuery<DBResultSet & { reply?: unknown; text?: string }>(serviceId, envId, q, write)
+      return api.dbQuery<Reply>(serviceId, envId, q, write, engine === 'mongo' ? db : undefined)
     },
     meta: { silent: true },
     onSuccess: (_, q) => {
@@ -67,12 +89,32 @@ export function QueryView({ serviceId, envId, engine, canEdit }: { serviceId: st
             }
           }}
           spellCheck={false}
-          aria-label={engine === 'postgres' ? 'SQL' : 'Command'}
-          rows={engine === 'postgres' ? 6 : 2}
-          placeholder={engine === 'postgres' ? 'select * from users where email like $$%@example.com$$' : 'HGETALL user:1'}
+          aria-label={ed.label}
+          rows={ed.rows}
+          placeholder={ed.placeholder}
           className="block w-full resize-y bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed outline-none"
         />
         <div className="flex items-center gap-3 border-t border-border px-3 py-2">
+          {engine === 'mongo' && (
+            <label className="flex items-center gap-2 text-[12.5px] text-fg-muted">
+              db
+              <select
+                value={db}
+                onChange={(e) => {
+                  setDatabase(e.target.value)
+                  localStorage.setItem(dbKey, e.target.value)
+                }}
+                aria-label="Database"
+                className="h-7 rounded-[8px] bg-surface-3 px-2 font-mono text-[12.5px] text-fg outline-none focus:ring-2 focus:ring-accent/40"
+              >
+                {(dbList.length ? dbList : [db]).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {canEdit && (
             <label className="flex items-center gap-2 text-[12.5px]">
               <Switch checked={write} onChange={setWrite} label="Allow writes" />
@@ -117,18 +159,16 @@ export function QueryView({ serviceId, envId, engine, canEdit }: { serviceId: st
       {r && !run.isPending && (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <p className="px-1 text-[12px] text-fg-muted tabular-nums">
-            {engine === 'postgres'
-              ? r.status
-                ? r.status
-                : `${count(r.rows?.length ?? 0)} ${r.rows?.length === 1 ? 'row' : 'rows'}`
-              : 'Reply'}
+            {sql ? (r.status ? r.status : `${count(r.rows?.length ?? 0)} ${r.rows?.length === 1 ? 'row' : 'rows'}`) : engine === 'mongo' ? mongoSummary(r) : 'Reply'}
             {took !== undefined && ` · ${took} ms`}
             {r.truncated && ' · shortened: the result is larger than the browser takes, add a LIMIT'}
           </p>
-          {engine === 'postgres' ? (
+          {sql ? (
             r.columns && r.columns.length > 0 ? (
               <DataGrid className="min-h-0" columns={r.columns.map((name) => ({ name }))} rows={r.rows} cut={r.cut} />
             ) : null
+          ) : engine === 'mongo' ? (
+            <MongoReply result={r.result} />
           ) : (
             <pre className="min-h-0 overflow-auto rounded-[14px] bg-surface-2/60 px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap">
               {r.text ?? JSON.stringify(r.reply, null, 2)}
@@ -137,5 +177,34 @@ export function QueryView({ serviceId, envId, engine, canEdit }: { serviceId: st
         </div>
       )}
     </div>
+  )
+}
+
+function mongoSummary(r: MongoResult): string {
+  if (!Array.isArray(r.result)) return 'Result'
+  const n = r.result.length
+  return `${count(n)} ${n === 1 ? 'document' : 'documents'}${r.more ? ', the first 200: add a filter or .limit() for the rest' : ''}`
+}
+
+/** A list of documents as cards, anything else as one value; both in the shell's notation. */
+function MongoReply({ result }: { result: unknown }) {
+  const docs = Array.isArray(result) && result.every((d) => typeof d === 'object' && d !== null && !Array.isArray(d)) ? (result as MongoDocument[]) : null
+  if (docs && docs.length > 0) {
+    return (
+      <ul className="-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 pb-1">
+        {docs.map((d, i) => (
+          <li key={i}>
+            <pre className="overflow-auto rounded-[14px] bg-surface-2/60 px-4 py-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words shadow-[inset_0_0_0_1px_var(--border)]">
+              {shellText(d)}
+            </pre>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  return (
+    <pre className="min-h-0 overflow-auto rounded-[14px] bg-surface-2/60 px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">
+      {shellText(result)}
+    </pre>
   )
 }

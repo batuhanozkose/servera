@@ -43,6 +43,20 @@ rotation, over the agent's connection.
    `pg_stat_statements` is loaded at start for new Postgres databases; for older ones, turning it on
    stages the start-command change, deployed like any other change.
 
+7. **MySQL, MariaDB and MongoDB take the same path** (amended 2026-12-10). MySQL and MariaDB
+   requests are scripts for the image's own client (`mariadb` or `mysql`) with `--xml`, which tells
+   NULL from the text "NULL", and `--binary-mode`, which turns off the client's own commands
+   (`system`, `source`); values are written as hex literals (`_utf8mb4 X'…'`), so no SQL mode changes
+   how they read. Read-only runs only statements that read, in a read-only transaction, which also
+   refuses DDL. Staged changes run in one transaction guarded by a temporary table with
+   `CHECK (ok = 1)`: each change inserts the count of rows it touched (an update counts its row before
+   it runs, since MySQL reports an update that changes nothing as 0 rows), so a change that finds no
+   row fails the check, the client stops and the transaction rolls back. MongoDB requests are mongosh
+   scripts run with `--json=relaxed`, their values passed as JSON string literals; documents travel as
+   relaxed Extended JSON and are replaced or deleted by `_id`. A query is one expression; a cursor is
+   read up to 200 documents. Read-only refuses an expression that calls a writing method, which, like
+   Redis's, guards against mistakes rather than against someone who may open a shell.
+
 ## Alternatives considered
 
 - **A connection from the control plane (pgx, a Redis client):** a port or tunnel per database,
@@ -54,6 +68,7 @@ rotation, over the agent's connection.
 
 ## Consequences
 
-- MySQL and MongoDB use the same path next; the agent request is engine-neutral.
+- MySQL, MariaDB and MongoDB use the same path (decision 7); the agent request is engine-neutral, so
+  agents need no upgrade for them.
 - Very large exports belong to backups or `servera connect`, not the browser.
-- `scripts/db-browser-test.sh` covers both engines end to end.
+- `scripts/db-browser-test.sh` covers every engine end to end.

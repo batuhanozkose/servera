@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,6 +33,10 @@ func (s *Server) dbxRoutes(r interface {
 	r.Post("/services/{serviceID}/database/rebuild/rollback", s.handleDB(s.dbRebuildRollback, "admin"))
 	r.Post("/services/{serviceID}/database/rebuild/finish", s.handleDB(s.dbRebuildFinish, "admin"))
 	r.Post("/services/{serviceID}/database/update-image", s.handleDB(s.dbUpdateImage, "admin"))
+	r.Get("/services/{serviceID}/database/databases", s.handleDB(s.dbDatabases, "member"))
+	r.Get("/services/{serviceID}/database/documents", s.handleDB(s.dbDocuments, "member"))
+	r.Get("/services/{serviceID}/database/document", s.handleDB(s.dbDocument, "member"))
+	r.Post("/services/{serviceID}/database/documents", s.handleDB(s.dbWriteDocument, "admin"))
 }
 
 func needEngine(t *dbTarget, engine string) error {
@@ -49,12 +54,29 @@ func splitTable(v string) (string, string, error) {
 	return schema, name, nil
 }
 
-func (s *Server) dbTables(w http.ResponseWriter, r *http.Request, t *dbTarget) {
-	if err := needEngine(t, "postgres"); err != nil {
-		s.fail(w, err)
-		return
+// needEngine refuses a request for engines other than the ones named.
+func needEngines(t *dbTarget, engines ...string) error {
+	for _, e := range engines {
+		if t.engine == e {
+			return nil
+		}
 	}
-	ts, err := s.pgTables(r.Context(), t)
+	return validationError{errors.New("not available for this database")}
+}
+
+func (s *Server) dbTables(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	var ts []pgTable
+	var err error
+	switch t.engine {
+	case "postgres":
+		ts, err = s.pgTables(r.Context(), t)
+	case "mysql":
+		ts, err = s.myTables(r.Context(), t)
+	case "mongo":
+		ts, err = s.mongoTables(r.Context(), t)
+	default:
+		err = validationError{errors.New("not available for this database")}
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -63,7 +85,7 @@ func (s *Server) dbTables(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 }
 
 func (s *Server) dbRows(w http.ResponseWriter, r *http.Request, t *dbTarget) {
-	if err := needEngine(t, "postgres"); err != nil {
+	if err := needEngines(t, "postgres", "mysql"); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -82,7 +104,12 @@ func (s *Server) dbRows(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 			return
 		}
 	}
-	page, err := s.pgRows(r.Context(), t, rq)
+	var page *RowsPage
+	if t.engine == "mysql" {
+		page, err = s.myRows(r.Context(), t, rq)
+	} else {
+		page, err = s.pgRows(r.Context(), t, rq)
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -91,7 +118,7 @@ func (s *Server) dbRows(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 }
 
 func (s *Server) dbApplyRows(w http.ResponseWriter, r *http.Request, t *dbTarget) {
-	if err := needEngine(t, "postgres"); err != nil {
+	if err := needEngines(t, "postgres", "mysql"); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -112,7 +139,11 @@ func (s *Server) dbApplyRows(w http.ResponseWriter, r *http.Request, t *dbTarget
 		s.fail(w, validationError{errors.New("send between 1 and 500 changes")})
 		return
 	}
-	n, err := s.pgApply(r.Context(), t, schema, name, in.Changes)
+	apply := s.pgApply
+	if t.engine == "mysql" {
+		apply = s.myApply
+	}
+	n, err := apply(r.Context(), t, schema, name, in.Changes)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -123,8 +154,9 @@ func (s *Server) dbApplyRows(w http.ResponseWriter, r *http.Request, t *dbTarget
 
 func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 	var in struct {
-		Query string `json:"query"`
-		Write bool   `json:"write"`
+		Query    string `json:"query"`
+		Write    bool   `json:"write"`
+		Database string `json:"database"` // MongoDB: the database the expression's db is
 	}
 	if err := decode(r, &in); err != nil {
 		s.fail(w, err)
@@ -137,15 +169,16 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 		}
 		s.audit(r, &t.sv.ProjectID, "database.query.write", "service", &t.sv.ID, nil)
 	}
-	if err := needBrowser(t); err != nil {
-		s.fail(w, err)
-		return
-	}
 	var out any
 	var err error
-	if t.engine == "postgres" {
+	switch t.engine {
+	case "postgres":
 		out, err = s.pgQuery(r.Context(), t, in.Query, in.Write)
-	} else {
+	case "mysql":
+		out, err = s.myQuery(r.Context(), t, in.Query, in.Write)
+	case "mongo":
+		out, err = s.mongoQuery(r.Context(), t, in.Database, in.Query, in.Write)
+	default:
 		out, err = s.redisCommand(r.Context(), t, in.Query, in.Write)
 	}
 	if err != nil {
@@ -156,15 +189,16 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 }
 
 func (s *Server) dbHealth(w http.ResponseWriter, r *http.Request, t *dbTarget) {
-	if err := needBrowser(t); err != nil {
-		s.fail(w, err)
-		return
-	}
 	var out any
 	var err error
-	if t.engine == "postgres" {
+	switch t.engine {
+	case "postgres":
 		out, err = s.pgHealth(r.Context(), t)
-	} else {
+	case "mysql":
+		out, err = s.myHealth(r.Context(), t)
+	case "mongo":
+		out, err = s.mongoHealth(r.Context(), t)
+	default:
 		out, err = s.redisHealth(r.Context(), t)
 	}
 	if err != nil {
@@ -175,7 +209,7 @@ func (s *Server) dbHealth(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 }
 
 func (s *Server) dbAction(w http.ResponseWriter, r *http.Request, t *dbTarget) {
-	if err := needEngine(t, "postgres"); err != nil {
+	if err := needEngines(t, "postgres", "mysql", "mongo"); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -187,7 +221,15 @@ func (s *Server) dbAction(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 		s.fail(w, err)
 		return
 	}
-	msg, err := s.pgAction(r.Context(), t, in.Action, in.Table)
+	var msg string
+	var err error
+	if id, ok := strings.CutPrefix(in.Action, "cancel:"); ok && t.engine != "postgres" {
+		msg, err = s.cancelOp(r.Context(), t, id)
+	} else if t.engine == "postgres" {
+		msg, err = s.pgAction(r.Context(), t, in.Action, in.Table)
+	} else {
+		err = validationError{fmt.Errorf("unknown action %q", in.Action)}
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -284,4 +326,78 @@ func (s *Server) dbWriteKey(w http.ResponseWriter, r *http.Request, t *dbTarget)
 	}
 	s.audit(r, &t.sv.ProjectID, "database.key."+in.Op, "service", &t.sv.ID, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) dbDatabases(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if err := needEngine(t, "mongo"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	names, err := s.mongoDatabases(r.Context(), t)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, names)
+}
+
+func (s *Server) dbDocuments(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if err := needEngine(t, "mongo"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	q := r.URL.Query()
+	database, collection, err := splitCollection(q.Get("table"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	mq := mongoQuery{Database: database, Collection: collection, Filter: q.Get("filter"), Sort: q.Get("sort")}
+	mq.Skip, _ = strconv.Atoi(q.Get("skip"))
+	mq.Limit, _ = strconv.Atoi(q.Get("limit"))
+	page, err := s.mongoDocuments(r.Context(), t, mq)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (s *Server) dbDocument(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if err := needEngine(t, "mongo"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	q := r.URL.Query()
+	database, collection, err := splitCollection(q.Get("table"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	doc, err := s.mongoDocument(r.Context(), t, database, collection, q.Get("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(doc)
+}
+
+func (s *Server) dbWriteDocument(w http.ResponseWriter, r *http.Request, t *dbTarget) {
+	if err := needEngine(t, "mongo"); err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in MongoWrite
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	id, err := s.mongoWrite(r.Context(), t, in)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &t.sv.ProjectID, "database.document."+in.Op, "service", &t.sv.ID, map[string]string{"collection": in.Collection})
+	writeJSON(w, http.StatusOK, map[string]json.RawMessage{"id": id})
 }

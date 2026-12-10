@@ -21,19 +21,10 @@ type dbTarget struct {
 	sv     Service
 	env    Environment
 	dep    Deployment
-	engine string // postgres | redis
+	engine string // postgres | redis | mysql (MySQL and MariaDB) | mongo
 }
 
-// errNoBrowser: MySQL and MariaDB have their version and updates here, not the browser yet.
-const errNoBrowser = "the database browser supports Postgres and Redis (Valkey) for now"
-
-// needBrowser refuses what only the browser's engines answer (queries, health).
-func needBrowser(t *dbTarget) error {
-	if t.engine != "postgres" && t.engine != "redis" {
-		return validationError{errors.New(errNoBrowser)}
-	}
-	return nil
-}
+const errNoBrowser = "the database browser supports Postgres, MySQL, MariaDB, MongoDB and Redis (Valkey)"
 
 var errDBNotRunning = conflictError{errors.New("the database is not running: start it to browse its data")}
 
@@ -44,7 +35,7 @@ func (s *Server) dbTarget(r *http.Request, min string) (*dbTarget, error) {
 		return nil, err
 	}
 	engine := engineOf(sv.Template)
-	if sv.Kind != "database" || (engine != "postgres" && engine != "redis" && engine != "mysql") {
+	if sv.Kind != "database" || engine == "" {
 		return nil, validationError{errors.New(errNoBrowser)}
 	}
 	dep, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID)

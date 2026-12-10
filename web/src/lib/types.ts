@@ -1220,6 +1220,36 @@ export interface PGHealth {
   findings: DBFinding[]
 }
 
+/** MySQL, MariaDB and MongoDB health: findings, then the numbers they come from. */
+export interface EngineHealth {
+  engine: 'mysql' | 'mongo'
+  version: string
+  uptimeSeconds: number
+  sizeBytes: number
+  connections: { current: number; max: number }
+  numbers: Array<{ label: string; value: string; hint?: string }>
+  /** The largest tables or collections. */
+  objects: Array<{ schema: string; name: string; rows: number; bytes: number; indexBytes: number; hasPk: boolean }>
+  long: Array<{ id: string; seconds: number; state: string; query: string }>
+  findings: DBFinding[]
+}
+
+/** A MongoDB document as relaxed Extended JSON ({"$oid": …}, {"$date": …}). */
+export type MongoDocument = Record<string, unknown>
+
+export interface MongoPage {
+  /** A document too large for a page is {_id, $serveraTooLarge: its size}; its detail reads it whole. */
+  documents: MongoDocument[]
+  total: number
+  exact: boolean
+}
+
+/** A mongosh expression's value; a cursor is read up to 200 documents. */
+export interface MongoResult {
+  result: unknown
+  more: boolean
+}
+
 export interface RedisHealth {
   info: Record<string, Record<string, string>>
   slowLog: number

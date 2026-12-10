@@ -13,6 +13,16 @@ How to write an entry:
 
 ## Unreleased
 
+### Added
+
+- **The Database tab for MySQL, MariaDB and MongoDB.** Their data can be browsed and edited like
+  Postgres's and Redis's: tables with filters, sorting and staged row changes for MySQL and MariaDB;
+  collections of every database for MongoDB, with documents filtered the way the shell does it,
+  shown as cards in the shell's notation, and inserted, edited or deleted as Extended JSON. Query
+  runs SQL or a mongosh expression, read-only unless writes are allowed, and Health lists what needs
+  attention (long queries with Cancel Query, connections near the limit, tables without a primary
+  key), the server's numbers and the largest tables or collections.
+
 ### Fixed
 
 - The installer waits for the server's own package updates to finish instead of failing on their

@@ -10,7 +10,8 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { bytes, duration, relativeTime } from '@/lib/format'
-import type { DBFinding, PGHealth, RedisHealth } from '@/lib/types'
+import type { DBFinding, EngineHealth, PGHealth, RedisHealth } from '@/lib/types'
+import type { BrowserEngine } from './DatabaseTab'
 import { compact, count } from './format'
 
 /**
@@ -26,7 +27,7 @@ export function HealthView({
 }: {
   serviceId: string
   envId: string
-  engine: 'postgres' | 'redis'
+  engine: BrowserEngine
   canEdit: boolean
   onPendingDeploy: () => void
 }) {
@@ -34,7 +35,7 @@ export function HealthView({
   const key = ['service', serviceId, envId, 'db', 'health']
   const health = useQuery({
     queryKey: key,
-    queryFn: () => api.dbHealth<PGHealth | RedisHealth>(serviceId, envId),
+    queryFn: () => api.dbHealth<PGHealth | RedisHealth | EngineHealth>(serviceId, envId),
     refetchInterval: 30_000,
   })
   const action = useMutation({
@@ -62,12 +63,14 @@ export function HealthView({
             <RefreshCw className={cn('size-3.5', health.isFetching && 'animate-spin')} />
           </IconButton>
         </div>
-        <Findings items={h.findings ?? []} canEdit={canEdit && engine === 'postgres'} busy={action.isPending ? action.variables?.action : undefined} onAction={(a) => action.mutate({ action: a })} />
+        <Findings items={h.findings ?? []} canEdit={canEdit && engine !== 'redis'} busy={action.isPending ? action.variables?.action : undefined} onAction={(a) => action.mutate({ action: a })} />
       </section>
       {engine === 'postgres' ? (
         <PgDetails h={h as PGHealth} canEdit={canEdit} onVacuum={(t) => action.mutate({ action: 'vacuum', table: t })} />
-      ) : (
+      ) : engine === 'redis' ? (
         <RedisDetails h={h as RedisHealth} />
+      ) : (
+        <EngineDetails h={h as EngineHealth} />
       )}
     </div>
   )
@@ -309,6 +312,71 @@ function RedisDetails({ h }: { h: RedisHealth }) {
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+    </>
+  )
+}
+
+/** MySQL, MariaDB and MongoDB: the server's numbers, then its largest tables or collections. */
+function EngineDetails({ h }: { h: EngineHealth }) {
+  const [all, setAll] = useState(false)
+  const mongo = h.engine === 'mongo'
+  const product = mongo ? 'MongoDB' : /mariadb/i.test(h.version) ? 'MariaDB' : 'MySQL'
+  const objects = all ? h.objects : h.objects.slice(0, 8)
+  const full = h.connections.max > 0 && h.connections.current / h.connections.max >= 0.8
+  return (
+    <>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
+        <Tile label="Version" value={`${product} ${h.version.split('-')[0]}`} sub={h.uptimeSeconds > 0 ? `running ${duration(h.uptimeSeconds * 1000)}` : undefined} />
+        <Tile label="Size" value={bytes(h.sizeBytes)} sub={mongo ? 'on disk, every database' : 'data and indexes'} />
+        <Tile
+          label="Connections"
+          value={count(h.connections.current)}
+          sub={h.connections.max > 0 ? `open, of ${count(h.connections.max)} allowed` : 'open'}
+          tone={full ? 'text-warning' : undefined}
+        />
+        {h.numbers.map((n) => (
+          <Tile key={n.label} label={n.label} value={n.value || '—'} sub={n.hint} />
+        ))}
+      </div>
+
+      {h.objects.length > 0 && (
+        <Section title={mongo ? 'Collections' : 'Tables'} aside={`${h.objects.length} · largest first`}>
+          <div className="overflow-hidden rounded-[18px] bg-surface-2/50">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr className="text-left text-[11.5px] text-fg-muted">
+                  <th className="px-4 py-2 font-semibold">{mongo ? 'Collection' : 'Table'}</th>
+                  <th className="px-2 py-2 text-right font-semibold">{mongo ? 'Documents' : 'Rows'}</th>
+                  <th className="px-2 py-2 text-right font-semibold">Size</th>
+                  <th className="px-4 py-2 text-right font-semibold">Indexes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {objects.map((o) => (
+                  <tr key={`${o.schema}.${o.name}`}>
+                    <td className="max-w-[260px] truncate px-4 py-2 font-medium">
+                      <span className="font-normal text-fg-subtle">{o.schema}.</span>
+                      {o.name}
+                      {!mongo && !o.hasPk && <span className="ml-2 text-[11px] font-normal text-fg-subtle">no primary key</span>}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">
+                      {mongo ? '' : '~'}
+                      {compact(o.rows)}
+                    </td>
+                    <td className="px-2 py-2 text-right text-fg-muted tabular-nums">{bytes(o.bytes)}</td>
+                    <td className="px-4 py-2 text-right text-fg-muted tabular-nums">{bytes(o.indexBytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {h.objects.length > 8 && !all && (
+              <button type="button" onClick={() => setAll(true)} className="w-full border-t border-border px-4 py-2.5 text-left text-[12.5px] text-fg-muted hover:text-fg">
+                Show all {h.objects.length}
+              </button>
+            )}
+          </div>
         </Section>
       )}
     </>

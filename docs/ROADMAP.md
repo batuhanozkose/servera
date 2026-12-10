@@ -60,9 +60,9 @@ lists what is done (✅) and what remains.
 - ✅ Railway importer: plan preview and import of every environment, each with its own services and branches (services, settings, variables with
   references, domains, volumes, databases with their credentials) + database data import from a URL
   ([guide](guides/import-from-railway.md))
-- ✅ Database tab: browse and edit Postgres tables and Redis keys, read-only queries by default,
-  health findings with fixes, Postgres extensions ([guide](guides/databases.md),
-  [ADR 0026](adr/0026-database-browser.md)); ○ MySQL and MongoDB; ○ PgBouncer connection pooling;
+- ✅ Database tab: browse and edit Postgres, MySQL and MariaDB tables, MongoDB documents and Redis
+  keys, read-only queries by default, health findings with fixes, Postgres extensions
+  ([guide](guides/databases.md), [ADR 0026](adr/0026-database-browser.md)); ○ PgBouncer connection pooling;
   ○ high availability (replicas with automatic failover, its own milestone)
 - 🚧 Database images ([ADR 0027](adr/0027-database-images.md)): ✅ Servera's PostgreSQL 16/17/18
   images with ~95 extensions, built, tested and signed per release; ✅ version choice and a stable

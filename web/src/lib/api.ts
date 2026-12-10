@@ -53,6 +53,8 @@ import type {
   DBFilter,
   DBRowChange,
   DBResultSet,
+  MongoDocument,
+  MongoPage,
   PGHealth,
   DBActionResult,
   DBExtension,
@@ -455,8 +457,17 @@ export const api = {
     }),
   dbApplyRows: (id: UUID, environmentId: UUID, table: string, changes: DBRowChange[]) =>
     request<{ applied: number }>('POST', `/services/${id}/database/rows`, { query: env(environmentId), body: { table, changes } }),
-  dbQuery: <T = DBResultSet>(id: UUID, environmentId: UUID, query: string, write: boolean) =>
-    request<T>('POST', `/services/${id}/database/query`, { query: env(environmentId), body: { query, write } }),
+  dbQuery: <T = DBResultSet>(id: UUID, environmentId: UUID, query: string, write: boolean, database?: string) =>
+    request<T>('POST', `/services/${id}/database/query`, { query: env(environmentId), body: { query, write, database } }),
+  /** MongoDB: the databases a query can run on. */
+  dbDatabases: (id: UUID, environmentId: UUID) => request<string[]>('GET', `/services/${id}/database/databases`, { query: env(environmentId) }),
+  dbDocuments: (id: UUID, environmentId: UUID, q: { table: string; filter?: string; sort?: string; skip?: number; limit?: number }) =>
+    request<MongoPage>('GET', `/services/${id}/database/documents`, { query: { environment: environmentId, ...q } }),
+  /** One document in full, by its _id as Extended JSON. */
+  dbDocument: (id: UUID, environmentId: UUID, table: string, docId: string) =>
+    request<MongoDocument>('GET', `/services/${id}/database/document`, { query: { environment: environmentId, table, id: docId } }),
+  dbWriteDocument: (id: UUID, environmentId: UUID, w: { table: string; op: 'insert' | 'replace' | 'delete'; id?: string; document?: string }) =>
+    request<{ id: unknown }>('POST', `/services/${id}/database/documents`, { query: env(environmentId), body: w }),
   dbHealth: <T = PGHealth>(id: UUID, environmentId: UUID) =>
     request<T>('GET', `/services/${id}/database/health`, { query: env(environmentId) }),
   dbAction: (id: UUID, environmentId: UUID, action: string, table?: string) =>

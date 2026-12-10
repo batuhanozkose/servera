@@ -27,7 +27,7 @@ const OPS: Array<{ op: DBFilter['op']; label: string; value: boolean }> = [
   { op: 'notnull', label: 'is not NULL', value: false },
 ]
 
-/** Postgres: the tables on the left, the chosen one's rows on the right. */
+/** Postgres, MySQL and MariaDB: the tables on the left, the chosen one's rows on the right. */
 export function PgData({ serviceId, envId, canEdit }: { serviceId: string; envId: string; canEdit: boolean }) {
   const tables = useQuery({
     queryKey: ['service', serviceId, envId, 'db', 'tables'],
@@ -56,36 +56,39 @@ export function PgData({ serviceId, envId, canEdit }: { serviceId: string; envId
   )
 }
 
-function TableList({
+/** The tables (or collections) of a database, grouped by schema (or database), searched as you type. */
+export function TableList({
   tables,
   value,
   onChange,
   onRefresh,
   refreshing,
+  noun = 'tables',
 }: {
   tables: DBTable[]
   value?: string
   onChange: (t: string) => void
   onRefresh: () => void
   refreshing: boolean
+  noun?: 'tables' | 'collections'
 }) {
   const [q, setQ] = useState('')
   const shown = tables.filter((t) => `${t.schema}.${t.name}`.toLowerCase().includes(q.toLowerCase()))
   const schemas = [...new Set(shown.map((t) => t.schema))]
   return (
-    <nav aria-label="Tables" className="flex w-56 shrink-0 flex-col">
+    <nav aria-label={noun === 'tables' ? 'Tables' : 'Collections'} className="flex w-56 shrink-0 flex-col">
       <div className="mb-2 flex items-center gap-1.5">
         <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" aria-hidden />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={`Find in ${tables.length} tables`}
-            aria-label="Find a table"
+            placeholder={`Find in ${tables.length} ${noun}`}
+            aria-label={noun === 'tables' ? 'Find a table' : 'Find a collection'}
             className="h-8 w-full rounded-[9px] bg-surface-2 pr-2 pl-8 text-[12.5px] outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-accent/40"
           />
         </label>
-        <IconButton size="sm" label="Reload tables" onClick={onRefresh}>
+        <IconButton size="sm" label={`Reload ${noun}`} onClick={onRefresh}>
           <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
         </IconButton>
       </div>
@@ -122,7 +125,7 @@ function TableList({
               })}
           </div>
         ))}
-        {shown.length === 0 && <p className="px-2 text-[12.5px] text-fg-muted">No table matches.</p>}
+        {shown.length === 0 && <p className="px-2 text-[12.5px] text-fg-muted">No {noun === 'tables' ? 'table' : 'collection'} matches.</p>}
       </div>
     </nav>
   )
@@ -185,7 +188,9 @@ function Rows({ serviceId, envId, table, canEdit, meta }: { serviceId: string; e
   return (
     <div className="relative flex min-w-0 flex-1 flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{table.replace(/^public\./, '')}</h3>
+        <h3 className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{meta && meta.schema !== 'public' && <span className="font-normal text-fg-subtle">{meta.schema}.</span>}
+          {meta ? meta.name : table}
+        </h3>
         {p && (
           <span className="text-[12.5px] text-fg-muted tabular-nums">
             {p.exact ? '' : '~'}

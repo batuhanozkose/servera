@@ -33,7 +33,8 @@ export function prettyJSON(text: string): string | null {
   }
 }
 
-const NUMERIC = /^(smallint|integer|bigint|numeric|real|double precision|decimal|money)/
+// Postgres's names and MySQL's (int(11), decimal(10,2), double, bigint unsigned).
+const NUMERIC = /^(smallint|integer|bigint|numeric|real|double precision|decimal|money|int|tinyint|mediumint|float|double)\b/
 
 export function isNumericType(type: string | undefined): boolean {
   return !!type && NUMERIC.test(type)

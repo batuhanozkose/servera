@@ -112,7 +112,8 @@ Extensions the image does not ship (Citus, PGroonga, pg_net, pgmq) need a custom
 coming with custom images for databases.
 
 
-A Postgres or Redis (Valkey) service has a **Database** tab next to Overview. It works inside the
+Every database service (Postgres, MySQL, MariaDB, MongoDB, Redis and Valkey) has a **Database** tab
+next to Overview. It works inside the
 database's own container ([ADR 0026](../adr/0026-database-browser.md)): no port is opened and
 nothing is installed on your computer. The sheet widens while the tab is open, so the data has room.
 
@@ -182,6 +183,22 @@ are *staged*: the grid shows them in blue ("2 changes to apply") until **Apply**
 one transaction. Each change must still find its row by primary key, or nothing is saved and the
 grid says which change no longer matches. Tables without a primary key are read-only here.
 
+**MySQL and MariaDB.** The same grid, with the tables of every database but the server's own
+(`mysql`, `sys`, the schemas), the app's database first. Row counts on the left are InnoDB's
+estimates; the page counts exactly when that takes under three seconds. Binary values (`BLOB`,
+`VARBINARY`) read as hex (`0x00FF`), `BIT` as a number and spatial values as text; these, and
+generated columns, are not edited here. An `auto_increment` key can be left empty in a new row.
+Each change must find its row, or nothing is saved: an update that changes nothing still counts
+as its row, and a change that no longer finds one rolls the whole batch back.
+
+**MongoDB.** The collections of every database but `admin`, `config` and `local`, grouped by
+database, with their document counts. The chosen collection shows 20 documents a page as cards, in
+the shell's notation (`ObjectId("…")`, `ISODate("…")`, `NumberDecimal("…")`). **Filter** takes a
+filter the way the shell does (`{ status: "paid", total: { $gt: 10 } }`). **+ Document** inserts one,
+and each card has **Edit** and **Delete**. Editing is Extended JSON (`{"$oid": "…"}`,
+`{"$date": "…"}`), the form MongoDB reads back exactly; a document keeps its `_id`. A document
+larger than 256 KB shows its `_id` and opens in full on request. Views are read-only.
+
 **Redis.** Keys are found with `SCAN` and a pattern (`user:*`, `?` one character, `[^a]` any but
 `a`), never with `KEYS`, which would block a busy server. Each key shows its type, a preview, when it
 expires and its size; **Load More** continues the scan. A key opens with its value shown by type:
@@ -191,14 +208,19 @@ bytes. A string can be edited, any key can get an expiry or lose it, and **+ Key
 
 ### Query
 
-SQL for Postgres (several statements run in one transaction; the last one's result is shown), a
-command for Redis (`HGETALL session:9`, `SCAN 0 MATCH user:* COUNT 100`). ⌘↵ runs it. A statement
-PostgreSQL runs only outside a transaction (`CREATE DATABASE`, `VACUUM`, `CREATE INDEX CONCURRENTLY`)
-runs on its own when it is the only one.
+SQL for Postgres, MySQL and MariaDB (several statements run in one transaction; the last one's result
+is shown, or how many rows it changed), one mongosh expression for MongoDB, run on the database
+chosen beside it (`db.orders.find({ status: "paid" }).sort({ at: -1 })`, an `aggregate`, a
+`countDocuments`; a cursor is read up to 200 documents), and a command for Redis
+(`HGETALL session:9`, `SCAN 0 MATCH user:* COUNT 100`). ⌘↵ runs it. A statement PostgreSQL runs
+only outside a transaction (`CREATE DATABASE`, `VACUUM`, `CREATE INDEX CONCURRENTLY`) runs on its own
+when it is the only one. MySQL's `DELIMITER` is the client's command and does not run here.
 
 Queries are **read-only** unless **Allow Writes** is on: PostgreSQL refuses a change in a read-only
-transaction, and a Redis command that Valkey marks as writing or administrative is refused before it
-runs. With writes on, the editor is outlined in blue and **Back Up First** takes a backup in one
+transaction; MySQL and MariaDB run only statements that read (`SELECT`, `WITH`, `SHOW`, `EXPLAIN`,
+`DESCRIBE`) and in a read-only transaction; a mongosh expression that calls a method that writes
+(`insertOne`, `updateMany`, `drop…`, `$out`, `$merge`, `runCommand`) is refused before it runs; and a
+Redis command that Valkey marks as writing or administrative is refused before it runs. With writes on, the editor is outlined in blue and **Back Up First** takes a backup in one
 click. Writing needs a project admin and is recorded in the audit log (without the query). A query
 stops after 30 seconds; a result larger than the browser takes is shortened and says so. The last 20
 queries are kept in this browser under **History**.
@@ -211,13 +233,19 @@ Findings first, in words, each with its fix where there is one:
   connections idle in a transaction, connections near the limit, tables that need a vacuum
   (**Vacuum**), how many reads come from memory, indexes that are never used, and whether query
   statistics are on (**Turn On**).
+- MySQL and MariaDB: queries running for more than 30 seconds (**Cancel Query**), connections near
+  the limit, many reads missing the buffer pool, and tables without a primary key.
+- MongoDB: operations running for more than 30 seconds (**Cancel Query**), connections near the
+  limit, and a full WiredTiger cache.
 - Redis: a failed snapshot or append-only write, memory near its limit and what happens there,
   refused connections, evicted keys, the share of key reads that find the key, fragmentation, and
   slow log entries.
 
 Then the numbers: version and uptime, size, connections, transactions; for Postgres the slowest
 queries (from `pg_stat_statements`), every table with its rows, data and index size, dead rows and
-last vacuum, and the unused indexes with a copyable `DROP INDEX CONCURRENTLY`; for Redis memory,
+last vacuum, and the unused indexes with a copyable `DROP INDEX CONCURRENTLY`; for MySQL, MariaDB and
+MongoDB the queries a second, the slow queries or the cache, and the largest tables or collections;
+for Redis memory,
 keys, clients, persistence, the most called commands and each database.
 
 `pg_stat_statements` is loaded at start in Postgres databases created from now on. For an older one,
@@ -236,17 +264,20 @@ All under `/api/v1/services/{id}/database/…?environment={env}`:
 
 | Request | What |
 |---|---|
-| `GET tables` | Postgres tables and views |
+| `GET tables` | tables and views (Postgres, MySQL, MariaDB), collections (MongoDB, `schema` is the database) |
 | `GET rows?table=schema.name&offset&limit&sort&desc&filters&full` | a page of rows, `filters` a JSON list of `{c, op, v}` |
 | `POST rows {table, changes}` | apply staged changes (`update`/`delete` by `key`, `insert`) |
-| `POST query {query, write}` | a query (Postgres) or a command (Redis) |
+| `POST query {query, write, database?}` | SQL (Postgres, MySQL, MariaDB), a mongosh expression on `database` (MongoDB), a command (Redis) |
 | `GET health` | findings and statistics |
-| `POST actions {action, table?}` | `vacuum`, `enable-statements`, `reset-statements`, `cancel:<pid>` |
+| `POST actions {action, table?}` | `vacuum`, `enable-statements`, `reset-statements` (Postgres); `cancel:<id>` (Postgres, MySQL, MariaDB, MongoDB) |
 | `GET extensions`, `POST extensions {name, install}` | Postgres extensions |
+| `GET databases` | MongoDB: the databases a query can run on |
+| `GET documents?table=database.collection&filter&sort&skip&limit` | MongoDB: a page of documents, as relaxed Extended JSON |
+| `GET document?table&id=<_id as Extended JSON>` | MongoDB: one document in full |
+| `POST documents {table, op, id?, document?}` | MongoDB: `insert`, `replace` (by `id`), `delete` (by `id`) |
 | `GET keys?pattern&cursor&limit`, `GET key?key=<hex>`, `POST key {op, key, value?, ttl?}` | Redis keys |
 | `GET version` | what a Postgres runs, its rebuild targets and the latest rebuild |
 | `POST rebuild {version, collation}` | start a rebuild (`collation`: `codepoint` or `keep`) |
 | `POST rebuild/rollback`, `POST rebuild/finish` | Roll Back or finish a switched rebuild |
 | `POST update-image` | stage the newer Servera image of the same major (applied by a deploy) |
 
-MySQL, MariaDB and MongoDB are next; until then use `servera connect`.
