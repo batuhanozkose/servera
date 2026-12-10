@@ -130,6 +130,7 @@ export function ProjectPage() {
             selectedId={search.service ?? volumeOwner?.service.id}
             onSelect={(id) => selectService(id, search.tab)}
             onOpenVolume={selectVolume}
+            openVolumeId={openVolume?.id}
             onCreate={() => setPaletteOpen(true)}
           />
         )}

@@ -32,7 +32,14 @@ import { layoutPositions, NODE_WIDTH } from './canvasLayout'
 import { ConnectionEdge, type ConnectionEdgeType, type ConnectionState } from './ConnectionEdge'
 
 /** nodeName is set only when the installation has more than one node. */
-type ServiceNodeData = { item: CanvasService; nodeName?: string; dimmed: boolean; linked: boolean }
+type ServiceNodeData = {
+  item: CanvasService
+  nodeName?: string
+  dimmed: boolean
+  linked: boolean
+  /** Its volume is open in a sheet: the volume is outlined, not the card. */
+  volumeOpen: boolean
+}
 type ServiceNodeType = Node<ServiceNodeData, 'service'>
 
 /** The canvas's dot spacing; cards snap to it. */
@@ -46,6 +53,7 @@ export function ProjectCanvas({
   selectedId,
   onSelect,
   onOpenVolume,
+  openVolumeId,
   onCreate,
 }: {
   projectId: string
@@ -55,6 +63,7 @@ export function ProjectCanvas({
   selectedId: string | undefined
   onSelect: (id: string | undefined) => void
   onOpenVolume: (id: string) => void
+  openVolumeId?: string
   onCreate: () => void
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ServiceNodeType>([])
@@ -68,6 +77,9 @@ export function ProjectCanvas({
 
   const [hoveredId, setHoveredId] = useState<string | undefined>()
   const [refocus, setRefocus] = useState(0)
+  // Opened with a service or volume selected (a link, a reload): that is what the view shows, so
+  // the whole canvas is not fitted first, which would land after the centring and undo it.
+  const [fitOnLoad] = useState(() => !selectedId)
   // The service whose connections are lit: the selected one, or the one under the pointer.
   const focusId = selectedId ?? hoveredId
   const neighbours = useMemo(() => {
@@ -123,6 +135,7 @@ export function ProjectCanvas({
             // A selected service's neighbours stay readable: the connection is the point.
             dimmed: !!selectedId && id !== selectedId && !neighbours.has(id),
             linked: !!selectedId && neighbours.has(id),
+            volumeOpen: !!openVolumeId && item.volumes.some((v) => v.id === openVolumeId),
           },
           selected: id === selectedId,
           width: NODE_WIDTH,
@@ -132,7 +145,7 @@ export function ProjectCanvas({
     })
     // update.isPending intentionally omitted: it only guards against snapping back mid-save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [services, positions, selectedId, neighbours, nodeNames, setNodes])
+  }, [services, positions, selectedId, neighbours, nodeNames, openVolumeId, setNodes])
 
   return (
     <OpenVolume.Provider value={onOpenVolume}>
@@ -170,7 +183,7 @@ export function ProjectCanvas({
         snapGrid={[GRID, GRID]}
         elementsSelectable
         selectNodesOnDrag={false}
-        fitView
+        fitView={fitOnLoad}
         fitViewOptions={{ maxZoom: 1, padding: 0.35 }}
         minZoom={0.25}
         maxZoom={1.75}
@@ -310,7 +323,9 @@ function useElapsed(since: string | null | undefined, on: boolean): string {
  * its card; unsaved-to-production changes turn the card blue.
  */
 const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ServiceNodeType>) {
-  const { item, dimmed, linked } = data
+  const { item, dimmed, linked, volumeOpen } = data
+  // With its volume open, the volume is what is selected: it carries the outline.
+  const cardSelected = selected && !volumeOpen
   const openVolume = useContext(OpenVolume)
   const { service, config, deployment, domains, volumes } = item
   const status = serviceStatusInfo(deployment)
@@ -354,9 +369,11 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
             : failed
               ? 'border-[color-mix(in_srgb,var(--danger)_55%,transparent)] bg-surface'
               : 'border-border-strong bg-surface',
-          selected
+          cardSelected
             ? 'shadow-[0_0_0_1.5px_var(--accent),0_24px_60px_-18px_rgb(0_0_0/0.5)]'
-            : linked
+            : selected
+              ? 'shadow-[0_24px_60px_-18px_rgb(0_0_0/0.5)]'
+              : linked
               ? 'shadow-[0_0_0_1px_color-mix(in_srgb,var(--fg)_30%,transparent),0_12px_30px_-14px_rgb(0_0_0/0.35)]'
               : 'shadow-[0_10px_30px_-16px_rgb(0_0_0/0.35)] group-hover/node:border-[color-mix(in_srgb,var(--fg)_22%,transparent)]',
         )}
@@ -411,10 +428,16 @@ const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<Serv
             e.stopPropagation()
             openVolume(volume.id)
           }}
+          aria-pressed={volumeOpen}
           className={cn(
-            'nodrag -mt-4 flex w-full cursor-pointer items-center gap-2.5 rounded-b-[16px] border border-t-0 px-5 pt-[26px] pb-3 text-left text-[13px] text-fg-muted transition-colors hover:text-fg',
-            changed ? 'border-[color-mix(in_srgb,var(--change)_35%,transparent)]' : 'border-border-strong',
-            'bg-[color-mix(in_srgb,var(--fg)_3%,var(--bg))] hover:bg-[color-mix(in_srgb,var(--fg)_6%,var(--bg))]',
+            'nodrag -mt-4 flex w-full cursor-pointer items-center gap-2.5 rounded-b-[16px] border border-t-0 px-5 pt-[26px] pb-3 text-left text-[13px] transition-[color,background-color,border-color,box-shadow] duration-200',
+            volumeOpen
+              ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--fg)_7%,var(--bg))] text-fg shadow-[0_0_0_0.5px_var(--accent),0_18px_40px_-18px_rgb(0_0_0/0.5)]'
+              : cn(
+                  'text-fg-muted hover:text-fg',
+                  changed ? 'border-[color-mix(in_srgb,var(--change)_35%,transparent)]' : 'border-border-strong',
+                  'bg-[color-mix(in_srgb,var(--fg)_3%,var(--bg))] hover:bg-[color-mix(in_srgb,var(--fg)_6%,var(--bg))]',
+                ),
           )}
           title={`Volume mounted at ${volume.mountPath}: open it`}
         >
