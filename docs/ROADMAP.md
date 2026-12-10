@@ -321,9 +321,11 @@ Adding servers should mean a lost server does not take the apps down, not only m
   that never blocks the database (`scripts/standby-test.sh`); ✅ confirmed takeover when the
   database's server is lost, no acknowledged commit lost, fenced when the server returns
   (`scripts/failover-test.sh`); ✅ point-in-time recovery to times after a takeover (a base backup on
-  the new server at once); ○ recovery to times before a takeover from off-site copies, tested;
-  ○ the standby following the database's image updates; ○ automatic takeover with three or more
-  nodes (a majority lease)
+  the new server at once); ✅ recovery to times before a takeover from off-site copies, the standby's
+  own archive filling what the lost node never shipped (`scripts/takeover-pitr-test.sh`); ✅ the
+  standby following the database's image, settings and extensions, in PostgreSQL's order
+  (`scripts/standby-follow-test.sh`); ○ automatic takeover with three or more nodes (a majority
+  lease)
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
 
 **Exit:** killing any node other than the control plane's leaves stateless services answering (with

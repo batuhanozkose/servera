@@ -1179,6 +1179,17 @@ func (s *Store) CreateDeployment(ctx context.Context, d *Deployment) error {
 		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
 }
 
+// CreateClaimedDeployment creates a deployment already building, for a caller that runs it at once
+// (a standby moved before its database, ADR 0032): the deployer's queue never sees it.
+func (s *Store) CreateClaimedDeployment(ctx context.Context, d *Deployment) error {
+	cfg, _ := json.Marshal(d.Config)
+	src, _ := json.Marshal(d.Source)
+	d.ID = ids.New()
+	return s.db.QueryRow(ctx, `INSERT INTO deployments (id,service_id,environment_id,node_id,status,trigger,triggered_by,config,source,image,build_started_at)
+		VALUES ($1,$2,$3,$4,'building',$5,$6,$7,$8,$9,now()) RETURNING created_at,updated_at,status`,
+		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
+}
+
 // SetDeploymentSettings records the service settings a deployment was made from, when they differ
 // from its config (a restore keeps the settings of the deployment it restores).
 func (s *Store) SetDeploymentSettings(ctx context.Context, id uuid.UUID, cfg model.ServiceConfig) error {

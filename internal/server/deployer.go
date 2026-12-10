@@ -450,6 +450,19 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		return
 	}
 
+	// A database's standby moves to a new image or settings before the database (ADR 0032).
+	if err := d.standbyFirst(ctx, dep, sv, nodeID); err != nil {
+		if ctx.Err() != nil {
+			d.logf(dep.ID, "deploy", "Cancelled")
+			return
+		}
+		d.fail(dep, err)
+		return
+	}
+	if cur, err := d.srv.store.GetDeployment(ctx, dep.ID); err != nil || cur.Status != "building" {
+		return // superseded or cancelled while the standby moved
+	}
+
 	// An older deployment still starting its containers gives way: the newest request wins, and
 	// two deployments never start at once.
 	overtaken, _ := d.srv.store.SupersedeDeploying(ctx, dep)

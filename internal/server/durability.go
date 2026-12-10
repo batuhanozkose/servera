@@ -336,8 +336,22 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 			continue
 		}
 		sv, err := s.store.GetService(ctx, d.ServiceID)
-		if err != nil || engineOf(sv.Template) != "postgres" || !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") || sv.StandbyOf != nil {
-			continue // a standby archives nothing: the primary does (ADR 0032)
+		if err != nil || engineOf(sv.Template) != "postgres" {
+			continue
+		}
+		if sv.StandbyOf != nil {
+			if strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=always") {
+				wg.Add(1)
+				slots <- struct{}{}
+				go func(d Deployment, sv Service) {
+					defer func() { <-slots; wg.Done() }()
+					s.pruneStandbyArchive(ctx, d, sv, target)
+				}(d, sv)
+			}
+			continue
+		}
+		if !strings.Contains(d.Config.Deploy.StartCommand, "archive_mode=on") {
+			continue
 		}
 		wg.Add(1)
 		slots <- struct{}{}
@@ -361,6 +375,28 @@ func (s *Server) shipWAL(ctx context.Context, target *offsite.Target) {
 		}(d, sv)
 	}
 	wg.Wait()
+}
+
+// pruneStandbyArchive keeps a standby's archive (ADR 0032) to what its database has not shipped
+// off-site yet: the WAL a takeover must still ship, so that recovery to times before it has no gap.
+// Without off-site storage there is nothing to fill, and the archive is emptied. Two days is the
+// limit either way (an older agent prunes by age only).
+func (s *Server) pruneStandbyArchive(ctx context.Context, d Deployment, sv Service, target *offsite.Target) {
+	req := protocol.ShipWALRequest{Container: workloadName(sv.Slug, d.ID, 0), ArchiveDir: walArchiveDir, RetainDays: 2}
+	switch {
+	case target == nil:
+		req.PruneThrough = "FFFFFFFFFFFFFFFFFFFFFFFF"
+	default:
+		if ws, err := s.store.GetWALShipping(ctx, *sv.StandbyOf, d.EnvironmentID); err == nil && ws != nil {
+			req.PruneThrough = ws.LastShipped
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	var res protocol.ShipWALResult
+	if err := s.hub.RequestOK(cctx, *d.NodeID, protocol.RequestShipWAL, req, nil, &res); err != nil {
+		s.log.Warn("standby archive: prune failed", "standby", sv.Name, "err", err)
+	}
 }
 
 // ---- point-in-time recovery ----------------------------------------------------------------

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,8 +34,9 @@ const (
 // database answers, copies it with pg_basebackup into a directory beside the data directory, writes
 // how to follow it, and only then moves the copy into place, so a copy cut short is never taken for
 // data. On a volume with data it refuses to start unless the data is a standby's, so it can never
-// start as a second primary. The database's own start command follows it.
-func standbyPrepare() string {
+// start as a second primary. Then, on every start, it sets the settings a standby must have at
+// least as high as its database (hotStandbySettings). The database's own start command follows it.
+func standbyPrepare(floors map[string]int) string {
 	host := `"$` + standbyPrimaryVar + `"`
 	return `set -e; ` +
 		`if [ ! -s "$PGDATA/PG_VERSION" ]; then ` +
@@ -50,7 +52,75 @@ func standbyPrepare() string {
 		`gosu postgres touch "$tmp/standby.signal"; ` +
 		`rm -rf "$PGDATA"; mv "$tmp" "$PGDATA"; echo "Copied; following the database"; ` +
 		`fi; ` +
-		`if [ ! -f "$PGDATA/standby.signal" ]; then echo "This volume holds a primary's data, not a standby's: refusing to start a second primary." >&2; exit 1; fi; `
+		`if [ ! -f "$PGDATA/standby.signal" ]; then echo "This volume holds a primary's data, not a standby's: refusing to start a second primary." >&2; exit 1; fi; ` +
+		hotStandbyScript(floors)
+}
+
+// hotStandbySettings are the settings PostgreSQL requires a standby to have at least as high as its
+// primary: a standby below its primary pauses replay, and does not start again until they are
+// raised. The second name is pg_controldata's.
+var hotStandbySettings = [][2]string{
+	{"max_connections", "max_connections"},
+	{"max_worker_processes", "max_worker_processes"},
+	{"max_wal_senders", "max_wal_senders"},
+	{"max_prepared_transactions", "max_prepared_xacts"},
+	{"max_locks_per_transaction", "max_locks_per_xact"},
+}
+
+// hotStandbyFlag is one of those settings in a start command.
+var hotStandbyFlag = regexp.MustCompile(`\s+(?:-c\s+'?|--)(max_connections|max_worker_processes|max_wal_senders|max_prepared_transactions|max_locks_per_transaction)=(\d+)'?`)
+
+// hotStandbyScript sets each of hotStandbySettings in the standby's postgresql.auto.conf to the
+// highest of: the database's start command (floors), the database's values as the data directory
+// last recorded them (pg_controldata), and the database's values now (asked over the replication
+// connection, when it answers). Higher than the database is harmless; lower would stop the
+// standby. Settings the database changes with ALTER SYSTEM and a restart are seen at the standby's
+// next start; the control plane restarts a standby that paused for them (standbyWatch).
+func hotStandbyScript(floors map[string]int) string {
+	names := make([]string, len(hotStandbySettings))
+	shows := ""
+	for i, hs := range hotStandbySettings {
+		names[i] = hs[0]
+		shows += ` -c "SHOW ` + hs[0] + `"`
+	}
+	sb := strings.Builder{}
+	sb.WriteString(`ctl=$(pg_controldata "$PGDATA" 2>/dev/null || true); `)
+	sb.WriteString(`prim=$(PGPASSWORD="$` + standbyPasswordVar + `" PGCONNECT_TIMEOUT=5 psql "host=$` + standbyPrimaryVar +
+		` port=5432 user=` + replicatorRole + ` replication=true" -XAt` + shows + ` 2>/dev/null || true); `)
+	sb.WriteString(`conf="$PGDATA/postgresql.auto.conf"; ` +
+		`grep -Ev '^[[:space:]]*(` + strings.Join(names, "|") + `)[[:space:]]*=' "$conf" > "$conf.servera" 2>/dev/null || true; hs=""; `)
+	for i, hs := range hotStandbySettings {
+		sb.WriteString(fmt.Sprintf(`v=%d; c=$(printf '%%s\n' "$ctl" | sed -n 's/^%s setting: *//p'); p=$(printf '%%s\n' "$prim" | sed -n '%dp'); `+
+			`for x in $c $p; do case $x in ''|*[!0-9]*) ;; *) if [ "$x" -gt "$v" ]; then v=$x; fi ;; esac; done; `+
+			`if [ "$v" -gt 0 ]; then printf "%s = '%%s'\n" "$v" >> "$conf.servera"; hs="$hs %s=$v"; fi; `,
+			floors[hs[0]], hs[1], i+1, hs[0], hs[0]))
+	}
+	sb.WriteString(`chown postgres:postgres "$conf.servera"; chmod 600 "$conf.servera"; mv "$conf.servera" "$conf"; ` +
+		`echo "Standby settings, at least the database's:$hs"; `)
+	return sb.String()
+}
+
+// standbyConfigOf is the configuration a standby runs, from its database's: the same image, start
+// command and extensions, behind standbyPrepare. The settings of hotStandbySettings in the
+// database's command become the standby's floors. The standby archives the WAL it receives
+// (archive_mode=always) into its own archive, which holds what the database has not shipped
+// off-site yet: after a takeover it ships that, so point-in-time recovery to times before the
+// takeover has no gap (ADR 0032). It has no backups or drills of its own and runs one replica.
+func standbyConfigOf(db model.ServiceConfig) model.ServiceConfig {
+	cfg := db
+	cmd := startManaged.ReplaceAllString(db.Deploy.StartCommand, "")
+	floors := map[string]int{}
+	for _, m := range hotStandbyFlag.FindAllStringSubmatch(cmd, -1) {
+		n, _ := strconv.Atoi(m[2])
+		floors[m[1]] = max(floors[m[1]], n)
+	}
+	cmd = hotStandbyFlag.ReplaceAllString(cmd, "")
+	cmd = strings.Replace(cmd, "-c archive_mode=on", "-c archive_mode=always", 1)
+	cfg.Deploy.StartCommand = standbyPrepare(floors) + cmd
+	cfg.Deploy.HealthcheckTimeout = 6 * 3600 // the first copy of a large database takes a while
+	cfg.Deploy.Replicas = 1
+	cfg.Backup = model.BackupConfig{DrillIntervalDays: -1, RetentionDays: db.Backup.RetentionDays}
+	return cfg
 }
 
 // StandbyStatus is what the database page shows under High availability.
@@ -292,15 +362,9 @@ SELECT pg_create_physical_replication_slot(`+pgLit(standbySlot)+`)
 
 	// 2. The standby service: the database's settings and exact image, its own volume on node,
 	// in this environment only.
-	inst, err := s.store.GetInstance(ctx, t.sv.ID, t.env.ID)
-	if err != nil {
-		return Service{}, err
-	}
-	cfg := inst.Config
-	cfg.Deploy.StartCommand = standbyPrepare() + startManaged.ReplaceAllString(cfg.Deploy.StartCommand, "")
-	cfg.Deploy.HealthcheckTimeout = 6 * 3600 // the first copy of a large database takes a while
-	cfg.Backup = model.BackupConfig{DrillIntervalDays: -1}
-	cfg.Deploy.Replicas = 1
+	// What the database runs, not settings it has not deployed yet: the standby follows its
+	// deployments (standbyFollow).
+	cfg := standbyConfigOf(t.dep.Config)
 	sb, err := s.store.CreateService(ctx, NewService{
 		ProjectID: t.sv.ProjectID, Name: t.sv.Name + "-standby", Kind: "database", Template: t.sv.Template, Icon: t.sv.Icon,
 		CanvasX: t.sv.CanvasX + 320, CanvasY: t.sv.CanvasY, Config: cfg, VolumeMount: volumeMountOf(ctx, s, t),

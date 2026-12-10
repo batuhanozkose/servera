@@ -24,6 +24,31 @@ Servera:
 The standby is a service of its own on the canvas: read-only (you can browse and query it), with no
 backups or restore drills (it is a copy; the database has them). It runs in its environment only.
 
+## The standby follows the database
+
+The standby runs the database's exact image, start command and extensions, and keeps doing so:
+
+- **A new image** (an update, another version, a custom image): when the database deploys it, the
+  standby moves to it **first**, then the database, as PostgreSQL asks for an update (a newer standby
+  can follow an older database, not the other way round). If the standby cannot run it (its server
+  cannot pull it, it does not start), the database's deployment fails **before the database stops**:
+  it keeps running as it was, and the deploy log says why. Going back to an **older** release goes the
+  other way: the database first, then the standby.
+- **Settings and extensions:** a changed start command, or an extension that loads at start
+  (`pg_cron`, TimescaleDB), reaches the standby the same way.
+- **Settings a standby needs at least as high as its database** (`max_connections`,
+  `max_worker_processes`, `max_wal_senders`, `max_prepared_transactions`,
+  `max_locks_per_transaction`): every time the standby starts it reads the database's values and
+  takes at least those. If the database raises one with `ALTER SYSTEM` and a restart, PostgreSQL
+  pauses the standby's replay; Servera sees it within 30 seconds and restarts the standby, which then
+  takes the new value and catches up.
+- **The standby's server offline** during a deployment: the database deploys without it, and the
+  standby follows once its server is back. The same happens after a database is restored to its
+  previous deployment.
+
+The deploy logs say each step: the database's says the standby went first, the standby's deployment
+shows up as *to follow its database*.
+
 ## In sync
 
 While the standby follows, **every commit waits for it** (synchronous replication), so a takeover
@@ -60,9 +85,15 @@ Then Servera:
 **Backups after a takeover.** Point-in-time recovery starts from a base backup and replays the WAL
 archived after it. The previous base backups and the WAL archive were on the lost server; the new
 server archives from the promotion on. The base backup in step 4 is what lets you restore to any
-time after the takeover right away, instead of after the next daily base backup. To restore to a
-time *before* the takeover you need those older files, which only an
-[off-site copy](backups.md) still has.
+time after the takeover right away, instead of after the next daily base backup.
+
+To restore to a time **before** the takeover you need the older base backups and WAL, which only
+their [off-site copies](backups.md) still have. The lost server ships its WAL off-site every minute,
+so its last minute or so never got there; that is why **the standby keeps its own archive** of the
+WAL it receives, pruned down to what the database has not shipped yet (and emptied when there is no
+off-site storage). After a takeover, the new server ships that WAL first, and recovery reaches every
+time up to the takeover: Point-in-time recovery takes the lost server's base backup from off-site,
+replays its WAL, and crosses to the new timeline where the takeover started it.
 
 Measured on the dev stack (`scripts/failover-test.sh`), with a client writing a row every 100 ms
 through the database's name: after a power cut on the database's server, every commit the client was
@@ -84,8 +115,6 @@ stops waiting for it. The database does not restart.
 
 ## Not yet
 
-- Restoring to a time before a takeover from the off-site copies (the old base backup and WAL, then
-  the new timeline) is not tested yet.
 - Automatic takeover with three or more servers (a majority decides; step 2b in the ADR).
 - Changing the database's major version while it has a standby: remove the standby, upgrade, add a
   standby again.
@@ -93,7 +122,11 @@ stops waiting for it. The database does not restart.
 ## Tests
 
 ```bash
-scripts/standby-test.sh    # copy, follow, read-only, sync and its fallback, fencing, removal
-scripts/failover-test.sh   # power cut, promotion, no acknowledged commit lost, point-in-time
-                           # recovery after the takeover, the old server back
+scripts/standby-test.sh         # copy, follow, read-only, sync and its fallback, fencing, removal
+scripts/failover-test.sh        # power cut, promotion, no acknowledged commit lost, point-in-time
+                                # recovery after the takeover, the old server back
+scripts/standby-follow-test.sh  # new images in both orders, an image the standby cannot get,
+                                # settings, ALTER SYSTEM, extensions, the standby's server offline
+scripts/takeover-pitr-test.sh   # recovery to times before a takeover, from off-site copies, with
+                                # WAL the lost server never shipped
 ```

@@ -141,6 +141,24 @@ func (r *Runtime) ShipWAL(ctx context.Context, req protocol.ShipWALRequest) (*pr
 		}
 	}
 
+	if req.PruneThrough != "" {
+		// A standby's archive holds only what its database has not shipped yet (ADR 0032).
+		var old []string
+		for _, f := range files {
+			if walSegmentName.MatchString(f) && f <= req.PruneThrough {
+				old = append(old, path.Join(dir, f))
+			}
+		}
+		for len(old) > 0 {
+			n := min(len(old), 200)
+			if _, err := r.execIn(ctx, req.Container, append([]string{"rm", "-f"}, old[:n]...), nil, io.Discard, io.Discard); err != nil {
+				return res, err
+			}
+			res.Pruned += n
+			old = old[n:]
+		}
+	}
+
 	if req.RetainDays > 0 {
 		// With an off-site target only shipped segments are pruned; without one, the
 		// local archive is the only copy and is pruned by age.
@@ -151,7 +169,8 @@ func (r *Runtime) ShipWAL(ctx context.Context, req protocol.ShipWALRequest) (*pr
 		var cnt bytes.Buffer
 		cmd := fmt.Sprintf(`find "$1" -maxdepth 1 -type f -mtime +%d -print -delete | wc -l`, req.RetainDays)
 		if _, err := r.execIn(ctx, req.Container, []string{"sh", "-c", cmd, "sh", pruneDir}, nil, &cnt, io.Discard); err == nil {
-			res.Pruned, _ = strconv.Atoi(strings.TrimSpace(cnt.String()))
+			n, _ := strconv.Atoi(strings.TrimSpace(cnt.String()))
+			res.Pruned += n
 		}
 	}
 	return res, nil
@@ -301,7 +320,25 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 			}
 		}
 	}
-	lastSeg, missing := walRun(listWAL(), start)
+	// Where each newer timeline begins (a promotion, ADR 0032), from its history file.
+	timelineStarts := func(names []string) map[string]uint64 {
+		starts := map[string]uint64{}
+		for _, n := range names {
+			m := walHistoryName.FindStringSubmatch(n)
+			if m == nil {
+				continue
+			}
+			var h bytes.Buffer
+			if _, err := r.execIn(ctx, created.ID, []string{"cat", path.Join(restoreWAL, n)}, nil, &h, io.Discard); err == nil {
+				if o, ok := historyStart(h.String()); ok {
+					starts[m[1]] = o
+				}
+			}
+		}
+		return starts
+	}
+	names := listWAL()
+	run, missing := walRun(names, start, timelineStarts(names))
 	if len(missing) > 0 && req.SourceContainer != "" {
 		for _, m := range missing {
 			var seg bytes.Buffer
@@ -314,31 +351,26 @@ func (r *Runtime) PreparePITR(ctx context.Context, backupDir string, req protoco
 				return nil, fmt.Errorf("copy WAL segment %s: %w", m, err)
 			}
 		}
-		lastSeg, missing = walRun(listWAL(), start)
+		names = listWAL()
+		run, missing = walRun(names, start, timelineStarts(names))
 	}
-	if lastSeg == "" {
+	if len(run) == 0 {
 		return nil, fmt.Errorf("WAL segment %s, where the base backup starts, is not in the archive; restore from a newer base backup", start)
 	}
+	lastSeg := run[len(run)-1]
 	if len(missing) > 0 {
 		logf("system", fmt.Sprintf("WAL segment %s is missing from the archive: recovery can replay up to the end of %s, and no further", missing[0], lastSeg))
 	}
 
 	// Recovery to a time stops at the first commit after it; if the replayable WAL has no
 	// commit after the target, Postgres refuses to start. Read the newest commit in the
-	// unbroken run and replay to its end instead when the target is at or after it.
+	// unbroken run (across a takeover's new timeline) and replay to its end instead when the
+	// target is at or after it.
 	if !req.ToEnd {
-		tl, n, _ := walOrdinal(lastSeg)
 		tail := []string{"sh", "-c",
 			`cd "$1" && shift && for f in "$@"; do [ -f "$f" ] && pg_waldump "$f" 2>/dev/null; done | sed -n 's/.*desc: COMMIT \([0-9-]* [0-9:.]*\) UTC.*/\1/p' | tail -1`,
 			"sh", restoreWAL}
-		for i := uint64(2); ; i-- {
-			if n >= i {
-				tail = append(tail, walName(tl, n-i))
-			}
-			if i == 0 {
-				break
-			}
-		}
+		tail = append(tail, run[max(0, len(run)-3):]...)
 		var last bytes.Buffer
 		_, _ = r.execIn(ctx, created.ID, tail, nil, &last, io.Discard)
 		lastCommit, perr := time.Parse("2006-01-02 15:04:05.999999", strings.TrimSpace(last.String()))
