@@ -21,6 +21,25 @@ select $$ body; $$ ; /* block; */ select $tag$ x;y $tag$;
 	if got := splitSQL("select $1;"); !reflect.DeepEqual(got, []string{"select $1"}) {
 		t.Errorf("positional parameter is not a dollar quote: %q", got)
 	}
+	// A statement wrapped in leading and trailing block comments must not be dropped as comment-only.
+	if got := splitSQL("/* note */ SELECT 1 /* end */"); !reflect.DeepEqual(got, []string{"/* note */ SELECT 1 /* end */"}) {
+		t.Errorf("wrapped in block comments: %q", got)
+	}
+	// PostgreSQL nested block comments: semicolons inside the outer comment must not split the statement.
+	if got := splitSQL("/* outer /* inner */ ; still comment */ SELECT 1"); !reflect.DeepEqual(got, []string{"/* outer /* inner */ ; still comment */ SELECT 1"}) {
+		t.Errorf("nested block comment: %q", got)
+	}
+	// readOnlyRefused must see past nested block comments.
+	if kw := readOnlyRefused(splitSQL("/* outer /* inner */ */ COMMIT")); kw != "COMMIT" {
+		t.Errorf("readOnlyRefused nested comment: got %q, want COMMIT", kw)
+	}
+	// Edge cases: /*/ is not a closed comment, and an unclosed nested comment consumes the rest.
+	if got := splitSQL("/*/ SELECT 1"); len(got) != 0 {
+		t.Errorf("unclosed /*/ comment: got %q, want empty", got)
+	}
+	if got := splitSQL("/* outer /* inner */ SELECT 1"); len(got) != 0 {
+		t.Errorf("unclosed nested comment: got %q, want empty", got)
+	}
 }
 
 func TestParseCSV(t *testing.T) {

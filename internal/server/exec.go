@@ -80,6 +80,14 @@ func (s *Server) execWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replica, _ := strconv.Atoi(q.Get("replica"))
+	replicas := dep.Config.Defaults().Deploy.Replicas
+	if len(dep.ReplicaNodes) > 0 {
+		replicas = len(dep.ReplicaNodes)
+	}
+	if replica < 0 || replica >= replicas {
+		writeError(w, http.StatusUnprocessableEntity, "no such replica")
+		return
+	}
 	cols, _ := strconv.Atoi(q.Get("cols"))
 	rows, _ := strconv.Atoi(q.Get("rows"))
 	s.audit(r, &sv.ProjectID, "service.exec", "service", &sv.ID, map[string]any{"mode": q.Get("mode"), "cmd": cmd})
@@ -93,7 +101,7 @@ func (s *Server) execWS(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	out := make(chan execMsg, 256)
-	send, wait, err := s.hub.Interactive(ctx, *dep.NodeID, protocol.RequestExecTTY, protocol.ExecTTYRequest{
+	send, wait, err := s.hub.Interactive(ctx, dep.NodeOf(replica), protocol.RequestExecTTY, protocol.ExecTTYRequest{
 		Container: workloadName(sv.Slug, dep.ID, replica), Cmd: cmd, TTY: q.Get("tty") != "0",
 		Cols: uint(max(cols, 0)), Rows: uint(max(rows, 0)),
 	}, func(lines []protocol.LogLine) {

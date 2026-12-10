@@ -252,7 +252,7 @@ func sqlFilter(groups [][]logTerm, args []any, serviceIDs func(name string) []st
 				}
 			}
 			if t.Negate {
-				cond = "NOT (" + cond + ")"
+				cond = "NOT COALESCE(" + cond + ", FALSE)"
 			}
 			ands = append(ands, cond)
 		}

@@ -56,7 +56,7 @@ func TestSQLFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(where, "message ILIKE $2") || !strings.Contains(where, "service_id = ANY($3::uuid[])") ||
-		!strings.Contains(where, "NOT (attributes->>$4 ILIKE $5)") || !strings.Contains(where, " OR ") {
+		!strings.Contains(where, "NOT COALESCE(attributes->>$4 ILIKE $5, FALSE)") || !strings.Contains(where, " OR ") {
 		t.Fatalf("where: %s", where)
 	}
 	if args[1] != `%50\%\_off%` || args[4] != "/api/%" {

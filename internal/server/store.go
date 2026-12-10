@@ -141,7 +141,7 @@ type Deployment struct {
 
 // NodeOf is the node replica i runs on.
 func (d Deployment) NodeOf(i int) uuid.UUID {
-	if i < len(d.ReplicaNodes) {
+	if i >= 0 && i < len(d.ReplicaNodes) {
 		return d.ReplicaNodes[i]
 	}
 	if d.NodeID == nil {
