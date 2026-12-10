@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn'
 import type { DBTable, MongoDocument } from '@/lib/types'
 import { count } from './format'
 import { TableList } from './PgData'
+import { JsonTree } from './JsonTree'
 import { shellText } from './shell'
 
 const PAGE = 20
@@ -253,7 +254,7 @@ export function DocumentCard({
         </span>
       </div>
       {full ? (
-        <pre className="max-h-80 overflow-auto px-4 py-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{shellText(omitId(full), 0)}</pre>
+        <JsonTree value={omitId(full)} className="py-2 pr-4 pl-2" />
       ) : (
         <div className="flex items-center gap-3 px-4 py-3 text-[12.5px] text-fg-muted">
           Too large to list ({Math.round((tooLarge ?? 0) / 1024)} KB).

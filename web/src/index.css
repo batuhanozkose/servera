@@ -48,6 +48,11 @@
   --series-6: #0aac23;
   --series-7: #9887ef;
   --series-8: #eb6263;
+  /* Syntax: values in a JSON tree, by kind (text, not chart marks: each reads at 4.5:1 or more). */
+  --syntax-string: #8bd5a0;
+  --syntax-number: #7cb7ff;
+  --syntax-literal: #f2a46b;
+  --syntax-type: #c3a6ff;
   --overlay: rgb(0 0 0 / 0.55);
   --material: rgb(22 22 23 / 0.72);
   --segment: #3a3a3c;
@@ -98,6 +103,10 @@
   --series-6: #008a17;
   --series-7: #6a4ce2;
   --series-8: #ec4647;
+  --syntax-string: #17763a;
+  --syntax-number: #0a58b8;
+  --syntax-literal: #a65200;
+  --syntax-type: #6a3fc0;
   --overlay: rgb(0 0 0 / 0.2);
   --material: rgb(246 246 248 / 0.78);
   --segment: #ffffff;

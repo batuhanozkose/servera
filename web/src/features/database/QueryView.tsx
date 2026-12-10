@@ -13,7 +13,7 @@ import type { DBResultSet, MongoDocument, MongoResult } from '@/lib/types'
 import type { BrowserEngine } from './DatabaseTab'
 import { DataGrid } from './DataGrid'
 import { count, queryHistory, remember } from './format'
-import { shellText } from './shell'
+import { JsonTree } from './JsonTree'
 
 const EDITOR: Record<BrowserEngine, { label: string; rows: number; first: string; placeholder: string }> = {
   postgres: { label: 'SQL', rows: 6, first: 'select * from information_schema.tables limit 20', placeholder: 'select * from users where email like $$%@example.com$$' },
@@ -194,17 +194,13 @@ function MongoReply({ result }: { result: unknown }) {
       <ul className="-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 pb-1">
         {docs.map((d, i) => (
           <li key={i}>
-            <pre className="overflow-auto rounded-[14px] bg-surface-2/60 px-4 py-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words shadow-[inset_0_0_0_1px_var(--border)]">
-              {shellText(d)}
-            </pre>
+            <JsonTree value={d} className="overflow-auto rounded-[14px] bg-surface-2/60 py-2 pr-4 pl-2 shadow-[inset_0_0_0_1px_var(--border)]" />
           </li>
         ))}
       </ul>
     )
   }
   return (
-    <pre className="min-h-0 overflow-auto rounded-[14px] bg-surface-2/60 px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">
-      {shellText(result)}
-    </pre>
+    <JsonTree value={result} className="min-h-0 overflow-auto rounded-[14px] bg-surface-2/60 py-2.5 pr-4 pl-3" />
   )
 }
