@@ -330,7 +330,14 @@ Adding servers should mean a lost server does not take the apps down, not only m
   in a deterministic fault simulation (`internal/takeover`, in CI); ✅ the agents' voters on the
   mesh, the guard on real Postgres, the control plane's takeover and the dashboard switch
   (`scripts/takeover-test.sh`: power cut, server cut off, standby lost, agent restart); ○ the
-  takeover, with a three-node nemesis on the dev stack; ○ on real servers, then 72 hours under load
+  takeover, with a three-node nemesis on the dev stack; 🚧 on real servers (`scripts/takeover-real-test.sh`:
+  three providers, hard reboots and cuts over the internet), then 72 hours under load
+- ○ **Step 2b: highly available MySQL/MariaDB and MongoDB**, after Postgres leaves beta, each with
+  its own ADR. MySQL and MariaDB: a semi-synchronous replica that never falls back to asynchronous
+  on its own, the fallback decided through the takeover register as Postgres's is. MongoDB: a replica
+  set spread over the nodes, with an arbiter on a witness and majority writes; its own election
+  decides, not the register. Redis/Valkey is left out: its replication is asynchronous, it cannot
+  promise to keep acknowledged writes, and it mostly holds caches
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
 
 **Exit:** killing any node other than the control plane's leaves stateless services answering (with
