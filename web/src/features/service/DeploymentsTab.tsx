@@ -87,13 +87,13 @@ function SourceMark({ d, service, className }: { d: Deployment; service?: Pick<S
             onError={() => setBroken(true)}
             className="size-9 rounded-full object-cover"
           />
-          <span className="absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full bg-surface text-fg ring-2 ring-surface">
-            <GitHubMark className="size-[15px]" />
+          <span className="absolute -right-1.5 -bottom-1.5 flex size-[22px] items-center justify-center rounded-full bg-surface text-fg ring-2 ring-surface">
+            <GitHubMark className="size-[20px]" />
           </span>
         </span>
       )
     }
-    return <GitHubMark className={cn('size-8 shrink-0 text-fg', className)} />
+    return <GitHubMark className={cn('size-9 shrink-0 text-fg', className)} />
   }
   if (service) return <ServiceIcon service={service} source={d.config.source} className={className} />
   return <Container className={cn('size-7 shrink-0 text-fg-muted', className)} />
