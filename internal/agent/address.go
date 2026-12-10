@@ -32,13 +32,17 @@ const kindAddress = "address"
 
 // addressScript runs in the holder: it creates Servera's chains once (they are lost when the
 // holder restarts with a new network namespace) and swaps their rules from stdin atomically.
+// Then it forgets the connections to targets that are gone, so the next packet of such a
+// connection is sent to a target that is there, which resets it at once: a client is not left
+// talking to a server that is no more. A connection is found by where its replies come from: it
+// was sent to the holder's address, rewritten to the target's.
 const addressScript = `set -e
 iptables -w -t nat -N SERVERA-ADDR 2>/dev/null || true
 iptables -w -t nat -N SERVERA-ADDR-POST 2>/dev/null || true
 iptables -w -t nat -C PREROUTING -j SERVERA-ADDR 2>/dev/null || iptables -w -t nat -A PREROUTING -j SERVERA-ADDR
 iptables -w -t nat -C POSTROUTING -j SERVERA-ADDR-POST 2>/dev/null || iptables -w -t nat -A POSTROUTING -j SERVERA-ADDR-POST
 iptables-restore -w --noflush
-for ip in $GONE; do conntrack -D -d "$ip" >/dev/null 2>&1 || true; done`
+for ip in $GONE; do conntrack -D --reply-src "$ip" >/dev/null 2>&1 || true; done`
 
 // addressRules are the holder's NAT rules for its targets, spread evenly (each rule takes its
 // share of what the rules before it left).

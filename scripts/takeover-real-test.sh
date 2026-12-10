@@ -196,7 +196,7 @@ import json, sys
 cfg = json.load(sys.stdin)
 cfg["deploy"]["startCommand"] = (
     'i=0; while :; do i=$((i+1)); id="$(hostname)-$i"; '
-    'if psql "$DATABASE_URL?connect_timeout=3" -qAtc "insert into acks (id) values (\'$id\')" >/dev/null 2>&1; '
+    'if psql "$DATABASE_URL?connect_timeout=3&keepalives_idle=5&keepalives_interval=2&keepalives_count=3" -qAtc "insert into acks (id) values (\'$id\')" >/dev/null 2>&1; '
     'then echo "ok $id"; else echo "fail $id"; fi; sleep 0.1; done')
 cfg["deploy"]["replicas"] = 2
 print(json.dumps(cfg))

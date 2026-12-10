@@ -101,7 +101,7 @@ docker run -d --name "$CLIENT" --network "$NET" -e PGPASSWORD="$PGPW" "$IMG" sh 
   i=0
   while :; do
     i=$((i+1))
-    if psql "postgresql://postgres@postgres.servera.internal:5432/app?connect_timeout=3" -qAtc "insert into acks (id) values ($i)" >/dev/null 2>&1; then
+    if psql "postgresql://postgres@postgres.servera.internal:5432/app?connect_timeout=3&keepalives_idle=5&keepalives_interval=2&keepalives_count=3" -qAtc "insert into acks (id) values ($i)" >/dev/null 2>&1; then
       echo "ok $i"
     else
       echo "fail $i"

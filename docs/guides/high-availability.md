@@ -100,6 +100,28 @@ through the database's name: after a power cut on the database's server, every c
 told succeeded was in the promoted database, and the client wrote again 80 seconds after the power
 cut, without a restart.
 
+## Your application's connections
+
+New connections reach the database wherever it runs: its name and address do not change. A
+connection that was open to the lost server is dropped from the address at the takeover, and the
+next packet it sends is answered with a reset, so the client sees an error and reconnects.
+
+A connection that was **waiting for an answer** when the server lost power sends nothing, though:
+the query went out, the answer never comes, and the client waits as long as its own timeouts allow.
+With none set, that is the operating system's TCP keepalive, two hours on Linux. Set a timeout in
+your application, as for any database that can move:
+
+- libpq and the drivers built on it (`psql`, psycopg, Ruby's `pg`, PHP's `pdo_pgsql`) take
+  keepalives in the connection string:
+  `?keepalives_idle=10&keepalives_interval=5&keepalives_count=3` gives up on a silent connection
+  after about 25 seconds;
+- otherwise use your driver's or pool's query timeout or keepalive setting (node-postgres
+  `keepAlive` and `query_timeout`, JDBC `tcpKeepAlive` and `socketTimeout`, Go's `pgx`
+  `ConnectConfig.KeepAlive` or a context deadline);
+- or `statement_timeout`, which also bounds long queries on a healthy database.
+
+The writer in `scripts/takeover-real-test.sh` uses the libpq settings above.
+
 ## When the lost server comes back
 
 It does not start its old database: databases with a standby, and standbys, run with Docker's restart

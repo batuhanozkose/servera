@@ -47,7 +47,9 @@ network's DNS every 50 ms): the names failed to resolve during every redeploy, r
    MASQUERADEd, so the replies come back through the holder: every port and protocol, no copy in
    user space. Several replicas share connections at random. The rules live in Servera's own
    chains and are swapped atomically with `iptables-restore`; conntrack entries of a target that
-   went away are deleted.
+   went away are deleted, found by their reply source (the target; their original destination is
+   the holder's own address, which a lookup by destination matched until 2026-12-10, so none was),
+   and the next packet of such a connection reaches a live target and is reset.
 3. **Targets, not names, change.** The replicas of the live deployment serve; a deploying one
    serves only while nothing is live (a service with a volume between its old container stopping
    and its new one starting). Before a container is stopped or replaced, the holder stops sending

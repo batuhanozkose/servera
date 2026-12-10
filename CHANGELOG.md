@@ -71,6 +71,11 @@ How to write an entry:
   state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
   agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the
   dashboard's node list stopped.
+- A connection open through a service's private address to a target that went away (a database
+  taken over, a replica gone) was meant to be forgotten by the address, so its next packet reached
+  the new target and was reset; it was looked up by the wrong address and never was. A client kept
+  talking to the lost server until its own timeout. The high-availability guide now also says which
+  timeouts to set in an application.
 - When an agent reconnected, the end of its replaced connection marked the server offline although
   it was connected through the new one.
 - A request the control plane cancelled (a register question asked of several agents and answered by
