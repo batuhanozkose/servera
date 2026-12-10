@@ -29,7 +29,16 @@ func New(ws *websocket.Conn) *Conn {
 	return &Conn{ws: ws}
 }
 
+// writeTimeout bounds one write: a connection that cannot take a message in this long is dead.
+var writeTimeout = 30 * time.Second
+
 // Send marshals data into an envelope of the given type and writes it.
+//
+// ctx decides only whether the message is sent: once cancelled, Send returns without writing. It
+// never ends the connection. The WebSocket library closes the whole connection when the context of
+// a write is done, and callers cancel freely (a request fanned out to several agents is cancelled
+// once a majority answers): that closed every agent's connection while it waited its turn to
+// write. The write itself is bounded by writeTimeout alone.
 func (c *Conn) Send(ctx context.Context, typ, id string, data any) error {
 	env := protocol.Envelope{Type: typ, ID: id}
 	if data != nil {
@@ -39,11 +48,14 @@ func (c *Conn) Send(ctx context.Context, typ, id string, data any) error {
 		}
 		env.Data = raw
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return wsjson.Write(ctx, c.ws, env)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	return wsjson.Write(wctx, c.ws, env)
 }
 
 // Recv reads the next envelope.

@@ -69,26 +69,41 @@ login() {
   python3 -c "import json,sys; print(json.dumps({'email':sys.argv[1],'password':open(sys.argv[2]).read()}))" "$OWNER_EMAIL" "$OWNER_PASSWORD_FILE" |
     curl -sS --fail-with-body -o /dev/null -c "$JAR" -X POST "$PANEL/api/v1/auth/login" -H "Content-Type: application/json" -H "Origin: $PANEL" --data @-
 }
-# cut NODE: the server keeps running, but reaches none of the others and none reach it (only this
-# machine's SSH stays open, to heal it).
+# cut NODE: the server keeps running, but reaches none of the others and none reach it (SSH from
+# this machine stays open, to heal it).
 cut() {
-  local n=$1 me others="" o
-  me=$(curl -s -m 10 https://api.ipify.org)
+  local n=$1 others="" o
   for o in $HOSTS; do [ "${o%%=*}" != "$n" ] && others="$others ${o#*=}"; done
+  CUT+=("$n") # first: a cut that fails halfway is healed too
   on "$n" "iptables -N SERVERA-TEST-CUT 2>/dev/null || iptables -F SERVERA-TEST-CUT
     for ip in $others; do iptables -A SERVERA-TEST-CUT -s \$ip -j DROP; iptables -A SERVERA-TEST-CUT -d \$ip -j DROP; done
     iptables -A SERVERA-TEST-CUT -d 10.127.0.0/16 -j DROP; iptables -A SERVERA-TEST-CUT -s 10.127.0.0/16 -j DROP
     iptables -C INPUT -j SERVERA-TEST-CUT 2>/dev/null || iptables -I INPUT 1 -j SERVERA-TEST-CUT
     iptables -C OUTPUT -j SERVERA-TEST-CUT 2>/dev/null || iptables -I OUTPUT 1 -j SERVERA-TEST-CUT
     iptables -C FORWARD -j SERVERA-TEST-CUT 2>/dev/null || iptables -I FORWARD 1 -j SERVERA-TEST-CUT
-    conntrack -F >/dev/null 2>&1 || true; echo cut from:$others (ssh from $me stays)"
-  CUT+=("$n")
+    conntrack -F >/dev/null 2>&1 || true"
 }
 heal() {
   on "$1" 'for c in INPUT OUTPUT FORWARD; do iptables -D $c -j SERVERA-TEST-CUT 2>/dev/null || true; done; iptables -F SERVERA-TEST-CUT 2>/dev/null; iptables -X SERVERA-TEST-CUT 2>/dev/null; true'
 }
 # reboot NODE: at once, without syncing or unmounting: as close to pulling the power as a VM allows.
 hard_reboot() { on "$1" 'echo 1 > /proc/sys/kernel/sysrq; (sleep 1; echo b > /proc/sysrq-trigger) >/dev/null 2>&1 &' || true; }
+# power_cut NODE SECONDS: a hard reboot, after which the server stays out of reach of the others for
+# SECONDS, as after a power cut that lasts. A cloud VM is back in about 20 s, sooner than a takeover
+# is decided: a plain reboot tests a blip, not a lost server. scripts/lib/power-cut.sh holds the cut,
+# run once at boot, before Docker.
+power_cut() {
+  local n=$1 secs=$2 others="" o
+  for o in $HOSTS; do [ "${o%%=*}" != "$n" ] && others="$others ${o#*=}"; done
+  scp -q -o BatchMode=yes scripts/lib/power-cut.sh "root@$(host "$n"):/usr/local/sbin/servera-test-down"
+  on "$n" "chmod 755 /usr/local/sbin/servera-test-down && printf '%s\n' '[Unit]' 'Description=Servera test: out of reach after boot' \
+    'DefaultDependencies=no' 'After=local-fs.target' 'Before=network-pre.target docker.service' 'Wants=network-pre.target' \
+    '[Service]' 'Type=simple' 'ExecStart=/usr/local/sbin/servera-test-down $secs$others' '[Install]' 'WantedBy=sysinit.target' \
+    > /etc/systemd/system/servera-test-down.service && systemctl daemon-reload && systemctl enable servera-test-down.service >/dev/null 2>&1 &&
+    sync /usr/local/sbin/servera-test-down /etc/systemd/system/servera-test-down.service \
+      /etc/systemd/system/sysinit.target.wants /etc/systemd/system/sysinit.target.wants/servera-test-down.service"
+  hard_reboot "$n"
+}
 wait_ssh() { for _ in $(seq 1 120); do on "$1" true 2>/dev/null && return 0; sleep 5; done; fail "$1 did not come back"; }
 nodes() { api GET /nodes; }
 node_id() { nodes | json "[n['id'] for n in d if n['name']=='$1'][0]"; }
@@ -221,8 +236,8 @@ for _ in $(seq 1 60); do [ "$(online "$PRIMARY")" = True ] && [ "$(online "$WITN
 wait_mode "$PG" sync 180
 ok "committing alone ${TA}s after the cut, without the control plane; back in sync once healed"
 
-step "4. The database's server is hard-rebooted: the standby takes over"
-hard_reboot "$PRIMARY"
+step "4. Power cut on the database's server, out for 90 s: the standby takes over"
+power_cut "$PRIMARY" 90
 T0=$(date +%s)
 for _ in $(seq 1 60); do [ "$(tk "$PG" '["epoch"]' 2>/dev/null || true)" = 2 ] && break; sleep 3; done
 [ "$(tk "$PG" '["epoch"]')" = 2 ] || fail "no takeover: $(standby "$PG" | json 'd["takeover"]')"
@@ -236,7 +251,7 @@ for _ in $(seq 1 60); do [ "$(online "$PRIMARY")" = True ] && break; sleep 3; do
 sleep 20
 [ -z "$(on "$PRIMARY" "docker ps -q --filter label=dev.servera.service=$PG")" ] || fail "$PRIMARY started its old database"
 N=$(check_acked "$PG")
-ok "taken over ${TT}s after the reboot, writing again after ${TW}s; $PRIMARY kept its old database stopped; all $N acknowledged commits there"
+ok "taken over ${TT}s after the power cut, writing again after ${TW}s; $PRIMARY kept its old database stopped; all $N acknowledged commits there"
 
 step "5. A second database on $PRIMARY; its server is cut off but keeps running"
 api PATCH "/nodes/$NS" '{"schedulable":false}' >/dev/null

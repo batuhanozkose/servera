@@ -67,6 +67,13 @@ How to write an entry:
 
 ### Fixed
 
+- The control plane could freeze for good when an agent connected while it computed a node's desired
+  state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
+  agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the
+  dashboard's node list stopped.
+- A request the control plane cancelled (a register question asked of several agents and answered by
+  a majority) closed that agent's whole connection if it was still waiting to be written; every agent
+  dropped and reconnected at once. Cancelling a message now only keeps it from being sent.
 - On servers set up by the installer, the agent's own traffic to the other servers over the mesh
   left with its container's address, which is the same on every server and which no other server
   can answer: automatic takeover's voters could not reach each other, and a database stopped itself

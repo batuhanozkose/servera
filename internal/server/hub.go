@@ -437,19 +437,30 @@ func (h *Hub) WorkloadStatuses(deploymentID uuid.UUID) []protocol.WorkloadStatus
 
 // WorkloadStatusesBy returns a deployment's workloads as reported by the nodes for which pick
 // returns true (ADR 0031: replicas of one deployment can run on several nodes).
+//
+// pick runs after the hub's lock is released: it may call the hub (Routable does). Taking the read
+// lock again while holding it deadlocks the control plane as soon as an agent connecting waits for
+// the write lock in between, which Go's RWMutex lets in before the second reader.
 func (h *Hub) WorkloadStatusesBy(deploymentID uuid.UUID, pick func(node uuid.UUID) bool) []protocol.WorkloadStatus {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	var out []protocol.WorkloadStatus
+	type found struct {
+		node uuid.UUID
+		w    protocol.WorkloadStatus
+	}
+	var all []found
 	id := deploymentID.String()
+	h.mu.RLock()
 	for node, st := range h.status {
-		if !pick(node) {
-			continue
-		}
 		for _, w := range st.Workloads {
 			if w.DeploymentID == id {
-				out = append(out, w)
+				all = append(all, found{node, w})
 			}
+		}
+	}
+	h.mu.RUnlock()
+	var out []protocol.WorkloadStatus
+	for _, f := range all {
+		if pick(f.node) {
+			out = append(out, f.w)
 		}
 	}
 	return out
