@@ -50,6 +50,22 @@ jobs:
           docker compose -f deploy/production/compose.yaml --env-file /tmp/env config -q
           docker compose -f deploy/production/node-compose.yaml --env-file /tmp/env config -q
 
+  formal:
+    # The TLA+ models of ADR 0033: the designs hold, the flawed variants are caught.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/servera/tla
+          key: tla2tools-v1.8.0
+      - name: Model check
+        run: scripts/tla-check.sh
+
   postgres-image:
     # The PostgreSQL image Servera ships (ADR 0027): built and tested for the newest major on every
     # change to it; the release workflow builds and tests every major.

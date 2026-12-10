@@ -324,8 +324,10 @@ Adding servers should mean a lost server does not take the apps down, not only m
   the new server at once); ✅ recovery to times before a takeover from off-site copies, the standby's
   own archive filling what the lost node never shipped (`scripts/takeover-pitr-test.sh`); ✅ the
   standby following the database's image, settings and extensions, in PostgreSQL's order
-  (`scripts/standby-follow-test.sh`); ○ automatic takeover with three or more nodes (a majority
-  lease)
+  (`scripts/standby-follow-test.sh`); 🚧 automatic takeover with three or more nodes, or two and a
+  witness ([ADR 0033](adr/0033-automatic-takeover.md)): ✅ the protocol and its register checked
+  with TLA+ (`scripts/tla-check.sh`, in CI); ○ the register among the agents, in simulation; ○ the
+  takeover, with a three-node nemesis on the dev stack; ○ on real servers, then 72 hours under load
 - ○ **Step 3: replica autoscaling** by CPU and memory, within limits the person sets
 
 **Exit:** killing any node other than the control plane's leaves stateless services answering (with

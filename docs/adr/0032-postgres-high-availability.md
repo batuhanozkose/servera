@@ -60,6 +60,9 @@ and a small witness), it can.
    stopped from writing on its node when the lease cannot be renewed. The standby is promoted only
    after the lease has expired plus a safety margin. Losing the control plane's node then still
    fails over when the other two nodes are a majority. (Step 2b; it reuses everything from 1 and 2.)
+   *Designed in [ADR 0033](0033-automatic-takeover.md)*, which narrows it: the majority decides,
+   the control plane carries the takeover out, and the primary no longer stops waiting for its
+   standby on its own.
 4. **Backups and PITR follow the primary**: WAL archiving runs on whichever node is primary, and a
    promotion starts a new timeline that point-in-time recovery understands. *Built:* the base
    backups and the archive were on the lost node, so the promoted database takes a base backup as

@@ -1,0 +1,30 @@
+# Formal models
+
+TLA+ models of the protocols where a mistake would lose data and tests would rarely catch it: the
+order of events matters, and the wrong order is rare. TLC, the model checker, tries every order
+within the model's bounds.
+
+| Model | What it checks | Decision |
+| --- | --- | --- |
+| [`Takeover.tla`](Takeover.tla) | An automatic takeover never loses an acknowledged write | [ADR 0033](../adr/0033-automatic-takeover.md) |
+| [`Register.tla`](Register.tla) | The majority register (CASPaxos) is linearizable | [ADR 0033](../adr/0033-automatic-takeover.md) |
+
+Each design has a configuration that must hold, and flawed variants that must be caught, so a
+model that stopped checking anything does not pass unnoticed:
+
+| Configuration | Expected |
+| --- | --- |
+| `Takeover.cfg` | holds |
+| `TakeoverAsyncAlone.cfg`: the primary stops waiting for its standby on its own | a lost write |
+| `TakeoverNoCatchUp.cfg`: `sync` recorded before the standby caught up | a lost write |
+| `Register.cfg` | holds |
+| `RegisterAnyValue.cfg`: a proposer takes any promised value, not the newest | a lost change |
+| `RegisterDeep.cfg`: four ballots (by hand, it takes a while) | holds |
+
+```bash
+scripts/tla-check.sh            # all of them (CI runs this)
+scripts/tla-check.sh Takeover   # one model
+```
+
+A model describes the design, not the Go code: the code that implements it is tested against the
+same properties in simulation (random partitions, delays, restarts), then on real servers.

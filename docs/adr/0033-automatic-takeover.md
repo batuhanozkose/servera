@@ -1,0 +1,193 @@
+# 0033. Automatic takeover of a Postgres database, decided by a majority
+
+- **Status:** Proposed (2026-12-10)
+- **Date:** 2026-12-10
+
+## Context
+
+[ADR 0032](0032-postgres-high-availability.md) gives a Postgres database a synchronous standby on
+another server, and a **confirmed** takeover when the database's server is lost. With two servers
+that is the best that can be done: nothing can tell a dead server from one that is only cut off, so
+a person confirms. ADR 0032 decided that with three or more servers the takeover becomes
+automatic, with a lease granted by a majority (its step 2b). This ADR is that design.
+
+### What makes it hard
+
+Promoting the standby is only safe if the old database cannot acknowledge a write that the
+standby does not have. Otherwise a client is told "committed", and the write is gone after the
+takeover.
+
+Today the database's own agent stops waiting for its standby when the standby stops following:
+the **sync guard** (ADR 0032) makes commits asynchronous after about 10 seconds, on its own, so the
+database never blocks on a standby that is gone. With a person confirming the takeover that is
+right. With an automatic takeover it is the bug: a database only cut off from the others turns
+asynchronous, keeps acknowledging writes, while the others promote its standby. The model checker
+found this in five steps (below).
+
+### How others do it
+
+- **pg_auto_failover:** a monitor (a separate Postgres) runs a state machine. The primary stops
+  waiting for its standby only when the monitor moves it to `wait_primary`; with the monitor
+  unreachable, the standby cannot be promoted.
+- **Patroni:** the primary holds a leader key with a time to live in etcd, Consul or ZooKeeper; a
+  primary that cannot renew it demotes itself. `synchronous_mode` only promotes a synchronous
+  standby; `synchronous_mode_strict` never commits without one.
+- **CloudNativePG:** a lease keeps a replica from being promoted while the old primary holds it,
+  and an isolation check restarts a primary that can reach neither the Kubernetes API nor another
+  instance.
+
+All three separate the same two questions: **who may be the primary**, decided by something a
+majority agrees on, and **whether the primary may commit without its standby**, which must never
+be decided by the primary alone if the standby can be promoted.
+
+## Decision
+
+### 1. One rule, kept by a majority
+
+Every database with a standby and automatic takeover has a small **register** with three fields:
+
+| Field | Meaning |
+| --- | --- |
+| `epoch` | how many takeovers there have been |
+| `primary` | the server whose database is the primary |
+| `mode` | `sync`: commits wait for the standby, and the standby may be promoted. `alone`: the primary may commit without its standby, and the standby may **not** be promoted |
+
+The register changes only by compare-and-set, and two changes exclude each other:
+
+- **The primary's agent** asks for `alone` when its standby stops following, and stops waiting for
+  the standby only after the register says `alone`. Back in step, it **first** makes commits wait
+  for the standby again, then waits until the standby has written everything up to the database's
+  WAL position at that moment (its flush position, not a lag below a threshold), and only then
+  records `sync`.
+- **The takeover** changes `(primary: A, mode: sync)` to `(primary: B, mode: alone, epoch + 1)`, and
+  only then promotes B.
+
+Whichever comes first wins; the other fails and changes nothing. So a primary that may commit alone
+is never replaced, and a primary that is replaced can only commit through its standby, which, once
+promoted, no longer follows it: its commits wait forever and are never acknowledged.
+
+**Nothing in this depends on clocks or timing.** A server may be paused, cut off or slow for any
+time, the network may drop at any moment, an agent may restart mid-step, and a replaced primary may
+never learn that it was. The checked property holds in all of them (section 5). Timing only decides
+*when* a takeover happens.
+
+### 2. The register: CASPaxos among the agents
+
+The register is kept by the **agents of all servers**, each one a voter, with
+[CASPaxos](https://arxiv.org/abs/1802.07000): a change reads the latest value from a majority and
+writes the changed value to a majority, with no leader and no log. A read goes through the majority
+too: every read is linearizable. Agents talk to each other over the encrypted mesh
+([ADR 0011](0011-multi-node.md)), on a port of their mesh address, so the register works while the
+control plane is down: a primary whose standby fails can still get `alone` and keep committing.
+
+- **Voters** are every server, including **witnesses**: servers that take no work (`schedulable:
+  false`) and exist to vote. Two data servers and a small witness are enough.
+- **Automatic takeover needs three voters or more.** With two, there is no majority to agree, and
+  ADR 0032's confirmed takeover and sync guard stay as they are.
+- Adding or removing a voter changes what a majority is. It follows the CASPaxos paper's procedure,
+  is modelled before it is built, and until then the voter set is fixed while a database has
+  automatic takeover (adding a server asks for it to be turned off and on again).
+
+### 3. The lease: when a takeover is tried
+
+The register says whether a takeover is **allowed**; the lease says when it is **worth trying**.
+The primary's agent sends a heartbeat to every voter every 2 seconds. Each voter remembers when it
+last heard one, on its own monotonic clock. The control plane tries a takeover when a majority of
+voters have not heard from the primary for **15 seconds**, and the register is in `sync`.
+
+A heartbeat is not part of the register: losing one can delay or cause a takeover, never make one
+unsafe.
+
+### 4. Who does what
+
+- **The control plane carries out the takeover**, as for a confirmed one (ADR 0032): it changes the
+  register, promotes the standby, hands its volume to the database, deploys it there and takes a
+  base backup. If it stops between two steps, it finishes them when it starts again, from the
+  register. **While the control plane is down there is no takeover**: the control plane is still a
+  single point for deploys, domains and the dashboard too, and making it highly available is a
+  milestone of its own. Databases with automatic takeover are therefore placed, where there is a
+  choice, away from the control plane's server.
+- **The primary's agent** keeps the register and the database's waiting in step (section 1), and
+  **fences** its database: it stops it as soon as it reads that the register names another primary,
+  and when it has reached no majority for 10 seconds (less than the 15 of the lease), so that its
+  clients reconnect to the new primary instead of waiting.
+- **A server that comes back** after a takeover reads the register before starting anything, as the
+  confirmed takeover already ensures through its desired state.
+
+### 5. Checked before it is built
+
+Both protocols are written in TLA+ under [`docs/formal`](../formal) and checked with TLC, which
+explores every order of events within the model's bounds:
+
+- **`Takeover.tla`**: two data servers, the register, writes and acknowledgements, replication,
+  the network dropping and returning, agents restarting mid-step, takeovers, fencing that may never
+  happen, and a replaced server rebuilt as the standby. Property: every acknowledged write is on the
+  server the register names as the primary. With four writes and three takeovers TLC explored
+  3,430,052 distinct states: **no violation**. Two flawed variants show the property is not true by
+  accident:
+  - *the primary stops waiting for its standby on its own* (today's sync guard): a lost write in 5
+    steps (write, stop waiting, takeover, acknowledgement);
+  - *`sync` recorded as soon as commits wait again*: a lost write in 8 steps. This is why the
+    standby's flush position, not "less than 16 MB behind", decides.
+- **`Register.tla`**: CASPaxos with three voters, two proposers (an agent and the control plane),
+  messages delayed, duplicated or lost, proposers giving up at any point. Property: the values a
+  majority accepted are totally ordered, each extending the last (linearizability). With three
+  ballots TLC explored 365,025 distinct states (the voters' symmetry reduced): **no violation**;
+  `RegisterDeep.cfg` runs four ballots by hand. A proposer that takes any promised value instead of
+  the newest loses an accepted change in 13 steps.
+
+`scripts/tla-check.sh` runs all of them; CI runs it on every change.
+
+### 6. What a person chooses
+
+**Add Standby** asks *Take over automatically* or *Ask me first*. Automatic is preselected when the
+installation has three voters or more; either can be changed later.
+
+## Alternatives
+
+- **Patroni with etcd.** Proven for a decade, and what Railway runs. It runs Postgres itself, so
+  every database container would carry it, which breaks running any PostgreSQL image that keeps the
+  official image's contract (ADR 0027), and it overlaps with what the agent already does: starting,
+  stopping, configuring and fencing containers.
+- **pg_auto_failover.** Its monitor is the single arbiter: with the monitor unreachable and the
+  standby failing, the primary cannot stop waiting and writes block. It also needs its extension in
+  the image.
+- **The control plane as the arbiter.** The same limit as pg_auto_failover's monitor: a control
+  plane outage plus a standby failure would block writes.
+- **Raft (an embedded etcd or hashicorp/raft).** A replicated log, leader election and membership
+  changes, to keep a few fields per database. CASPaxos keeps exactly a register, with less to get
+  wrong.
+- **Allowing a promotion that may lose the last writes** (Patroni's `maximum_lag_on_failover`).
+  More availability for a bounded loss. Not the default; it can be added as a choice later.
+
+## Consequences
+
+- With three servers, or two and a witness, the loss of the database's server is handled without
+  a person, with no acknowledged write lost. With two, nothing changes.
+- **When the standby is gone and the primary reaches no majority either**, commits wait until one
+  of them is back. That is the price of never losing an acknowledged write; pg_auto_failover and
+  Patroni's strict mode make the same trade.
+- A mistaken takeover (a network that drops for longer than the lease) costs about a minute of
+  downtime and a new copy for the standby. The 15 seconds are a balance; they are measured, not
+  guessed (below).
+- **PostgreSQL's own limit stays:** a commit whose wait for the standby is cancelled (the client
+  cancels, or the primary restarts) is committed locally, and visible to other sessions, without
+  the client having been told it committed. If a takeover follows, it is gone. No synchronous
+  replication in PostgreSQL avoids this; it is documented.
+- The agents get a server-to-server port on the mesh, authenticated with the installation's
+  credentials.
+
+## How it is tested (before it is called done)
+
+1. The TLA+ models (section 5), in CI.
+2. The Go code of the register and the agent's decisions written against an interface for the
+   network and the clock, run in **simulation** with thousands of random schedules of partitions,
+   delays, restarts and clock jumps, checking the same two properties, in CI.
+3. The dev stack with **three nodes** and a nemesis that freezes nodes, cuts links one way or both
+   (iptables), adds delay and loss (tc netem), kills agents and restarts the control plane
+   mid-takeover, for hours, while long-running clients write numbered rows; a checker verifies
+   that every acknowledged row is there and that no row was acknowledged by two primaries.
+4. **Real servers**: three cloud servers in three data centres (and two plus a witness), with hard
+   power-offs through the provider's API, partitions through its firewall, and reboots.
+5. **72 hours** under load with the nemesis on real servers, then a first release where automatic
+   takeover is a beta the person turns on, before it becomes the default.

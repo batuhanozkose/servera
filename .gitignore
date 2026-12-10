@@ -21,3 +21,7 @@ __pycache__/
 deploy/dev/.env
 bin/
 web/node_modules/
+
+# TLC (scripts/tla-check.sh)
+docs/formal/*_TTrace_*
+docs/formal/states/
