@@ -13,6 +13,15 @@ How to write an entry:
 
 ## Unreleased
 
+## v0.1.0-rc.8 (2026-12-10)
+
+### Added
+
+- **Wait for CI.** A service that deploys on push can wait for the commit's GitHub checks: Settings →
+  Source → Branch → Wait for CI. The deployment shows as Waiting with the check it waits for,
+  deploys when every check passes, and is Skipped, with the check that failed, when one fails; the
+  running deployment keeps running. Off unless you turn it on.
+
 ### Changed
 
 - **A roomier service sheet.** Settings open wider, with a table of contents beside them that follows
@@ -28,10 +37,6 @@ How to write an entry:
   (or typed as owner/name for a public one), and the branch from the repository's branches; both
   were typed by hand. The repository reads as a card with Change and Disconnect, and the branch
   shares one with deploying on push, turned on and off there.
-- **Wait for CI:** a service that deploys on push can wait for the commit's GitHub checks. The
-  deployment shows as Waiting with the check it waits for, deploys when they pass, and is Skipped
-  with the failed check's name when one fails. Existing GitHub Apps need the Checks: read
-  permission added (docs/guides/github.md).
 - **Escape** closes an open menu or picker before the sheet under it.
 - **The service sheet's header** has no Deploy button: pending changes are deployed from the bar
   that lists them, the live deployment is redeployed from Overview, and the newest commit or image is
@@ -61,6 +66,14 @@ How to write an entry:
 - With a service open, panning the canvas to look at other services was undone every few seconds:
   the canvas refreshed and centred the open service again. It is centred when opened, and again
   when you click it.
+
+### Upgrade notes
+
+- Upgrade with Settings → Updates → Upgrade, then, with several servers, Upgrade Servers: a server
+  whose agent is older builds as before, but its deployments from GitHub show no commit author.
+- To use Wait for CI with a GitHub App created before this release, add the **Checks: Read-only**
+  permission and the **Check suite** and **Status** events to the app on GitHub, then accept the new
+  permission on its installation (docs/guides/github.md). Apps created from now on ask for them.
 
 ## v0.1.0-rc.7 (2026-12-10)
 
