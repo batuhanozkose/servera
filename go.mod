@@ -2,7 +2,7 @@ module github.com/tayfunerbilen/servera
 
 go 1.27.2
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	filippo.io/age v1.4.0
@@ -29,7 +29,7 @@ require (
 	github.com/tonistiigi/fsutil v0.0.0-20261103125000-e075fd9305eb
 	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/term v0.48.0
 	rsc.io/qr v0.2.0
 )
