@@ -7,7 +7,9 @@ import (
 )
 
 func TestJudgeCI(t *testing.T) {
-	done := func(name, conclusion string) ciCheck { return ciCheck{Name: name, Status: "completed", Conclusion: conclusion} }
+	done := func(name, conclusion string) ciCheck {
+		return ciCheck{Name: name, Status: "completed", Conclusion: conclusion}
+	}
 	cases := []struct {
 		name   string
 		checks []ciCheck
@@ -46,4 +48,6 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-func isUnreadable(err error) bool { return err != nil && strings.HasPrefix(err.Error(), errCIUnreadable.Error()) }
+func isUnreadable(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), errCIUnreadable.Error())
+}
