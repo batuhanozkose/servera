@@ -15,6 +15,8 @@ How to write an entry:
 
 ### Fixed
 
+- The installer waits for the server's own package updates to finish instead of failing on their
+  lock, which a new server often hits in its first minutes.
 - After an agent reconnected, a service's logs could skip up to a second of lines.
 - Requests to a service on a wildcard domain (`*.example.com`) now appear in its HTTP logs and
   metrics.

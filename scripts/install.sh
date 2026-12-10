@@ -219,19 +219,38 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
+# apt_get runs apt-get, waiting for another package manager to finish first: a new server often
+# runs its unattended upgrades in its first minutes, and apt-get fails at once on their lock.
+apt_get() {
+  local out rc i
+  for i in $(seq 1 90); do
+    rc=0
+    out=$(apt-get -o DPkg::Lock::Timeout=10 "$@" 2>&1) || rc=$?
+    [ "$rc" -eq 0 ] && { printf '%s' "$out"; return 0; }
+    case "$out" in
+      *"Could not get lock"* | *"Unable to acquire the dpkg"* | *"Unable to lock"*)
+        [ "$i" -eq 1 ] && log "Waiting for another package manager (unattended upgrades) to finish"
+        sleep 10 ;;
+      *) printf '%s\n' "$out" >&2; return "$rc" ;;
+    esac
+  done
+  printf '%s\n' "$out" >&2
+  return "$rc"
+}
+
 # ---- 2. Docker ---------------------------------------------------------------------------
 
 if ! command -v docker >/dev/null 2>&1; then
   log "Installing Docker Engine from Docker's apt repository"
-  apt-get update -qq
-  apt-get install -y -qq ca-certificates curl gnupg >/dev/null
+  apt_get update -qq
+  apt_get install -y -qq ca-certificates curl gnupg >/dev/null
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
     > /etc/apt/sources.list.d/docker.list
-  apt-get update -qq
-  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+  apt_get update -qq
+  apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
 fi
 
 log "Configuring Docker"
@@ -255,7 +274,7 @@ systemctl enable --now docker >/dev/null 2>&1
 # ---- 3. host hardening -------------------------------------------------------------------
 
 log "Enabling unattended security upgrades"
-apt-get install -y -qq unattended-upgrades >/dev/null
+apt_get install -y -qq unattended-upgrades >/dev/null
 echo 'APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
 
@@ -263,7 +282,7 @@ APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
 # a host timer writes SMART results for it every hour (alerts: node.raid_degraded,
 # node.disk_failing). On a VM without SMART the folder stays empty and nothing is reported.
 log "Setting up disk health checks (SMART, RAID)"
-apt-get install -y -qq smartmontools >/dev/null
+apt_get install -y -qq smartmontools >/dev/null
 install -d -m 0755 "$DATA_DIR/host-health"
 cat >/usr/local/sbin/servera-disk-health <<'SCRIPT'
 #!/bin/sh
@@ -331,7 +350,7 @@ fi
 
 if [ "$FIREWALL" -eq 1 ]; then
   log "Configuring the firewall (SSH, HTTP, HTTPS)"
-  apt-get install -y -qq ufw >/dev/null
+  apt_get install -y -qq ufw >/dev/null
   SSH_PORT=$(ss -ltnpH 2>/dev/null | awk '/sshd/ {split($4,a,":"); print a[length(a)]; exit}')
   ufw allow "${SSH_PORT:-22}/tcp" >/dev/null
   ufw allow 80/tcp >/dev/null
@@ -403,7 +422,7 @@ chmod 600 "$SERVERA_DIR/.env"
 
 if [ "$BUILD" -eq 1 ]; then
   log "Building Servera from $REPO ($REF)"
-  command -v git >/dev/null 2>&1 || apt-get install -y -qq git >/dev/null
+  command -v git >/dev/null 2>&1 || apt_get install -y -qq git >/dev/null
   SRC="$SERVERA_DIR/src"
   # A fetch rather than a clone takes a commit as well as a branch or tag.
   if [ ! -d "$SRC/.git" ]; then
