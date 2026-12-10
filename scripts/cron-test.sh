@@ -99,7 +99,7 @@ ok "cron runs get the service's volume"
 
 # 4. Nothing runs between runs.
 sleep 20
-running=$(docker ps --filter "label=dev.servera.service=$JOB" --format '{{.Names}}'; docker exec servera-node2 docker ps --filter "label=dev.servera.service=$JOB" --format '{{.Names}}' 2>/dev/null || true)
+running=$(docker ps --filter "label=dev.servera.service=$JOB" --format '{{.Names}}'; for n in $(docker ps --format '{{.Names}}' -f name='^servera-node[0-9]+$'); do docker exec "$n" docker ps --filter "label=dev.servera.service=$JOB" --format '{{.Names}}' 2>/dev/null || true; done)
 [ -z "$running" ] || fail "a cron service has a container running between runs: $running"
 ok "no container runs between cron runs"
 echo "cron test passed"

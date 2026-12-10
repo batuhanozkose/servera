@@ -64,6 +64,9 @@ N1=$(api GET /nodes | json "[n['id'] for n in d if n['name']=='local'][0]")
 for _ in $(seq 1 60); do [ "$(api GET /nodes | json "sum(1 for n in d if n['name'] in ('local','node2') and n['online'])")" = 2 ] && break; sleep 1; done
 N2=$(api GET /nodes | json "[n['id'] for n in d if n['name']=='node2' and n['online']][0]")
 api PATCH "/nodes/$N2" '{"schedulable":true}' >/dev/null
+# Step 5 expects node 2's services to land on node 1: a third server taking work would get some.
+others=$(api GET /nodes | json "', '.join(n['name'] for n in d if n['name'] not in ('local','node2') and n['online'] and n.get('schedulable', True))")
+[ -z "$others" ] || fail "this test needs two servers taking work; mark $others unschedulable first"
 
 step "Setup: project A with Postgres on node 1"
 NAME="multinode $(date +%H%M%S)"

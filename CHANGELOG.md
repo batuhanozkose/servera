@@ -13,6 +13,14 @@ How to write an entry:
 
 ## Unreleased
 
+### Fixed
+
+- After an agent reconnected, a service's logs could skip up to a second of lines.
+- Requests to a service on a wildcard domain (`*.example.com`) now appear in its HTTP logs and
+  metrics.
+- A server's status is read in parallel, faster with many containers, and the agent no longer keeps
+  data about containers and services that are gone.
+
 ## v0.1.0-rc.8 (2026-12-10)
 
 ### Added

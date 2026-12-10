@@ -40,16 +40,17 @@ api() { # method path [json]
 }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 # svc_exec <service-id> <cmd...>: runs a command in the service's container on whichever
-# node runs it (the host, or the simulated node 2 from scripts/dev-node.sh).
+# node runs it (the host, or a simulated node from scripts/dev-node.sh).
 svc_exec() {
   local sid=$1 ct
   shift
   ct=$(docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
   if [ -n "$ct" ]; then docker exec "$ct" "$@"; return; fi
-  if [ -n "$(docker ps -q -f name='^servera-node2$')" ]; then
-    ct=$(docker exec servera-node2 docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
-    if [ -n "$ct" ]; then docker exec servera-node2 docker exec "$ct" "$@"; return; fi
-  fi
+  local node
+  for node in $(docker ps --format '{{.Names}}' -f name='^servera-node[0-9]+$'); do
+    ct=$(docker exec "$node" docker ps --filter "label=dev.servera.service=$sid" --format '{{.Names}}' | head -1)
+    if [ -n "$ct" ]; then docker exec "$node" docker exec "$ct" "$@"; return; fi
+  done
   echo "no running container for service $sid" >&2
   return 1
 }
