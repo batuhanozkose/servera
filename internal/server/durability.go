@@ -152,6 +152,10 @@ func (s *Server) runBackupKind(ctx context.Context, serviceID, envID uuid.UUID, 
 		return b, err
 	}
 	_ = s.store.FinishBackup(context.Background(), b.ID, "succeeded", "", res.Location, res.SHA256, res.SizeBytes)
+	if res.BinlogFile != "" {
+		// Where the dump stands in the binary log: replaying starts there (ADR 0036).
+		_, _ = s.store.db.Exec(context.Background(), `UPDATE backups SET binlog_file=$2, binlog_pos=$3 WHERE id=$1`, b.ID, res.BinlogFile, res.BinlogPos)
+	}
 	if kind == "base" {
 		// The cluster it belongs to: point-in-time recovery reads it with this image and this WAL.
 		_ = s.store.SetBackupCluster(context.Background(), b.ID, dep.Image, pgDataOf(env), s.store.WALPrefix(context.Background(), serviceID, envID))
@@ -260,6 +264,7 @@ func (s *Server) pruneBackups(ctx context.Context) {
 		}
 		_ = s.store.DeleteBackupRow(ctx, b.ID)
 	}
+	s.pruneBinlogs(ctx)
 }
 
 // backupNode is the node holding a backup's local file (older backups: the service's node).
@@ -298,6 +303,7 @@ func (s *Server) durabilityTick(ctx context.Context) {
 		s.retryOffsite(ctx, *target)
 	}
 	s.shipWAL(ctx, target)
+	s.shipBinlogs(ctx, target)
 }
 
 func (s *Server) retryOffsite(ctx context.Context, target offsite.Target) {
@@ -409,6 +415,9 @@ func (s *Server) pruneStandbyArchive(ctx context.Context, d Deployment, sv Servi
 // pointInTimeRestore creates a new Postgres service in the same environment whose data is
 // the source database as it was at target. The source is never modified.
 func (s *Server) pointInTimeRestore(ctx context.Context, src Service, envID uuid.UUID, target time.Time, by *uuid.UUID) (Service, error) {
+	if engineOf(src.Template) == "mysql" {
+		return s.mysqlPointInTimeRestore(ctx, src, envID, target, by)
+	}
 	if engineOf(src.Template) != "postgres" {
 		return Service{}, validationError{errors.New("point-in-time recovery is available for Postgres")}
 	}
@@ -785,6 +794,10 @@ func (s *Server) recoveryInfo(w http.ResponseWriter, r *http.Request) {
 		out["earliest"] = earliest
 		wal, _ := s.store.GetWALShipping(r.Context(), sv.ID, env.ID)
 		out["walShipping"] = wal
+	}
+	if engineOf(sv.Template) == "mysql" {
+		rec := s.mysqlRecovery(r.Context(), sv.ID, env.ID)
+		out["pitr"], out["earliest"], out["latest"], out["binlog"] = rec.Enabled, rec.Earliest, rec.Latest, rec
 	}
 	t, _ := s.backupTarget(r.Context())
 	out["offsite"] = t != nil

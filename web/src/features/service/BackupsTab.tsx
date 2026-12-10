@@ -162,7 +162,9 @@ export function BackupsTab({ ctx }: { ctx: ServicePanelContext }) {
 
       <DrillsCard ctx={ctx} intervalDays={config.backup.drillIntervalDays} />
 
-      {isPostgres && <PitrCard ctx={ctx} recovery={recovery.data} recoveryError={recovery.error} />}
+      {(isPostgres || service.template === 'mysql' || service.template === 'mariadb') && (
+        <PitrCard ctx={ctx} recovery={recovery.data} recoveryError={recovery.error} />
+      )}
 
       {IMPORTABLE.has(service.template) && <ImportDataSection ctx={ctx} onDone={refresh} />}
 

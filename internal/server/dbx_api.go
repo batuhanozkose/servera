@@ -225,6 +225,15 @@ func (s *Server) dbAction(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 	var err error
 	if id, ok := strings.CutPrefix(in.Action, "cancel:"); ok && t.engine != "postgres" {
 		msg, err = s.cancelOp(r.Context(), t, id)
+	} else if in.Action == "enable-binlog" && t.engine == "mysql" {
+		if _, err := s.enableMariaDBBinlog(r.Context(), t.sv, t.env.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.audit(r, &t.sv.ProjectID, "database.action", "service", &t.sv.ID, map[string]string{"action": in.Action})
+		writeJSON(w, http.StatusOK, map[string]any{"pendingDeploy": true,
+			"message": "The binary log turns on when MariaDB restarts: deploy the database. It is copied every minute from then on, and the next backup starts the window it can be restored to."})
+		return
 	} else if t.engine == "postgres" {
 		msg, err = s.pgAction(r.Context(), t, in.Action, in.Table)
 	} else {

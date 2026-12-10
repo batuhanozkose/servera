@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -99,5 +100,18 @@ func TestVolumeExtractRefusesEscapes(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("an archive with a file and a symlink at the same place was extracted")
+	}
+}
+
+func TestDumpBinlogPosition(t *testing.T) {
+	for stderr, want := range map[string]string{
+		"-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='binlog.000002', SOURCE_LOG_POS=686;\n": "binlog.000002@686",
+		"warning\n-- CHANGE MASTER TO MASTER_LOG_FILE='binlog.000014', MASTER_LOG_POS=715;\n":    "binlog.000014@715",
+		"": "@0",
+	} {
+		f, p := dumpBinlogPosition(stderr)
+		if got := f + "@" + strconv.FormatInt(p, 10); got != want {
+			t.Errorf("%q: got %s, want %s", stderr, got, want)
+		}
 	}
 }

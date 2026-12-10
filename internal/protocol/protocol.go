@@ -393,6 +393,9 @@ const (
 	// Volume backups (ADR 0035).
 	RequestVolumeBackup  = "volume_backup"
 	RequestVolumeRestore = "volume_restore"
+	// MySQL and MariaDB point-in-time recovery (ADR 0036).
+	RequestBinlogShip   = "binlog_ship"
+	RequestBinlogReplay = "binlog_replay"
 	// RequestImageReceive and RequestImageSend copy a built image between nodes (ADR 0031).
 	RequestImageReceive = "image_receive"
 	RequestImageSend    = "image_send"
@@ -702,6 +705,10 @@ type BackupResult struct {
 	// OffsiteError is set when the local backup succeeded but the off-site copy did not;
 	// the control plane retries the upload.
 	OffsiteError string `json:"offsiteError,omitempty"`
+	// BinlogFile and BinlogPos are where a MySQL or MariaDB dump stands in the binary log, when the
+	// log is on: point-in-time recovery replays from there (ADR 0036).
+	BinlogFile string `json:"binlogFile,omitempty"`
+	BinlogPos  int64  `json:"binlogPos,omitempty"`
 }
 
 // OffsiteUploadRequest (re)uploads an existing local backup file.
@@ -971,4 +978,60 @@ type VolumeRestoreRequest struct {
 	Location string      `json:"location"`
 	SHA256   string      `json:"sha256"`
 	Offsite  *OffsiteRef `json:"offsite,omitempty"`
+}
+
+// BinlogShipRequest copies a MySQL or MariaDB database's closed binary log files into the node's
+// backup directory and off-site (ADR 0036), rotating the log first when it grew.
+type BinlogShipRequest struct {
+	Container  string `json:"container"`
+	ArchiveDir string `json:"archiveDir"` // under the node's backup directory
+	LastFile   string `json:"lastFile"`   // the last file already copied
+	// FreshSize is the size of the log right after the last rotation: bigger means new writes.
+	FreshSize int64 `json:"freshSize"`
+	// Flush rotates the log whatever its size (before a restore, to copy the newest writes).
+	Flush         bool            `json:"flush,omitempty"`
+	Offsite       *offsite.Target `json:"offsite,omitempty"`
+	OffsitePrefix string          `json:"offsitePrefix,omitempty"`
+}
+
+type BinlogFile struct {
+	Name         string `json:"name"`
+	Location     string `json:"location"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	SHA256       string `json:"sha256"`
+	FirstAt      int64  `json:"firstAt"` // Unix seconds of its first event (0: none)
+	LastAt       int64  `json:"lastAt"`
+	OffsiteKey   string `json:"offsiteKey,omitempty"`
+	OffsiteError string `json:"offsiteError,omitempty"`
+}
+
+type BinlogShipResult struct {
+	Enabled   bool         `json:"enabled"` // the database's binary log is on
+	Files     []BinlogFile `json:"files"`
+	FreshSize int64        `json:"freshSize"`
+	// Error stops shipping after the files already copied; the next run continues.
+	Error string `json:"error,omitempty"`
+}
+
+// BinlogReplayRequest restores a dump into a new MySQL or MariaDB database and replays its binary
+// log up to a time (ADR 0036).
+type BinlogReplayRequest struct {
+	Container string         `json:"container"`
+	MariaDB   bool           `json:"mariadb"`
+	Base      RestoreRequest `json:"base"`
+	Files     []BinlogRef    `json:"files"`    // from the dump's file on, in order
+	StartPos  int64          `json:"startPos"` // in the first file
+	Target    int64          `json:"target"`   // Unix seconds
+}
+
+type BinlogRef struct {
+	Name     string      `json:"name"`
+	Location string      `json:"location"`
+	SHA256   string      `json:"sha256"`
+	Offsite  *OffsiteRef `json:"offsite,omitempty"`
+}
+
+type BinlogReplayResult struct {
+	StopFile string `json:"stopFile"`
+	StopPos  int64  `json:"stopPos"`
 }

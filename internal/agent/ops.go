@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -229,7 +230,14 @@ mapfile -t dbs <<<"$list"
 # MySQL with GTIDs on (9.x by default) would write the server's GTID set into the dump, which the
 # same server then refuses to take back: a backup must restore where it was taken.
 gtid=(); if ! "$MYSQL" --version | grep -qi mariadb; then gtid=(--set-gtid-purged=OFF); fi
-MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLDUMP" -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" --databases "${dbs[@]}" | gzip
+# With the binary log on, the dump records the log position it is consistent with (as a comment),
+# where a point-in-time recovery starts replaying (ADR 0036); it is copied to stderr for the agent.
+coords=()
+if [ "$(MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root -N -B -e 'SELECT @@log_bin')" = 1 ]; then
+  if "$MYSQL" --version | grep -qi mariadb; then coords=(--master-data=2); else coords=(--source-data=2); fi
+fi
+MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQLDUMP" -h 127.0.0.1 -u root --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" "${coords[@]}" --databases "${dbs[@]}" \
+  | tee >( (grep -m1 -E '^-- CHANGE (REPLICATION SOURCE|MASTER) TO' >&2 || true; cat >/dev/null) ) | gzip
 `
 
 // mysqlStripGTID drops the GTID set older MySQL backups carry (taken with GTIDs on), which a server
@@ -261,8 +269,8 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 	if err != nil {
 		return nil, err
 	}
+	var stderr strings.Builder
 	res, err := writeBackupFile(backupDir, req.Target, func(w io.Writer) error {
-		var stderr strings.Builder
 		code, err := r.execIn(ctx, req.Container, cmd, nil, w, &stderr)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("dump exited with code %d: %s", code, strings.TrimSpace(stderr.String()))
@@ -272,6 +280,7 @@ func (r *Runtime) Backup(ctx context.Context, backupDir string, req protocol.Bac
 	if err != nil {
 		return nil, err
 	}
+	res.BinlogFile, res.BinlogPos = dumpBinlogPosition(stderr.String())
 	if req.Offsite != nil && req.OffsiteKey != "" {
 		if err := uploadBackupFile(ctx, backupDir, req.Target, req.OffsiteKey, *req.Offsite); err != nil {
 			res.OffsiteError = err.Error()
@@ -798,4 +807,16 @@ func repoDigest(ref string, repoDigests []string) string {
 		}
 	}
 	return ""
+}
+
+var dumpPositionRe = regexp.MustCompile(`CHANGE (?:REPLICATION SOURCE|MASTER) TO (?:SOURCE|MASTER)_LOG_FILE='([^']+)', (?:SOURCE|MASTER)_LOG_POS=(\d+)`)
+
+// dumpBinlogPosition reads the binary log position a MySQL or MariaDB dump recorded (ADR 0036).
+func dumpBinlogPosition(stderr string) (string, int64) {
+	m := dumpPositionRe.FindStringSubmatch(stderr)
+	if m == nil {
+		return "", 0
+	}
+	pos, _ := strconv.ParseInt(m[2], 10, 64)
+	return m[1], pos
 }

@@ -534,6 +534,9 @@ export interface RecoveryInfo {
   earliest?: ISODate | null
   walShipping?: WALShipping | null
   offsite: boolean
+  /** MySQL and MariaDB (ADR 0036): the last event of the binary log copied out. */
+  latest?: ISODate | null
+  binlog?: { enabled: boolean; error?: string; shippedAt?: ISODate | null } | null
 }
 
 // ---- off-site backup target (internal/offsite/offsite.go) ----

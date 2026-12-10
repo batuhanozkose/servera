@@ -512,6 +512,16 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			err = a.runtime.VolumeRestore(ctx, a.cfg.DataDir+"/backups", a.cfg.AgentImage, p)
 		}
+	case protocol.RequestBinlogShip:
+		var p protocol.BinlogShipRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ShipBinlogs(ctx, a.cfg.DataDir+"/backups", p)
+		}
+	case protocol.RequestBinlogReplay:
+		var p protocol.BinlogReplayRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.ReplayBinlogs(ctx, a.cfg.DataDir+"/backups", p)
+		}
 	case protocol.RequestVolumeSend:
 		var p protocol.VolumeSendRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {

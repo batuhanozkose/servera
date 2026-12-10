@@ -26,7 +26,7 @@ export function describeSchedule(cron: string | undefined): string {
  */
 export function lossIfServerLost(cron: string | undefined, pitr: boolean, offsite: boolean): string {
   if (!offsite) return 'everything: the backups are on this server too. An owner can keep copies elsewhere under Settings → Backups.'
-  if (pitr) return 'about the last minute of writes (the write-ahead log leaves the server every minute).'
+  if (pitr) return 'about the last minute of writes (every change leaves the server within a minute).'
   switch (presetOf(cron)) {
     case 'hourly':
       return 'up to an hour of writes.'

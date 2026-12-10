@@ -99,6 +99,37 @@ service (change its `DATABASE_URL` reference) or copy the rows you need back.
 Postgres services created before WAL archiving existed do not have it; create a new Postgres service
 and import the data (Backups → Import data from URL) to enable it.
 
+
+## Point-in-time recovery (MySQL and MariaDB)
+
+MySQL and MariaDB databases can be restored to any second since their oldest backup taken with the
+binary log on ([ADR 0036](../adr/0036-mysql-point-in-time-recovery.md)):
+
+- **The binary log** records every change. MySQL writes it by default. New MariaDB databases start
+  with it on; an older MariaDB shows **Turn On** in Backups → Point-in-time recovery, which stages the
+  start command (`--log-bin=binlog --server-id=1 --binlog-format=ROW`), applied by the next deploy.
+- **Every minute** the log is rotated when it grew, and each closed file is copied to the server's
+  backup directory with its checksum and the time of its first and last change, and encrypted
+  off-site when that is set up. Losing the server loses about the last minute of writes.
+- **Each backup records its place in the log** (`--source-data=2` on MySQL, `--master-data=2` on
+  MariaDB). The window starts at the oldest such backup: a database backed up before this release, or
+  with the log off, becomes restorable from its next backup (**Back Up Now** starts it at once).
+
+To restore: Backups → Point-in-time recovery, pick a time to the second, and **Restore to New
+Database**. Servera copies the newest writes out of the running database first, then:
+
+1. creates a new database next to the original, on the same server, with the same image, settings
+   and credentials, and waits until it accepts connections;
+2. loads the newest backup taken before that time (verified by its checksum, from the server or
+   off-site);
+3. replays the log from the backup's place up to the start of the first transaction committed after
+   the chosen second, found from the log itself, so the new database holds exactly what was committed
+   by then. MariaDB replays with `mariadb-binlog`; MySQL, whose image has no `mysqlbinlog`, applies the
+   files with its own replication applier, which is reset afterwards.
+
+The original database keeps running and is never changed. A time before the oldest backup, or past
+the copied log when the original is not running, is refused with the window that is available.
+
 ## Restore drills
 
 A backup nobody has restored is a hope. Every 7 days (per database, `backup.drillIntervalDays`;

@@ -215,7 +215,8 @@ lists what is done (✅) and what remains.
 ## M6: Data services and backups
 
 - One-click Postgres, MySQL, Redis, MongoDB with sensible defaults and volumes
-- Continuous WAL archiving and point-in-time recovery for Postgres (and binlog-based for MySQL)
+- ✅ Continuous WAL archiving and point-in-time recovery for Postgres; ✅ binlog-based for MySQL and
+  MariaDB ([ADR 0036](adr/0036-mysql-point-in-time-recovery.md))
 - Optional replicas on another node with automatic failover (high availability)
 - Scheduled backups to S3-compatible storage / SFTP (Hetzner Storage Box), 3-2-1 policy, retention, encryption
 - ✅ One-click restore into the same or a new service; ✅ restore drills run automatically and alert on failure

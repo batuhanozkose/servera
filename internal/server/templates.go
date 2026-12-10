@@ -106,6 +106,8 @@ var templates = []Template{
 		Key: "mariadb", Name: "MariaDB", Icon: "mariadb", Image: "mariadb:" + mariadbLatest, License: "GPL-2.0",
 		Description: "MariaDB LTS, MySQL-compatible. Daily backups are enabled by default.",
 		Port:        3306, MountPath: "/var/lib/mysql", Versions: catalog.Offered("mariadb"),
+		// Its binary log, off by default in MariaDB, is what point-in-time recovery replays (ADR 0036).
+		command: mariadbBinlogCommand,
 		variables: func(slug string) map[string]string {
 			vars := mysqlVariables(slug)
 			vars["MARIADB_AUTO_UPGRADE"] = "1"
@@ -261,3 +263,7 @@ func pgMajorAtLeast(major string, n int) bool {
 	v, err := strconv.Atoi(major)
 	return err == nil && v >= n
 }
+
+// mariadbBinlogCommand starts MariaDB with its binary log on, kept 7 days in the database (copies
+// leave it every minute, ADR 0036).
+const mariadbBinlogCommand = "exec docker-entrypoint.sh mariadbd --log-bin=binlog --server-id=1 --binlog-format=ROW --binlog-expire-logs-seconds=604800"

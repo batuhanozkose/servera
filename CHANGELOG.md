@@ -15,6 +15,12 @@ How to write an entry:
 
 ### Added
 
+- **Point-in-time recovery for MySQL and MariaDB.** A database can be restored to any second since
+  its oldest backup into a new database, as Postgres can: the binary log is copied out every minute
+  (and off-site when that is set up), each backup records its place in the log, and a restore loads
+  the newest backup before the chosen time and replays the log up to it. New MariaDB databases start
+  with the binary log on; an older one turns it on from Backups → Point-in-time recovery.
+
 - **Backups of app volumes.** An app's volume (uploads, an n8n or Gitea data directory, a SQLite
   file) is backed up like a database: on a schedule, encrypted off-site when that is set up, kept a
   number of days, and restored from its sheet's new Backups tab (what it holds is backed up first,
@@ -55,6 +61,8 @@ How to write an entry:
 
 ### Upgrade notes
 
+- A MySQL or MariaDB database becomes restorable to a point in time from its next backup (the daily
+  one, or Back Up Now). An existing MariaDB needs its binary log turned on first (a restart).
 - With several servers, run Upgrade Servers (Settings → Updates) after upgrading: volume backups and
   the edge's new timeouts are in the agent, and a server with an older agent says so when a backup
   of a volume on it is asked for.
