@@ -25,7 +25,7 @@
 #   --join URL            join an existing installation as a worker node (with --node-token)
 #   --node-token TOKEN    node token from the dashboard
 #   --witness             with --join: a server that only votes on automatic takeover (ADR 0033)
-#                         and takes no work; 1 GB of RAM is enough
+#                         and takes no work; 1 GB of RAM and 10 GB of disk are enough
 #   --panel-domain HOST   dashboard hostname (DNS A/AAAA record must point to this server)
 #   --apps-domain DOMAIN  base domain for generated service domains (wildcard DNS *.DOMAIN)
 #   --email EMAIL         contact for Let's Encrypt (optional)
@@ -115,7 +115,11 @@ else
   [ "$MEM_MB" -ge 1800 ] || die "at least 2 GB of RAM is required (found ${MEM_MB} MB); a server that only votes on automatic takeover can join with --witness"
 fi
 DISK_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
-[ "$DISK_GB" -ge 20 ] || die "at least 20 GB of free disk space is required (found ${DISK_GB} GB)"
+if [ "$WITNESS" -eq 1 ]; then
+  [ "$DISK_GB" -ge 10 ] || die "a witness needs at least 10 GB of free disk space (found ${DISK_GB} GB)"
+else
+  [ "$DISK_GB" -ge 20 ] || die "at least 20 GB of free disk space is required (found ${DISK_GB} GB)"
+fi
 
 # Existing install: keep its settings unless overridden.
 if [ -f "$SERVERA_DIR/.env" ]; then

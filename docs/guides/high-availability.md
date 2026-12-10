@@ -113,7 +113,7 @@ standby copies the database, on that server or another.
 With three servers that can vote, the standby can take over **without anyone**: the database page →
 High availability → **Take over automatically** (installation owner). A server that takes no work
 counts as a voter, so two servers and a small third one are enough: join it with `--witness`
-(1 GB of RAM is enough; it never takes work):
+(1 GB of RAM and 10 GB of disk are enough; it never takes work):
 
 ```bash
 sudo bash install.sh --join https://servera.example.com --node-token srvnode_... --witness
