@@ -25,13 +25,19 @@ type AccessLog struct {
 	node string
 	log  *slog.Logger
 
-	mu      sync.Mutex
-	hosts   map[string]accessTarget
-	recent  map[accessTarget]*entryRing
-	buckets map[accessTarget]map[int64]*protocol.HTTPMetricBucket
+	mu        sync.Mutex
+	hosts     map[string]accessTarget
+	wildcards []wildcardRoute // sorted most-specific first (most dots, then lexicographically)
+	recent    map[accessTarget]*entryRing
+	buckets   map[accessTarget]map[int64]*protocol.HTTPMetricBucket
 }
 
 type accessTarget struct{ service, env string }
+
+type wildcardRoute struct {
+	suffix string // e.g. ".example.com" for "*.example.com"
+	target accessTarget
+}
 
 const (
 	accessRecentPerService = 5000
@@ -46,14 +52,44 @@ func NewAccessLog(node string, log *slog.Logger) *AccessLog {
 // SetRoutes updates the host → service mapping.
 func (a *AccessLog) SetRoutes(routes []protocol.Route) {
 	hosts := map[string]accessTarget{}
+	var wildcards []wildcardRoute
 	for _, r := range routes {
-		if r.ServiceID != "" {
-			hosts[strings.ToLower(r.Host)] = accessTarget{r.ServiceID, r.EnvironmentID}
+		if r.ServiceID == "" {
+			continue
+		}
+		h := strings.ToLower(r.Host)
+		t := accessTarget{r.ServiceID, r.EnvironmentID}
+		if strings.HasPrefix(h, "*.") {
+			wildcards = append(wildcards, wildcardRoute{suffix: h[1:], target: t})
+		} else {
+			hosts[h] = t
 		}
 	}
+	sort.SliceStable(wildcards, func(i, j int) bool {
+		if ci, cj := strings.Count(wildcards[i].suffix, "."), strings.Count(wildcards[j].suffix, "."); ci != cj {
+			return ci > cj
+		}
+		return wildcards[i].suffix < wildcards[j].suffix
+	})
 	a.mu.Lock()
 	a.hosts = hosts
+	a.wildcards = wildcards
 	a.mu.Unlock()
+}
+
+func (a *AccessLog) matchTargetLocked(host string) (accessTarget, bool) {
+	if t, ok := a.hosts[host]; ok {
+		return t, true
+	}
+	for _, w := range a.wildcards {
+		if len(host) > len(w.suffix) && strings.HasSuffix(host, w.suffix) {
+			prefix := host[:len(host)-len(w.suffix)]
+			if !strings.Contains(prefix, ".") {
+				return w.target, true
+			}
+		}
+	}
+	return accessTarget{}, false
 }
 
 // Listen accepts Caddy's log connections on a unix socket until ctx is done.
@@ -132,7 +168,7 @@ func (a *AccessLog) ingest(line []byte) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	t, ok := a.hosts[host]
+	t, ok := a.matchTargetLocked(host)
 	if !ok {
 		return
 	}
@@ -172,19 +208,34 @@ func (a *AccessLog) prune(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		cutoff := time.Now().Add(-accessMetricsWindow).Unix()
-		a.mu.Lock()
-		for k, bs := range a.buckets {
-			for m := range bs {
-				if m < cutoff {
-					delete(bs, m)
-				}
-			}
-			if len(bs) == 0 {
-				delete(a.buckets, k)
+		a.pruneOnce(time.Now().Add(-accessMetricsWindow).Unix())
+	}
+}
+
+func (a *AccessLog) pruneOnce(cutoff int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, bs := range a.buckets {
+		for m := range bs {
+			if m < cutoff {
+				delete(bs, m)
 			}
 		}
-		a.mu.Unlock()
+		if len(bs) == 0 {
+			delete(a.buckets, k)
+		}
+	}
+	active := make(map[accessTarget]bool, len(a.hosts)+len(a.wildcards))
+	for _, t := range a.hosts {
+		active[t] = true
+	}
+	for _, w := range a.wildcards {
+		active[w.target] = true
+	}
+	for k := range a.recent {
+		if !active[k] && len(a.buckets[k]) == 0 {
+			delete(a.recent, k)
+		}
 	}
 }
 

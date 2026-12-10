@@ -79,8 +79,8 @@ func (s *Server) runLogWriter(ctx context.Context) {
 				if attrs != nil {
 					raw, _ = json.Marshal(attrs)
 				}
-				// Postgres text cannot hold NUL bytes.
-				msg = strings.ReplaceAll(msg, "\x00", "")
+				// Postgres text cannot hold NUL bytes or invalid UTF-8 sequences.
+				msg = strings.ToValidUTF8(strings.ReplaceAll(msg, "\x00", ""), "")
 				pending = append(pending, []any{l.TS, env, svc, dep, l.Replica, l.Stream, level, msg, raw})
 			}
 			if len(pending) >= 2000 {
