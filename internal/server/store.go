@@ -507,7 +507,7 @@ func (s *Store) ProjectEnvironments(ctx context.Context) map[uuid.UUID][]Environ
 	rows, err := s.db.Query(ctx, `SELECT e.project_id, e.id, e.name,
 		count(i.service_id),
 		count(*) FILTER (WHERE d.status='active'),
-		count(*) FILTER (WHERE d.status IN ('queued','building','deploying')),
+		count(*) FILTER (WHERE d.status IN ('waiting','queued','building','deploying')),
 		count(*) FILTER (WHERE d.status IN ('failed','crashed'))
 		FROM environments e
 		LEFT JOIN (service_instances si JOIN services sv ON sv.id=si.service_id AND sv.deleted_at IS NULL) i
@@ -537,7 +537,7 @@ func (s *Store) ProjectStates(ctx context.Context) map[uuid.UUID][3]int {
 	out := map[uuid.UUID][3]int{}
 	rows, err := s.db.Query(ctx, `SELECT sv.project_id,
 		count(*) FILTER (WHERE d.status='active'),
-		count(*) FILTER (WHERE d.status IN ('queued','building','deploying')),
+		count(*) FILTER (WHERE d.status IN ('waiting','queued','building','deploying')),
 		count(*) FILTER (WHERE d.status IN ('failed','crashed'))
 		FROM (SELECT DISTINCT ON (service_id, environment_id) service_id, environment_id, status FROM deployments
 			ORDER BY service_id, environment_id, created_at DESC) d
@@ -1178,9 +1178,14 @@ func (s *Store) CreateDeployment(ctx context.Context, d *Deployment) error {
 	cfg, _ := json.Marshal(d.Config)
 	src, _ := json.Marshal(d.Source)
 	d.ID = ids.New()
-	return s.db.QueryRow(ctx, `INSERT INTO deployments (id,service_id,environment_id,node_id,status,trigger,triggered_by,config,source,image)
-		VALUES ($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9) RETURNING created_at,updated_at,status`,
-		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
+	// A push waiting for its CI starts as 'waiting' (waitci.go); everything else is queued.
+	status := "queued"
+	if d.Status == "waiting" {
+		status = "waiting"
+	}
+	return s.db.QueryRow(ctx, `INSERT INTO deployments (id,service_id,environment_id,node_id,status,status_detail,trigger,triggered_by,config,source,image)
+		VALUES ($1,$2,$3,$4,$10,$11,$5,$6,$7,$8,$9) RETURNING created_at,updated_at,status`,
+		d.ID, d.ServiceID, d.EnvironmentID, d.NodeID, d.Trigger, d.TriggeredBy, cfg, src, d.Image, status, d.StatusDetail).Scan(&d.CreatedAt, &d.UpdatedAt, &d.Status)
 }
 
 // CreateClaimedDeployment creates a deployment already building, for a caller that runs it at once

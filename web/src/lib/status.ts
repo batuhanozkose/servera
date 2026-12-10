@@ -11,6 +11,7 @@ export interface StatusInfo {
 }
 
 const deploymentStatus: Record<DeploymentStatus, StatusInfo> = {
+  waiting: { label: 'Waiting', tone: 'info', busy: true },
   queued: { label: 'Queued', tone: 'warning', busy: true },
   building: { label: 'Building', tone: 'warning', busy: true },
   deploying: { label: 'Deploying', tone: 'warning', busy: true },
@@ -19,6 +20,7 @@ const deploymentStatus: Record<DeploymentStatus, StatusInfo> = {
   crashed: { label: 'Crashed', tone: 'danger', busy: false },
   removed: { label: 'Removed', tone: 'neutral', busy: false },
   cancelled: { label: 'Cancelled', tone: 'neutral', busy: false },
+  skipped: { label: 'Skipped', tone: 'neutral', busy: false },
 }
 
 export function deploymentStatusInfo(status: DeploymentStatus | string | undefined | null): StatusInfo {
@@ -34,7 +36,19 @@ export function serviceStatusInfo(d: Deployment | null): StatusInfo {
 }
 
 export function isInProgress(status: string): boolean {
-  return status === 'queued' || status === 'building' || status === 'deploying'
+  return status === 'waiting' || status === 'queued' || status === 'building' || status === 'deploying'
+}
+
+/**
+ * Why a deployment is where it is, when that is worth a line: why it failed, what it waits for,
+ * why it was skipped. Danger only for a failure.
+ */
+export function deploymentReason(d: Pick<Deployment, 'status' | 'statusDetail'>): { text: string; danger: boolean } | null {
+  if (!d.statusDetail) return null
+  if (d.status === 'failed' || d.status === 'crashed') return { text: d.statusDetail, danger: true }
+  if (d.status === 'skipped') return { text: d.statusDetail, danger: d.statusDetail.startsWith('CI failed') }
+  if (d.status === 'waiting') return { text: d.statusDetail, danger: false }
+  return null
 }
 
 export function backupStatusInfo(status: string): StatusInfo {

@@ -109,6 +109,8 @@ export interface SourceConfig {
   rootDir?: string
   watchPaths?: string[]
   autoDeploy: boolean
+  /** A push deploys once the commit's GitHub checks pass, and is skipped when one fails. */
+  waitForCI?: boolean
   image?: string
 }
 
@@ -159,6 +161,7 @@ export interface ServiceConfig {
 // ---- deployments ----
 
 export type DeploymentStatus =
+  | 'waiting'
   | 'queued'
   | 'building'
   | 'deploying'
@@ -167,6 +170,7 @@ export type DeploymentStatus =
   | 'crashed'
   | 'removed'
   | 'cancelled'
+  | 'skipped'
 
 export interface DeploymentSource {
   repo?: string

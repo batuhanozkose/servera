@@ -17,7 +17,7 @@ import { deploymentNodeNames } from '@/lib/replicas'
 import { absoluteTime, duration, relativeTime, shortSha } from '@/lib/format'
 import { useDeploymentLogs } from '@/lib/logStreams'
 import { useCancelDeployment, useDeploy, useDeployments, useNodes, useRedeploy } from '@/lib/queries'
-import { deploymentStatusInfo, isInProgress } from '@/lib/status'
+import { deploymentReason, deploymentStatusInfo, isInProgress } from '@/lib/status'
 import { triggerName } from '@/lib/triggers'
 import type { Deployment, DeploymentStatus, Service } from '@/lib/types'
 import { LogViewer, type LogEntry } from './LogViewer'
@@ -349,7 +349,7 @@ function DeploymentCard({
   onOpen: () => void
 }) {
   const src = sourceOf(d)
-  const failedDetail = d.statusDetail && (d.status === 'failed' || d.status === 'crashed')
+  const reason = deploymentReason(d)
   const footer = isLive
     ? [`Live for ${relativeTime(d.liveAt ?? d.startedAt ?? d.updatedAt).replace(/ ago$/, '')}`, took(d.buildStartedAt, d.buildFinishedAt) && `built in ${took(d.buildStartedAt, d.buildFinishedAt)}`, took(d.startedAt, d.liveAt) && `started in ${took(d.startedAt, d.liveAt)}`].filter(Boolean).join(' · ')
     : isInProgress(d.status)
@@ -387,9 +387,9 @@ function DeploymentCard({
         </Button>
         <DeploymentMenu d={d} isLive={isLive} actions={actions} />
       </div>
-      {(footer || failedDetail) && (
+      {(footer || reason) && (
         <div className={cn('border-t px-5 py-2.5 text-[12.5px]', isLive ? 'border-success/15 text-success' : 'border-border text-fg-muted')}>
-          {failedDetail ? <span className="text-danger">{d.statusDetail}</span> : footer}
+          {reason ? <span className={reason.danger ? 'text-danger' : 'text-fg-muted'}>{reason.text}</span> : footer}
         </div>
       )}
     </article>
@@ -399,7 +399,7 @@ function DeploymentCard({
 /** A deployment as one card that opens it: what the Overview lists as recent. */
 export function DeploymentSummary({ d, service, onOpen }: { d: Deployment; service: Pick<Service, 'template' | 'icon' | 'kind'>; onOpen: () => void }) {
   const src = sourceOf(d)
-  const failed = d.statusDetail && (d.status === 'failed' || d.status === 'crashed')
+  const reason = deploymentReason(d)
   return (
     <button
       type="button"
@@ -416,7 +416,7 @@ export function DeploymentSummary({ d, service, onOpen }: { d: Deployment; servi
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] font-medium">{src.title}</span>
         <Meta d={d} />
-        {failed && <span className="mt-0.5 block truncate text-[12.5px] text-danger">{d.statusDetail}</span>}
+        {reason && <span className={cn('mt-0.5 block truncate text-[12.5px]', reason.danger ? 'text-danger' : 'text-fg-muted')}>{reason.text}</span>}
       </span>
       <ChevronRight className="size-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5" />
     </button>
@@ -435,6 +435,7 @@ function HistoryRow({
   onOpen: () => void
 }) {
   const src = sourceOf(d)
+  const reason = deploymentReason(d)
   // Each deployment a card of its own, on a hairline: one is told from the next at a glance.
   return (
     <li className="group flex items-center gap-3.5 rounded-[16px] bg-surface-2/70 px-5 py-3.5 shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-surface-2 hover:shadow-[inset_0_0_0_1px_var(--border-strong)]">
@@ -443,9 +444,7 @@ function HistoryRow({
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
         <p className="truncate text-[14.5px] font-medium">{src.title}</p>
         <Meta d={d} />
-        {d.statusDetail && (d.status === 'failed' || d.status === 'crashed') && (
-          <p className="mt-0.5 truncate text-[12.5px] text-danger">{d.statusDetail}</p>
-        )}
+        {reason && <p className={cn('mt-0.5 truncate text-[12.5px]', reason.danger ? 'text-danger' : 'text-fg-muted')}>{reason.text}</p>}
       </button>
       <span className="opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
         <DeploymentMenu d={d} isLive={false} actions={actions} onOpen={onOpen} />

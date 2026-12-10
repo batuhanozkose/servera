@@ -122,7 +122,7 @@ func (s *Server) checkForNewCommit(ctx context.Context, client *http.Client, in 
 	}
 	d := Deployment{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Trigger: "push",
 		Config: in.Config, Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: in.Config.Source.Branch, Commit: head}}
-	if err := s.store.CreateDeployment(ctx, &d); err != nil {
+	if err := s.createPushDeployment(ctx, &d); err != nil {
 		s.log.Error("auto-deploy: create deployment", "err", err)
 		return
 	}

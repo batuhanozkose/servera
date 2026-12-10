@@ -70,10 +70,13 @@ Consequences:
 ## Deployment pipeline
 
 ```
-queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ active
-   │          │                                   │
-   └──────────┴──────── failed / cancelled ◀──────┘   (the previous deployment keeps serving)
+[waiting] ─▶ queued ─▶ building ─▶ [pre-deploy command] ─▶ deploying ─▶ active
+    │           │          │                                   │
+ skipped        └──────────┴──────── failed / cancelled ◀──────┘   (the previous deployment keeps serving)
 ```
+
+A push to a service that waits for CI starts as `waiting` until the commit's GitHub checks pass,
+and ends as `skipped` when one fails or a newer push replaces it (guides/github.md, Wait for CI).
 
 1. **Claim** the oldest queued deployment (`FOR UPDATE SKIP LOCKED`); cancel older queued ones.
 2. **Place** it: a service with a volume stays on the volume's node; otherwise the current node

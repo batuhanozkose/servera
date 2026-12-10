@@ -28,6 +28,11 @@ How to write an entry:
   (or typed as owner/name for a public one), and the branch from the repository's branches; both
   were typed by hand. The repository reads as a card with Change and Disconnect, and the branch
   shares one with deploying on push, turned on and off there.
+- **Wait for CI:** a service that deploys on push can wait for the commit's GitHub checks. The
+  deployment shows as Waiting with the check it waits for, deploys when they pass, and is Skipped
+  with the failed check's name when one fails. Existing GitHub Apps need the Checks: read
+  permission added (docs/guides/github.md).
+- **Escape** closes an open menu or picker before the sheet under it.
 - **The service sheet's header** has no Deploy button: pending changes are deployed from the bar
   that lists them, the live deployment is redeployed from Overview, and the newest commit or image is
   deployed from the live deployment's menu (Deploy Latest Commit, Deploy Latest Image). A bucket not

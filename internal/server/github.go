@@ -386,14 +386,14 @@ func (s *Server) githubManifest(w http.ResponseWriter, r *http.Request) {
 		"setup_on_update": true,
 		"public":          false,
 		"default_permissions": map[string]string{
-			"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "read",
+			"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "read", "checks": "read",
 		},
 	}
 	// GitHub rejects webhook URLs it cannot reach, even inactive ones, so local installs
 	// create the app without webhooks and rely on polling.
 	if webhooks {
 		manifest["hook_attributes"] = map[string]any{"url": base + "/api/github/webhook", "active": true}
-		manifest["default_events"] = []string{"push", "pull_request"}
+		manifest["default_events"] = []string{"push", "pull_request", "check_suite", "status"}
 	}
 	target := "https://github.com/settings/apps/new?state=" + state
 	if in.Organization != "" {
@@ -630,6 +630,11 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.github.installations(r.Context(), true)
 		w.WriteHeader(http.StatusNoContent)
 		return
+	case "check_suite", "check_run", "status":
+		// A check finished: a deployment waiting for CI may go now.
+		s.kickCI()
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "push":
 	default:
 		w.WriteHeader(http.StatusNoContent)
@@ -732,7 +737,7 @@ func (s *Server) deployOnPush(ctx context.Context, fullName, branch, defaultBran
 		}
 		d := Deployment{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Trigger: "push", Config: in.Config,
 			Source: DeploymentSource{Repo: in.Config.Source.Repo, Branch: branch, Commit: commit, AuthorLogin: authorLogin}}
-		if err := s.store.CreateDeployment(ctx, &d); err != nil {
+		if err := s.createPushDeployment(ctx, &d); err != nil {
 			return n, err
 		}
 		s.store.Audit(ctx, nil, nil, "system", "deployment.push", "deployment", &d.ID, map[string]string{"commit": commit, "via": "webhook"})

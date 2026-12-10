@@ -100,6 +100,7 @@ type Server struct {
 	hub          *Hub
 	live         liveFeed // changes the dashboard follows (livechanges.go)
 	deployer     *deployer
+	ciKick       chan struct{} // wakes the Wait for CI loop (waitci.go)
 	github       *ghClient
 	cli          *cliLogins
 	monitors     *monitorTracker
@@ -129,6 +130,7 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 	s.store.subnetReuseAfter = cfg.SubnetReuseAfter
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
+	s.ciKick = make(chan struct{}, 1)
 	s.github = newGHClient(s)
 	s.cli = &cliLogins{byCode: map[string]*cliLogin{}}
 	s.monitors = newMonitorTracker()
@@ -168,6 +170,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.deployer.run(ctx)
 	go s.runScheduler(ctx)
 	go s.runAutoDeploy(ctx)
+	go s.runCIWaiter(ctx)
 	go s.runDomainChecks(ctx)
 	s.recoverMigrations(ctx)
 	started := time.Now()

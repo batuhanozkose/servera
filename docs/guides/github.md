@@ -20,7 +20,13 @@ Install the app on more accounts or organizations with **Install on another acco
 |---|---|
 | Contents: read, Metadata: read | cloning repositories for builds, detecting new commits |
 | Pull requests: read | preview environments per pull request (planned) |
-| Commit statuses: read & write | showing "servera/<service> (<environment>)" deploy results next to commits |
+| Commit statuses: read & write | showing "servera/<service> (<environment>)" deploy results next to commits; reading other CI's statuses for Wait for CI |
+| Checks: read | Wait for CI: reading a commit's check runs (GitHub Actions and other apps) |
+
+Apps created before Servera asked for **Checks: read** do not have it. Add it on GitHub (the app's
+settings → Permissions & events → Checks: Read-only, and subscribe to the **Check suite** and
+**Status** events), then accept the new permission on the installation. Until then a service that
+waits for CI skips its pushes with a message saying the checks cannot be read.
 
 Servera requests a short-lived installation token (one hour) per account when it needs one; tokens
 are passed to the build for that clone only and are never written to disk or logs.
@@ -52,6 +58,23 @@ commit's author and their avatar: GitHub names them on a push, or a GitHub priva
 
 Commit statuses are only posted by installations reachable from the internet, so links on GitHub
 always open.
+
+## Wait for CI
+
+With auto-deploy on, Settings → Source → Branch → **Wait for CI** makes a push wait for the commit's
+GitHub checks before it deploys:
+
+- The deployment appears at once as **Waiting**, with the check it waits for.
+- When every check run and commit status has passed (success, neutral or skipped), it is queued and
+  deploys as usual. Servera's own `servera/…` statuses are left out.
+- When one fails (failure, error, cancelled, timed out, action required), it is **Skipped**, with the
+  check that failed. The running deployment keeps running.
+- A commit with no checks at all deploys after two minutes: CI usually registers its checks seconds
+  after the push. Checks that have not finished after six hours skip the deployment.
+- A newer push replaces a deployment still waiting: the older one is skipped.
+- Servera looks every 20 seconds; with a webhook, a finished check suite or status wakes it at once.
+- Only pushes wait. Deploying by hand, redeploying and rolling back never do.
+
 
 ## Moving from a local to a public installation
 

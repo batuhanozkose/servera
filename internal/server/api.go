@@ -1580,7 +1580,7 @@ func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch d.Status {
-	case "queued", "building", "deploying":
+	case "waiting", "queued", "building", "deploying":
 		_ = s.store.SetDeploymentStatus(r.Context(), d.ID, "cancelled", "cancelled by user")
 		s.deployer.cancel(d.ID)
 		s.hub.PushAll(r.Context())
@@ -1645,7 +1645,7 @@ func (s *Server) deploymentLogs(w http.ResponseWriter, r *http.Request) {
 		raw, _ := json.Marshal(cur)
 		fmt.Fprintf(w, "event: deployment\ndata: %s\n\n", raw)
 		fl.Flush()
-		final := cur.Status != "queued" && cur.Status != "building" && cur.Status != "deploying"
+		final := cur.Status != "waiting" && cur.Status != "queued" && cur.Status != "building" && cur.Status != "deploying"
 		if final && len(lines) == 0 {
 			fmt.Fprint(w, "event: end\ndata: {}\n\n")
 			fl.Flush()

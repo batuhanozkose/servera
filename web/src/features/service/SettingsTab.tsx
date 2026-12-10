@@ -22,6 +22,7 @@ import {
   Trash2,
   TriangleAlert,
   Truck,
+  ShieldCheck,
   Zap,
   Database as DatabaseIcon,
 } from 'lucide-react'
@@ -267,6 +268,7 @@ function normalize(c: ServiceConfig): ServiceConfig {
           }
         : { image: str(c.source.image) }),
       autoDeploy: isRepo ? c.source.autoDeploy : false,
+      waitForCI: isRepo && c.source.autoDeploy && c.source.waitForCI ? true : undefined,
     },
     build: isRepo
       ? { builder: c.build.builder || undefined, dockerfilePath: str(c.build.dockerfilePath), buildCommand: str(c.build.buildCommand) }
@@ -526,7 +528,7 @@ function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext
 
       {isRepo && (
         <>
-          <Setting title="Branch" description="Deployments build this branch." keywords="git branch auto deploy automatic github push">
+          <Setting title="Branch" description="Deployments build this branch." keywords="git branch auto deploy automatic github push wait for ci checks actions">
             <div className="overflow-hidden rounded-[14px] bg-surface-2/60">
               <div className="flex items-center gap-3 py-1 pr-3 pl-4">
                 <GitBranch className="size-[18px] shrink-0 text-fg-muted" aria-hidden />
@@ -541,6 +543,20 @@ function SourceSettings({ draft, ctx }: { draft: Draft; ctx: ServicePanelContext
                   {c.source.autoDeploy ? 'Disable' : 'Enable'}
                 </Button>
               </div>
+              {c.source.autoDeploy && (
+                <div className="flex items-center gap-3 border-t border-border bg-[color-mix(in_srgb,var(--fg)_2%,transparent)] py-2.5 pr-3 pl-4">
+                  <ShieldCheck className={cn('size-[18px] shrink-0', c.source.waitForCI ? 'text-fg' : 'text-fg-subtle')} aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className={cn('text-[14px]', !c.source.waitForCI && 'text-fg-muted')}>
+                      {c.source.waitForCI ? 'Waits for GitHub checks to pass' : 'Deploys without waiting for CI'}
+                    </p>
+                    {c.source.waitForCI && <p className="mt-0.5 text-[12.5px] text-fg-muted">A push whose checks fail is skipped.</p>}
+                  </div>
+                  <Button size="sm" variant="outline" className="bg-transparent" onClick={() => set('source', { waitForCI: !c.source.waitForCI })}>
+                    {c.source.waitForCI ? 'Stop Waiting' : 'Wait for CI'}
+                  </Button>
+                </div>
+              )}
             </div>
           </Setting>
           <OptionalSetting
