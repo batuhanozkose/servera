@@ -13,6 +13,25 @@ make test         # unit tests
 Open http://servera.localhost. [Local development](docs/guides/local-development.md) covers the
 stack, a second node (`scripts/dev-node.sh up`), and how to reset it.
 
+## What happens to an issue
+
+A new issue gets **`needs-triage`**. A maintainer answers within two working days and labels it:
+
+| Label | Means |
+| --- | --- |
+| `bug`, `enhancement`, `question`, `documentation` | what kind of issue it is |
+| `area: …` | the part of Servera it is about (databases, backups, templates, networking…) |
+| `needs-info` | we need something from you (steps, logs, versions) before we can go on |
+| `needs-design` | the approach has to be agreed first, often in an ADR |
+| `accepted` | agreed: it will be done, by a maintainer or by you if you offered |
+| `help wanted`, `good first issue` | a good place to contribute |
+| `wontfix`, `duplicate` | closed, with the reason in a comment |
+
+A bug report is reproduced on the local stack before it is accepted. A feature is weighed against
+[the roadmap](docs/ROADMAP.md) and the ADRs; if we say no, we say why. If you want to send the pull
+request yourself, say so in the issue and wait for `accepted`, so your work does not go into an
+approach we would not merge.
+
 ## Before you write code
 
 - **Read the relevant [ADR](docs/adr/README.md).** A decision that is expensive to reverse (a data
@@ -60,6 +79,23 @@ pull request.
 
 Keep a pull request to one change. Describe what it does, why, how you tested it (which scripts,
 on what), and anything a reviewer should look at closely. Screenshots for UI changes.
+
+CI runs the unit tests, the linters and the migration check, not the end-to-end scripts (they need
+the local stack): a maintainer runs those of the area you changed before merging, and tells you in
+the pull request what they found. Pull requests are squash-merged.
+
+### Sign your work (DCO)
+
+Servera is under the [Apache License 2.0](LICENSE). Every commit carries a `Signed-off-by` line, by
+which you certify the [Developer Certificate of Origin](https://developercertificate.org): that you
+wrote the change, or otherwise have the right to submit it under the project's license.
+
+```bash
+git commit -s                 # adds: Signed-off-by: Your Name <you@example.com>
+git rebase --signoff main     # signs off the commits already on your branch
+```
+
+A check on every pull request says which commits lack it.
 
 ## Security
 

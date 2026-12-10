@@ -1,0 +1,21 @@
+name: Triage
+
+# A new issue waits for a maintainer under needs-triage (CONTRIBUTING.md, "What happens to an
+# issue"). Issue forms add it too; this covers issues opened through the API or the CLI.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark it for triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-triage

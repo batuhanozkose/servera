@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- What this changes, and the problem it solves. Link the issue or ADR. -->
+<!-- What this changes, and the problem it solves. Link the issue ("Closes #123") or ADR. -->
 
 ## How it was tested
 
@@ -13,3 +13,4 @@ and where (make dev, one node or two). Screenshots for UI changes, both themes. 
 - [ ] An ADR for a decision that is expensive to reverse
 - [ ] Migrations compatible with the last release
 - [ ] No secrets or private data
+- [ ] Every commit signed off (`git commit -s`, see CONTRIBUTING.md)
