@@ -276,8 +276,8 @@ function AutomaticTakeover({
       {pending && !t.automatic && <p className="mt-2 text-fg-muted">Asking the servers to vote: this takes up to a minute.</p>}
       {t.automatic && (
         <div className="mt-3 flex flex-col gap-2">
-          <p className="flex items-center gap-2">
-            <span className={cn('size-2 shrink-0 rounded-full', !known ? 'bg-fg-subtle' : ready ? 'bg-success' : 'bg-warning')} aria-hidden />
+          <p className="flex items-start gap-2">
+            <span className={cn('mt-[6px] size-2 shrink-0 rounded-full', !known ? 'bg-fg-subtle' : ready ? 'bg-success' : 'bg-warning')} aria-hidden />
             {!known
               ? `Unknown right now: the dashboard cannot reach a majority of the voters${t.readAt ? ` (last answer ${relativeTime(t.readAt)})` : ''}. The servers still decide among themselves.`
               : ready
