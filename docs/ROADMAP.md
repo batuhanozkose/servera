@@ -207,7 +207,8 @@ lists what is done (✅) and what remains.
 - Cross-node encrypted mesh
 - ✅ TCP proxies for databases and non-HTTP services ([guide](guides/tcp-proxy.md))
 - ✅ HTTP access logs and request metrics ([guide](guides/http-logs.md))
-- Rate-limit and abuse protection at the edge
+- 🚧 Abuse protection at the edge: ✅ header and idle timeouts against slow clients
+  ([guide](guides/domains.md#limits-at-the-edge)); ○ per-address request limits
 
 **Exit:** a service is reachable on a custom domain with valid TLS and talks privately to its database on another node.
 

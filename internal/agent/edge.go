@@ -166,19 +166,19 @@ func (e *Edge) render(routes []protocol.Route) obj {
 		"body":        "No service is deployed at this address.\n",
 	}}}
 	servers := obj{
-		"http": obj{
+		"http": withEdgeTimeouts(obj{
 			"listen":          []string{":80"},
 			"routes":          append(httpRoutes, notFound),
 			"automatic_https": obj{"disable_redirects": len(httpsRoutes) == 0},
 			"logs":            obj{},
-		},
+		}),
 	}
 	if len(httpsRoutes) > 0 {
-		servers["https"] = obj{
+		servers["https"] = withEdgeTimeouts(obj{
 			"listen": []string{":443"},
 			"routes": append(httpsRoutes, notFound),
 			"logs":   obj{},
-		}
+		})
 	}
 	apps := obj{"http": obj{"servers": servers}}
 
@@ -221,4 +221,14 @@ func (e *Edge) render(routes []protocol.Route) obj {
 		}}
 	}
 	return cfg
+}
+
+// withEdgeTimeouts bounds what a client can hold open without sending a request: its headers must
+// arrive within 15 seconds (a client trickling them in, slowloris, cannot tie up connections),
+// and an idle keep-alive connection closes after two minutes. Bodies and responses have no limit:
+// uploads, server-sent events and WebSockets run as long as they need.
+func withEdgeTimeouts(server obj) obj {
+	server["read_header_timeout"] = "15s"
+	server["idle_timeout"] = "2m"
+	return server
 }

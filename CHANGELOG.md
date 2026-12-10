@@ -35,6 +35,8 @@ How to write an entry:
 
 ### Fixed
 
+- The edge cuts off a client that sends its request headers slowly to hold connections open
+  (slowloris): headers must arrive within 15 seconds, and idle connections close after two minutes.
 - A dialog's close button no longer sits on a plate, like the service sheet's.
 - The installer waits for the server's own package updates to finish instead of failing on their
   lock, which a new server often hits in its first minutes.

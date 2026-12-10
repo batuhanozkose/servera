@@ -23,6 +23,8 @@ func TestEdgeRender(t *testing.T) {
 		`"endpoint":"http://servera-agent:9090/ask"`,
 		`"dial":"srv-app-x-0:8080"`,
 		`"dial":"srv-web-y-0:3000"`,
+		`"read_header_timeout":"15s"`,
+		`"idle_timeout":"2m"`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("rendered config missing %s", want)
