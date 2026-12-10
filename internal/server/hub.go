@@ -286,12 +286,17 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		h.mu.Lock()
-		if h.agents[node.ID] == ac {
+		current := h.agents[node.ID] == ac
+		if current {
 			delete(h.agents, node.ID)
 			h.disconnectedAt[node.ID] = time.Now()
 		}
 		h.mu.Unlock()
 		h.orphan(node.ID, ac)
+		if !current {
+			// Replaced by the agent's new connection: the node is still connected, through it.
+			return
+		}
 		_ = h.srv.store.NodeSeen(context.Background(), node.ID, "offline", "", "", nil)
 		h.srv.log.Warn("agent disconnected", "node", node.Name)
 	}()

@@ -71,6 +71,8 @@ How to write an entry:
   state: it held the hub's lock while asking the hub again whether a node takes traffic, and the
   agent waiting for the lock in between blocked both. Apps kept running; deploys, routes and the
   dashboard's node list stopped.
+- When an agent reconnected, the end of its replaced connection marked the server offline although
+  it was connected through the new one.
 - A request the control plane cancelled (a register question asked of several agents and answered by
   a majority) closed that agent's whole connection if it was still waiting to be written; every agent
   dropped and reconnected at once. Cancelling a message now only keeps it from being sent.
