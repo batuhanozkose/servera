@@ -101,22 +101,10 @@ export function VolumeBackups({ environment, node, volume }: { environment: Envi
                   : 'Copies stay on this server: they help with a mistake, not with losing the machine. An owner can send them off-site in Settings → Backups.'}
             </p>
           </div>
-          {on ? (
-            <Button variant="primary" size="sm" icon={<Archive className="size-3.5" />} loading={running} onClick={() => create.mutate()}>
-              Back Up Now
+          {!on && canEdit && (
+            <Button variant="primary" size="sm" loading={save.isPending} onClick={() => save.mutate({ schedule: SCHEDULE_PRESETS[0].cron, retentionDays: 7 })}>
+              Turn On
             </Button>
-          ) : (
-            <span className="flex shrink-0 gap-2">
-              {/* One backup now, without a schedule: before a risky change, say. */}
-              <Button variant="outline" size="sm" className="bg-transparent" loading={running} onClick={() => create.mutate()}>
-                Back Up Now
-              </Button>
-              {canEdit && (
-                <Button variant="primary" size="sm" loading={save.isPending} onClick={() => save.mutate({ schedule: SCHEDULE_PRESETS[0].cron, retentionDays: 7 })}>
-                  Turn On
-                </Button>
-              )}
-            </span>
           )}
         </div>
 
@@ -179,9 +167,15 @@ export function VolumeBackups({ environment, node, volume }: { environment: Envi
       </section>
 
       <section aria-labelledby="volume-backups-list">
-        <h3 id="volume-backups-list" className="mb-2.5 px-1 text-[13px] font-semibold text-fg-muted">
-          Backups
-        </h3>
+        <div className="mb-2.5 flex items-center gap-3 px-1">
+          <h3 id="volume-backups-list" className="text-[13px] font-semibold text-fg-muted">
+            Backups
+          </h3>
+          {/* One backup now, scheduled or not (before a risky change, say): an extra, not a duty. */}
+          <Button variant="ghost" size="sm" className="ml-auto" icon={<Archive className="size-3.5" />} loading={running} onClick={() => create.mutate()}>
+            Back Up Now
+          </Button>
+        </div>
         {backups.isPending ? (
           <SkeletonRows rows={3} />
         ) : backups.isError ? (
