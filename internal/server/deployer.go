@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"maps"
+	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +36,9 @@ const maxConcurrentBuilds = 2
 type deployer struct {
 	srv  *Server
 	wake chan struct{}
+	// sem holds a slot per deployment being processed (maxConcurrentBuilds); one that waits for
+	// its databases gives its slot back meanwhile.
+	sem chan struct{}
 
 	mu      sync.Mutex
 	running map[uuid.UUID]context.CancelFunc
@@ -68,6 +74,7 @@ func (d *deployer) run(ctx context.Context) {
 		}
 	}
 	sem := make(chan struct{}, maxConcurrentBuilds)
+	d.sem = sem
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
 	for {
@@ -194,6 +201,97 @@ func (d *deployer) placeWaiting(ctx context.Context, dep Deployment) (uuid.UUID,
 
 // placementWait is how long a deployment waits for an offline server before it fails.
 const placementWait = 5 * time.Minute
+
+// databaseWait is how long an app's deployment waits for the databases it references to go live.
+const databaseWait = 10 * time.Minute
+
+// referencedService finds the services a variable references, by slug or name:
+// ${{postgres.POSTGRES_PASSWORD}}, ${{Postgres.DATABASE_URL}}.
+var referencedService = regexp.MustCompile(`\$\{\{\s*([^.{}]+?)\s*\.[A-Za-z_]`)
+
+// waitForDatabases holds an app's deployment while a database it references is itself on its way
+// (queued, building or starting) in the same environment. A template, an import or "deploy all"
+// starts an app and its database at once, and an app that cannot reach its database on its first
+// start crashes until its deployment fails. A database that is live, failed or stopped is not
+// waited for, and none is waited for longer than databaseWait.
+func (d *deployer) waitForDatabases(ctx context.Context, dep Deployment, sv Service) {
+	if sv.Kind != "app" {
+		return
+	}
+	vars, err := d.srv.store.ListVariables(ctx, dep.EnvironmentID, &dep.ServiceID, false)
+	if err != nil {
+		return
+	}
+	refs := map[string]bool{}
+	for _, v := range vars {
+		for _, m := range referencedService.FindAllStringSubmatch(v.Value, -1) {
+			refs[strings.ToLower(m[1])] = true
+		}
+	}
+	if len(refs) == 0 {
+		return
+	}
+	others, err := d.srv.store.ListServices(ctx, sv.ProjectID)
+	if err != nil {
+		return
+	}
+	dbs := map[uuid.UUID]string{}
+	for _, o := range others {
+		if o.Kind == "database" && (refs[o.Slug] || refs[strings.ToLower(o.Name)]) && o.ID != sv.ID {
+			dbs[o.ID] = o.Name
+		}
+	}
+	if len(dbs) == 0 {
+		return
+	}
+	deadline := time.Now().Add(databaseWait)
+	logged := false
+	// While it waits, its slot goes to others (its database may be the next in the queue); it
+	// takes one again before it goes on.
+	released := false
+	defer func() {
+		if released {
+			d.sem <- struct{}{}
+		}
+	}()
+	for {
+		latest, err := d.srv.store.LatestDeployments(ctx, dep.EnvironmentID)
+		if err != nil {
+			return
+		}
+		var pending []string
+		for _, l := range latest {
+			if name, ok := dbs[l.ServiceID]; ok && (l.Status == "queued" || l.Status == "building" || l.Status == "deploying") {
+				pending = append(pending, name)
+			}
+		}
+		if len(pending) == 0 {
+			if logged {
+				d.logf(dep.ID, "deploy", "%s is live", strings.Join(slices.Sorted(maps.Values(dbs)), ", "))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			d.logf(dep.ID, "deploy", "Still waiting for %s after %s; starting anyway", strings.Join(pending, ", "), databaseWait)
+			return
+		}
+		if !logged {
+			sort.Strings(pending)
+			d.logf(dep.ID, "deploy", "Waiting for %s to go live", strings.Join(pending, ", "))
+			logged = true
+		}
+		if !released && d.sem != nil {
+			<-d.sem
+			released = true
+			d.kick()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
 
 func (d *deployer) fail(dep Deployment, err error) {
 	d.srv.reportStatus(dep, "failure", err.Error())
@@ -421,7 +519,11 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		d.logf(dep.ID, "deploy", "warning: replicas stay on this server: %v", err)
 	}
 
-	// Check the deployment was not superseded or cancelled while building.
+	// An app whose databases are being deployed with it waits for them: its first start (and its
+	// pre-deploy command) needs them.
+	d.waitForDatabases(ctx, dep, sv)
+
+	// Check the deployment was not superseded or cancelled while building or waiting.
 	if cur, err := d.srv.store.GetDeployment(ctx, dep.ID); err != nil || cur.Status != "building" {
 		return
 	}

@@ -46,6 +46,10 @@ How to write an entry:
 
 ### Fixed
 
+- **An app no longer fails its first deploy because its database was still starting.** An app
+  whose variables reference a database that is being deployed at the same time (a template, a
+  Compose import, deploying everything) waits for it to go live, up to ten minutes, before it
+  starts and before its pre-deploy command.
 - **Deleting frees the disk.** The data of a deleted volume, and of the volumes of a deleted
   service, environment or project, stayed on its server forever. It is now removed a day after the
   deletion (the day leaves time to copy it out by hand), and so is the copy a moved service leaves
