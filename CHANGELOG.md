@@ -13,10 +13,23 @@ How to write an entry:
 
 ## Unreleased
 
+## v0.1.0-rc.10 (2026-12-11)
+
 ### Added
 
-- **WordPress template.** Websites and blogs with themes and plugins, in one step: WordPress with
-  its files on a volume, and MySQL 8.4.
+- **A preview per pull request.** Project → Settings → Previews gives each open pull request an
+  environment of its own: its branch runs with empty databases under new passwords and its own
+  domains, pushes to it deploy, its commit statuses link to the preview (and, with the GitHub
+  App's Pull requests: write permission, one comment lists every service's link), and it is
+  deleted when the pull request closes. Pull requests from forks get none. A limit (5 by default)
+  bounds how many run at once.
+- **Import a Docker Compose file.** Paste one, upload it, fetch it from a URL or drop it on a
+  project's canvas, and each service becomes a Servera service, with its database turned into a
+  managed one (backups, point-in-time recovery) carrying the file's credentials. A preview draws
+  the services as the canvas will look before anything is created: click a card for what it
+  becomes, which variables were changed to keep connections working, and what is not carried over.
+  The file's `${VARIABLES}` are asked for, with random secrets on request. Also
+  `servera compose import` and the `import-compose` MCP tool.
 - **Databases reached from outside are encrypted.** A database's TCP proxy now speaks TLS the way
   each database starts it (Postgres, MySQL, MariaDB, Redis and MongoDB), with a certificate for the
   proxy's host name that clients can verify: Let's Encrypt's, also for a server addressed by its IP.
@@ -26,24 +39,15 @@ How to write an entry:
 - **Require TLS**, per proxy, refuses clients that do not encrypt, with an error that says how to
   connect. New proxies require it; the dashboard, `servera tcp-proxy update` and the
   `update-tcp-proxy` MCP tool turn it on or off.
-- **Import a Docker Compose file.** Paste one, upload it, fetch it from a URL or drop it on a
-  project's canvas, and each service becomes a Servera service, with its database turned into a
-  managed one (backups, point-in-time recovery) carrying the file's credentials. A preview draws
-  the services as the canvas will look before anything is created: click a card for what it
-  becomes, which variables were changed to keep connections working, and what is not carried over.
-  The file's `${VARIABLES}` are asked for, with random secrets on request. Also
-  `servera compose import` and the `import-compose` MCP tool.
 - **Redis itself**, next to Valkey: the Database palette offers **Redis** (Redis's official image,
   8.2 by default, 8.12 on request) beside **Redis (Valkey)**, which stays the default. Redis 8 has
   time series and vector sets built in, which Valkey does not have; both get the same variables,
   backups, browser, Health view and TLS proxy. Also `servera add -d redis-official`, and
   `redis({ engine: "redis" })` in `servera.ts`.
-- **A preview per pull request.** Project → Settings → Previews gives each open pull request an
-  environment of its own: its branch runs with empty databases under new passwords and its own
-  domains, pushes to it deploy, its commit statuses link to the preview (and, with the GitHub
-  App's Pull requests: write permission, one comment lists every service's link), and it is
-  deleted when the pull request closes. Pull requests from forks get none. A limit (5 by default)
-  bounds how many run at once.
+- **WordPress template.** Websites and blogs with themes and plugins, in one step: WordPress with
+  its files on a volume, and MySQL 8.4.
+- **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
+  one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
 - **Templates from the CLI and agents.** `servera add -t n8n` creates a template's app with its
   databases (`servera add -t list` lists them), and the MCP template tools find and deploy app
   templates as well as databases.
@@ -51,8 +55,6 @@ How to write an entry:
   `${SERVERA_PRIVATE_DOMAIN}`) becomes the service's own reference instead of a variable to fill
   in, a service's `x-servera: { name: … }` names its card, and a Postgres `command` of
   `-c name=value` options becomes the managed database's start options.
-- **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
-  one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
 
 ### Changed
 
@@ -62,20 +64,27 @@ How to write an entry:
   databases now named after the app (`n8n` rather than `app`).
 - A Railway project's Redis is imported as Redis of the same series (it was Valkey), so data that
   only Redis can read copies across.
+- **The control plane does far less work to tell each server what to run.** Every 15 seconds, and
+  after every change, it read and decrypted every running deployment's variables once per server;
+  it now reads the cluster's state once per round and keeps deployments' variables, which never
+  change, decrypted in a bounded cache.
 
 ### Fixed
 
-- **A deploy by hand shows its commit author's avatar.** Only a push named the author's GitHub
-  account; Servera now asks GitHub whose account a commit's address belongs to, and fills in the
-  running deployments that lacked it.
-- **An app no longer fails its first deploy because its database was still starting.** An app
-  whose variables reference a database that is being deployed at the same time (a template, a
-  Compose import, deploying everything) waits for it to go live, up to ten minutes, before it
-  starts and before its pre-deploy command.
 - **Deleting frees the disk.** The data of a deleted volume, and of the volumes of a deleted
   service, environment or project, stayed on its server forever. It is now removed a day after the
   deletion (the day leaves time to copy it out by hand), and so is the copy a moved service leaves
   on its old server.
+- **An app no longer fails its first deploy because its database was still starting.** An app
+  whose variables reference a database that is being deployed at the same time (a template, a
+  Compose import, deploying everything) waits for it to go live, up to ten minutes, before it
+  starts and before its pre-deploy command.
+- **A deploy by hand shows its commit author's avatar.** Only a push named the author's GitHub
+  account; Servera now asks GitHub whose account a commit's address belongs to, and fills in the
+  running deployments that lacked it.
+- **A lost server's alert closes when it comes back**, also after the control plane restarted while
+  it was away, and a later loss of the same server lists its own services instead of the first
+  loss's.
 
 ### Upgrade notes
 
@@ -89,7 +98,8 @@ How to write an entry:
   today stops. Turn on Require TLS for each (service → Settings → Public network, marked with an
   open lock) once its clients connect with TLS; turning it on moves an unedited `*_PUBLIC_URL` to
   the TLS form.
-- With several servers, run Upgrade Servers: TLS is in the agent. Each database proxy restarts once
+- With several servers, run Upgrade Servers: TLS and removing deleted volumes are in the agent, and a
+  server keeps its deleted volumes until its agent is upgraded. Each database proxy restarts once
   when its agent is upgraded, which drops connections open through it.
 - A server addressed by its IP gets a six-day Let's Encrypt certificate for that IP, renewed by its
   edge, which needs port 80 or 443 reachable as it does for HTTPS.
