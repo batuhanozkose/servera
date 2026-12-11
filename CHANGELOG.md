@@ -24,6 +24,13 @@ How to write an entry:
 - **Require TLS**, per proxy, refuses clients that do not encrypt, with an error that says how to
   connect. New proxies require it; the dashboard, `servera tcp-proxy update` and the
   `update-tcp-proxy` MCP tool turn it on or off.
+- **Import a Docker Compose file.** Paste one, upload it, fetch it from a URL or drop it on a
+  project's canvas, and each service becomes a Servera service, with its database turned into a
+  managed one (backups, point-in-time recovery) carrying the file's credentials. A preview draws
+  the services as the canvas will look before anything is created: click a card for what it
+  becomes, which variables were changed to keep connections working, and what is not carried over.
+  The file's `${VARIABLES}` are asked for, with random secrets on request. Also
+  `servera compose import` and the `import-compose` MCP tool.
 - **Redis itself**, next to Valkey: the Database palette offers **Redis** (Redis's official image,
   8.2 by default, 8.12 on request) beside **Redis (Valkey)**, which stays the default. Redis 8 has
   time series and vector sets built in, which Valkey does not have; both get the same variables,

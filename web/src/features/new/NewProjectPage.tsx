@@ -16,6 +16,7 @@ import {
   Sparkles,
   SquareDashed,
   Info,
+  FileCode2,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -126,6 +127,7 @@ export function NewProjectPage() {
               onBucket={() => start.mutate({ name: 'storage', label: 'bucket', fill: service({ template: 'bucket' }) })}
               onEmpty={() => start.mutate({ name: randomName(), label: 'empty' })}
               onImport={() => setImportOpen(true)}
+              onCompose={() => void navigate({ to: '/import/compose' })}
             />
           )}
           {view === 'repo' && <RepoView query={query} setQuery={setQuery} busy={busy} back={() => go('root')} onPick={deployRepo} />}
@@ -155,6 +157,7 @@ function RootView({
   onBucket,
   onEmpty,
   onImport,
+  onCompose,
 }: ViewProps & {
   go: (v: View, q?: string) => void
   onRepo: (repo: string) => void
@@ -162,6 +165,7 @@ function RootView({
   onBucket: () => void
   onEmpty: () => void
   onImport: () => void
+  onCompose: () => void
 }) {
   const q = query.trim()
   const url = REPO_URL.exec(q)?.[1]
@@ -197,6 +201,9 @@ function RootView({
         </Row>
         <Row value="bucket storage s3 files object" icon={<ServiceIcon service={{ template: 'bucket', icon: 'bucket', kind: 'bucket' }} size="sm" className="size-4 bg-transparent" />} busy={busy === 'bucket'} onSelect={onBucket}>
           Bucket
+        </Row>
+        <Row value="docker compose yaml yml file import stack" icon={<FileCode2 className="size-4" />} more onSelect={onCompose}>
+          Docker Compose
         </Row>
         <Row value="import railway move migrate" icon={<Download className="size-4" />} onSelect={onImport}>
           Import from Railway

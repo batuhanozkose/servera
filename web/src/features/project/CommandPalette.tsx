@@ -1,7 +1,8 @@
 import * as RD from '@radix-ui/react-dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { ArrowLeft, Container, CornerDownLeft, Lock, Rocket, Search } from 'lucide-react'
+import { ArrowLeft, Container, CornerDownLeft, FileCode2, Lock, Rocket, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { GitHubMark, ServiceIcon } from '@/components/ServiceIcon'
@@ -43,6 +44,7 @@ export function CommandPalette({
   const templates = useTemplates()
   const qc = useQueryClient()
 
+  const navigate = useNavigate()
   const close = () => {
     onOpenChange(false)
     setMode('root')
@@ -137,6 +139,19 @@ export function CommandPalette({
                     </Tile>
                     <span className="flex-1">From a Container Image</span>
                     <span className="text-xs text-fg-subtle">Any registry</span>
+                  </Item>
+                  <Item
+                    value="docker compose yaml yml file import stack"
+                    onSelect={() => {
+                      close()
+                      void navigate({ to: '/import/compose', search: { project: projectId } })
+                    }}
+                  >
+                    <Tile>
+                      <FileCode2 className="size-4" />
+                    </Tile>
+                    <span className="flex-1">From a Docker Compose File</span>
+                    <span className="text-xs text-fg-subtle">Every service at once</span>
                   </Item>
                 </Group>
                 <Group heading="Databases">

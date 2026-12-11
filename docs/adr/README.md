@@ -43,6 +43,7 @@ record supersedes an earlier one.
 | [0035](0035-volume-backups.md) | Backups of app volumes | Accepted |
 | [0036](0036-mysql-point-in-time-recovery.md) | Point-in-time recovery for MySQL and MariaDB | Accepted |
 | [0037](0037-tls-for-tcp-proxies.md) | TLS for databases reached through a TCP proxy | Accepted |
+| [0038](0038-docker-compose-import.md) | Importing a Docker Compose file | Accepted |
 | [0039](0039-removing-deleted-volumes.md) | Removing the data of deleted volumes | Accepted |
 
 ## Template

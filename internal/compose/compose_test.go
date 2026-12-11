@@ -1,0 +1,384 @@
+package compose
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+var offered = map[string][]string{
+	"postgres": {"18", "17", "16"},
+	"mysql":    {"9.7", "8.4"},
+	"mariadb":  {"12.3", "11.8", "11.4", "10.11"},
+	"valkey":   {"9", "8"},
+	"redis":    {"8.2", "8.12"},
+	"mongo":    {"8"},
+}
+
+func opts() Options {
+	return Options{
+		Offered: func(t string) []string { return offered[t] },
+		Slug:    func(name string) string { return strings.ReplaceAll(strings.ToLower(name), "_", "-") },
+	}
+}
+
+const app = `
+x-env: &common
+  TZ: UTC
+services:
+  web:
+    image: ghcr.io/example/app:1.2
+    ports: ["8080:3000", "9229:9229"]
+    environment:
+      <<: *common
+      DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app
+      REDIS_URL: redis://cache:6379/0
+      SECRET_KEY: ${SECRET_KEY:?set a secret}
+      MODE: ${MODE:-production}
+    depends_on: [db, cache]
+    command: ["node", "server.js"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/healthz"]
+    deploy: {replicas: 2, resources: {limits: {cpus: "0.5", memory: 512M}}}
+    restart: unless-stopped
+    volumes:
+      - uploads:/app/uploads
+      - ./config/app.yml:/app/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+  worker:
+    build: {context: ./worker}
+    entrypoint: ["/bin/worker"]
+    command: ["--queue", "default jobs"]
+    env_file: .env
+    volumes: [uploads:/data]
+    privileged: true
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: app
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["5432:5432"]
+  cache:
+    image: redis:7-alpine
+  legacy:
+    image: mysql:8
+    environment: {MYSQL_ROOT_PASSWORD: rootpassword1}
+  geo:
+    image: postgis/postgis:16-3.4
+  debug:
+    image: busybox
+    profiles: [debug]
+volumes:
+  pgdata:
+  uploads:
+networks:
+  backend:
+`
+
+func service(t *testing.T, p *Plan, name string) Service {
+	t.Helper()
+	for _, s := range p.Services {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("no service %s", name)
+	return Service{}
+}
+
+func hasNote(s Service, what string) bool {
+	for _, n := range s.NotCarried {
+		if strings.Contains(n.What, what) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestParseApp(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(app), map[string]string{"DB_PASSWORD": "s3cretpw"}, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Services) != 6 || len(p.Skipped) != 1 || p.Skipped[0].Name != "debug" {
+		t.Fatalf("services %d, skipped %v", len(p.Services), p.Skipped)
+	}
+
+	web := service(t, p, "web")
+	if web.Port != 3000 || web.Public != "domain" || !hasNote(web, "port 9229") {
+		t.Errorf("web: the first HTTP port gets the domain: port %d %q %v", web.Port, web.Public, web.NotCarried)
+	}
+	if web.Variables["TZ"] != "UTC" || web.Variables["MODE"] != "production" {
+		t.Errorf("web: anchors and defaults: %v", web.Variables)
+	}
+	if web.Variables["DATABASE_URL"] != "postgres://app:${{db.POSTGRES_PASSWORD}}@db:5432/app" {
+		t.Errorf("web: the copied password becomes a reference: %s", web.Variables["DATABASE_URL"])
+	}
+	if web.Variables["REDIS_URL"] != "redis://default:${{cache.REDIS_PASSWORD}}@cache:6379/0" {
+		t.Errorf("web: a Redis URL gets the managed database's password: %s", web.Variables["REDIS_URL"])
+	}
+	if len(web.Rewrites) != 2 {
+		t.Errorf("web: rewrites are listed: %v", web.Rewrites)
+	}
+	if web.Variables["SECRET_KEY"] != "${SECRET_KEY}" {
+		t.Errorf("web: a missing value shows as itself: %q", web.Variables["SECRET_KEY"])
+	}
+	if !web.NeedsEntrypoint || web.StartCommand != "" || strings.Join(web.Command, " ") != "node server.js" {
+		t.Errorf("web: command alone keeps the image's entrypoint: %+v", web)
+	}
+	if web.HealthcheckPath != "/healthz" || web.Replicas != 2 || web.CPUs != 0.5 || web.MemoryMB != 512 || web.Restart != "always" {
+		t.Errorf("web: health %q replicas %d cpus %v memory %d restart %q", web.HealthcheckPath, web.Replicas, web.CPUs, web.MemoryMB, web.Restart)
+	}
+	if len(web.Volumes) != 1 || web.Volumes[0].Path != "/app/uploads" || !hasNote(web, "file ./config/app.yml") || !hasNote(web, "Docker socket") {
+		t.Errorf("web: volumes %v notes %v", web.Volumes, web.NotCarried)
+	}
+	if strings.Join(web.Uses, ",") != "cache,db" {
+		t.Errorf("web uses %v", web.Uses)
+	}
+
+	worker := service(t, p, "worker")
+	if worker.Image != "" || worker.Build == nil || worker.Build.Context != "./worker" {
+		t.Errorf("worker: a build has no image: %+v", worker.Build)
+	}
+	if worker.StartCommand != `exec /bin/worker --queue 'default jobs'` {
+		t.Errorf("worker: entrypoint and command: %q", worker.StartCommand)
+	}
+	if !hasNote(worker, "env_file") || !hasNote(worker, "privileged") || !hasNote(worker, "shared with web") {
+		t.Errorf("worker notes: %v", worker.NotCarried)
+	}
+
+	db := service(t, p, "db")
+	if db.Database != "postgres" || db.Version != "17" || !db.Managed || db.Public != "" || len(db.Volumes) != 0 {
+		t.Errorf("db: a managed Postgres 17, private, the template's volume: %+v", db)
+	}
+	if !hasNote(db, "file ./init.sql") {
+		t.Errorf("db: init scripts are not carried: %v", db.NotCarried)
+	}
+	if cache := service(t, p, "cache"); cache.Database != "redis" || cache.Version != "8.2" || !cache.Managed {
+		t.Errorf("cache: redis:7 becomes Redis 8.2, the nearest newer series offered: %+v", cache)
+	}
+	if legacy := service(t, p, "legacy"); legacy.Database != "mysql" || legacy.Version != "8.4" {
+		t.Errorf("legacy: mysql:8 is 8.4: %+v", legacy)
+	}
+	if geo := service(t, p, "geo"); geo.Database != "postgres" || geo.Version != "16" {
+		t.Errorf("geo: PostGIS on 16: %+v", geo)
+	}
+
+	vars := map[string]Variable{}
+	for _, v := range p.Variables {
+		vars[v.Name] = v
+	}
+	if v := vars["SECRET_KEY"]; !v.Required || !v.Secret || strings.Join(v.UsedBy, ",") != "web" {
+		t.Errorf("SECRET_KEY: %+v", v)
+	}
+	if v := vars["DB_PASSWORD"]; !v.Required || !v.Secret || strings.Join(v.UsedBy, ",") != "db,web" {
+		t.Errorf("DB_PASSWORD: %+v", v)
+	}
+	if v := vars["MODE"]; v.Required || v.Default != "production" {
+		t.Errorf("MODE: %+v", v)
+	}
+	if len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "network") {
+		t.Errorf("notes: %v", p.Notes)
+	}
+}
+
+func TestParseRedisPassword(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  app:
+    image: app
+    environment: {REDIS_URL: "redis://:hunter22@redis:6379"}
+  redis:
+    image: redis:7
+    command: ["redis-server", "--requirepass", "hunter22"]
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := service(t, p, "redis")
+	if r.Variables["REDIS_PASSWORD"] != "hunter22" || len(r.Command) != 0 || r.StartCommand != "" {
+		t.Errorf("the password moves into REDIS_PASSWORD, the command goes: %+v", r)
+	}
+	if got := service(t, p, "app").Variables["REDIS_URL"]; got != "redis://:${{redis.REDIS_PASSWORD}}@redis:6379" {
+		t.Errorf("the copied password becomes a reference: %s", got)
+	}
+}
+
+func TestParsePortsWithoutHTTP(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  mqtt:
+    image: eclipse-mosquitto
+    ports: ["1883:1883"]
+  api:
+    image: api
+    expose: ["8000"]
+  db:
+    image: postgres:12
+    ports: ["5432:5432"]
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := service(t, p, "mqtt"); m.Port != 1883 || m.Public != "tcp" {
+		t.Errorf("a published non-HTTP port is offered a TCP proxy: %+v", m)
+	}
+	if a := service(t, p, "api"); a.Port != 8000 || a.Public != "" {
+		t.Errorf("an exposed port is private: %+v", a)
+	}
+	if d := service(t, p, "db"); d.Version != "16" || d.Public != "" {
+		t.Errorf("Postgres 12 becomes the oldest offered, 16, and stays private: %+v", d)
+	}
+}
+
+func TestParseInvalid(t *testing.T) {
+	for _, c := range []string{"", "services: [", "version: '3'", strings.Repeat("x", MaxSize+1)} {
+		if _, err := Parse(context.Background(), []byte(c), nil, opts()); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%.20q: %v", c, err)
+		}
+	}
+	// A missing value in a port cannot be shown as itself.
+	if _, err := Parse(context.Background(), []byte("services:\n  a:\n    image: a\n    ports: [\"${PORT}:80\"]\n"), nil, opts()); err != nil {
+		t.Errorf("a missing port value plans as empty: %v", err)
+	}
+}
+
+func TestShellJoinAndFiles(t *testing.T) {
+	if got := ShellJoin([]string{"sh", "-c", "echo $HOME", "it's"}); got != `sh -c 'echo $HOME' 'it'\''s'` {
+		t.Errorf("ShellJoin: %s", got)
+	}
+	for p, want := range map[string]bool{"./data": false, "./nginx.conf": true, "/var/lib/x": false, ".env": true, "./v1.2": false, "./init.sql": true} {
+		if looksLikeFile(p) != want {
+			t.Errorf("looksLikeFile(%s) != %v", p, want)
+		}
+	}
+}
+
+func TestParseRenamesAndPasswordlessDatabases(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  my_app:
+    image: app
+    environment:
+      API: http://my_api:8000
+      MONGO_URL: mongodb://mongo:27017/app
+      DATABASE_URL: postgres://postgres@pg/postgres
+  my_api:
+    image: api
+  mongo:
+    image: mongo:7
+  pg:
+    image: postgres:16
+    environment: {POSTGRES_HOST_AUTH_METHOD: trust}
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := service(t, p, "my_app")
+	if app.Slug != "my-app" || app.Variables["API"] != "http://my-api:8000" {
+		t.Errorf("a renamed host is followed: %s %s", app.Slug, app.Variables["API"])
+	}
+	if got := app.Variables["MONGO_URL"]; got != "mongodb://${{mongo.MONGO_INITDB_ROOT_USERNAME}}:${{mongo.MONGO_INITDB_ROOT_PASSWORD}}@mongo:27017/app?authSource=admin" {
+		t.Errorf("a MongoDB URL without credentials gets the managed database's: %s", got)
+	}
+	if got := app.Variables["DATABASE_URL"]; got != "postgres://postgres:${{pg.POSTGRES_PASSWORD}}@pg/postgres" {
+		t.Errorf("a Postgres URL without a password gets the managed database's: %s", got)
+	}
+	if len(app.Rewrites) != 3 {
+		t.Errorf("rewrites: %+v", app.Rewrites)
+	}
+}
+
+func TestParseSameWordCredentials(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  db:
+    image: mariadb:11.4
+    environment: {MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: wordpress, MYSQL_USER: wordpress, MYSQL_PASSWORD: wordpress}
+  wordpress:
+    image: wordpress
+    ports: ["80:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      MYSQL_URL: mysql://wordpress:wordpress@db:3306/wordpress
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wp := service(t, p, "wordpress")
+	if wp.Variables["WORDPRESS_DB_USER"] != "wordpress" || wp.Variables["WORDPRESS_DB_NAME"] != "wordpress" {
+		t.Errorf("a user or database name that is the same word as the password stays: %v", wp.Variables)
+	}
+	if wp.Variables["WORDPRESS_DB_PASSWORD"] != "${{db.MYSQL_PASSWORD}}" {
+		t.Errorf("the password becomes a reference: %s", wp.Variables["WORDPRESS_DB_PASSWORD"])
+	}
+	if wp.Variables["MYSQL_URL"] != "mysql://wordpress:${{db.MYSQL_PASSWORD}}@db:3306/wordpress" {
+		t.Errorf("only a URL's password is replaced: %s", wp.Variables["MYSQL_URL"])
+	}
+	if db := service(t, p, "db"); len(db.Uses) != 0 {
+		t.Errorf("a database named like a service is not a connection: %v", db.Uses)
+	}
+	if strings.Join(wp.Uses, ",") != "db" {
+		t.Errorf("WORDPRESS_DB_HOST=db is: %v", wp.Uses)
+	}
+}
+
+func TestParseHostStyleConnections(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  worker:
+    image: n8nio/n8n
+    environment: {QUEUE_BULL_REDIS_HOST: redis, DB_POSTGRESDB_HOST: pg, DB_POSTGRESDB_PASSWORD: pgpass}
+  redis:
+    image: redis:7
+  pg:
+    image: postgres:16
+    environment: {POSTGRES_PASSWORD: pgpass}
+    volumes: ["./init-data:/docker-entrypoint-initdb.d"]
+  mail:
+    image: axllent/mailpit
+    ports: ["1025:1025", "8025:8025"]
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := service(t, p, "worker")
+	if w.Variables["QUEUE_BULL_REDIS_PASSWORD"] != "${{redis.REDIS_PASSWORD}}" {
+		t.Errorf("a host variable to a passwordless Redis gets its password beside it: %v", w.Variables)
+	}
+	if _, ok := w.Variables["DB_POSTGRESDB_PASSWORD"]; !ok || w.Variables["DB_POSTGRESDB_PASSWORD"] != "${{pg.POSTGRES_PASSWORD}}" {
+		t.Errorf("an existing password is a reference, not a second one: %v", w.Variables)
+	}
+	if !hasNote(service(t, p, "pg"), "directory ./init-data") {
+		t.Errorf("an init directory of a managed database is listed")
+	}
+	if m := service(t, p, "mail"); m.Port != 8025 || m.Public != "domain" || !hasNote(m, "port 1025") {
+		t.Errorf("SMTP is not the web port: %+v", m)
+	}
+}
+
+func TestParseRedisFamilies(t *testing.T) {
+	p, err := Parse(context.Background(), []byte(`
+services:
+  a: {image: "redis:8.12-alpine"}
+  b: {image: "redis/redis-stack-server:7.4.0-v1"}
+  c: {image: "valkey/valkey:8"}
+  d: {image: "redis"}
+`), nil, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"a": "redis 8.12", "b": "redis 8.2", "c": "valkey 8", "d": "redis 8.2"} {
+		if s := service(t, p, name); s.Database+" "+s.Version != want {
+			t.Errorf("%s: %s %s, want %s", name, s.Database, s.Version, want)
+		}
+	}
+}

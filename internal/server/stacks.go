@@ -269,7 +269,7 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 			name = st.Name + " " + ss.Name // a second "Postgres" says whose it is
 		}
 		names[strings.ToLower(name)] = true
-		ns := NewService{ProjectID: p.ID, Name: name, Kind: "app", CanvasX: offsetX + pos[0], CanvasY: pos[1]}
+		ns := NewService{ProjectID: p.ID, Name: name, Kind: "app", CanvasX: offsetX + pos[0], CanvasY: pos[1], Placed: true}
 		if ss.Database != "" {
 			t, ok := templateByKey(ss.Database)
 			if !ok {

@@ -10,6 +10,7 @@ project starts with; Servera creates the project, deploys it and opens it on tha
 | **Template** | A self-hosted app with the database it needs, wired together and given a domain (below). |
 | **Docker Image** | Any public image (`nginx:alpine`, `ghcr.io/owner/app:latest`); pinned by digest when it deploys ([images](images.md)). |
 | **Bucket** | S3-compatible object storage. |
+| **Docker Compose** | A `docker-compose.yml`, pasted, uploaded or fetched: its services, with managed databases, previewed on a canvas before anything is created ([guide](compose.md)). |
 | **Import from Railway** | A Railway project, with its services, variables and data ([guide](import-from-railway.md)). |
 | **Empty Project** | Nothing yet; add services from its canvas. |
 

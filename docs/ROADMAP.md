@@ -91,6 +91,9 @@ lists what is done (✅) and what remains.
   ([guide](guides/new-project.md))
 - ✅ Templates: n8n, Uptime Kuma, Umami, Metabase, Gitea, Ghost, Directus and GlitchTip with the
   databases they need, wired by references ([ADR 0030](adr/0030-stacks.md))
+- ✅ Importing a Docker Compose file: ordinary services, managed databases, previewed on a canvas
+  ([ADR 0038](adr/0038-docker-compose-import.md), [guide](guides/compose.md)); ○ templates as
+  Compose files in a larger catalog
 - ✅ One stable private name and address per service across deploys, restarts and moves, checked
   with long-running clients ([ADR 0028](adr/0028-stable-service-addresses.md))
 - ✅ Canvases laid out by how requests flow, with Arrange

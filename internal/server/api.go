@@ -278,6 +278,8 @@ func (s *Server) routes() http.Handler {
 			r.Get("/projects/{projectID}/references", s.listReferences)
 			r.Get("/stacks", s.listStacks)
 			r.Post("/projects/{projectID}/stacks/{key}", s.createStack)
+			r.Post("/compose/preview", s.previewCompose)
+			r.Post("/projects/{projectID}/compose", s.importCompose)
 			r.Get("/projects/{projectID}/migration", s.getMigration)
 			r.Get("/projects/{projectID}/migration/cutover", s.getCutoverPlan)
 			r.Post("/projects/{projectID}/migration/cutover", s.postCutover)

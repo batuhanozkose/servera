@@ -137,6 +137,16 @@ const newProjectRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/new/NewProjectPage'), 'NewProjectPage'),
 })
 
+export const composeImportRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/import/compose',
+  // project: the project the services join; without it, the import makes a new project.
+  validateSearch: (s: Record<string, unknown>): { project?: string } => ({
+    project: typeof s.project === 'string' ? s.project : undefined,
+  }),
+  component: lazyRouteComponent(() => import('@/features/compose/ComposeImportPage'), 'ComposeImportPage'),
+})
+
 const agentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/agents',
@@ -228,6 +238,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     projectsRoute,
     newProjectRoute,
+    composeImportRoute,
     nodesRoute,
     agentsRoute,
     settingsRoute,

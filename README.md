@@ -32,6 +32,8 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
   Umami, Metabase, Gitea, Ghost, Directus, GlitchTip) from one palette, with its database wired by
   references.
 - **Domains with automatic TLS**, optionally set up through Cloudflare's API.
+- **Bring a Docker Compose file**: its services become Servera services and its databases managed
+  ones, previewed on a canvas before anything is created ([guide](docs/guides/compose.md)).
 - **Move from Railway**: import a project with its services, variables and domains, and copy its
   Postgres, MySQL, MariaDB, Redis and MongoDB data.
 - **Several servers**: add nodes over an encrypted mesh; services find each other by name wherever

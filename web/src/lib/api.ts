@@ -26,6 +26,8 @@ import type {
   DeploymentDetail,
   Domain,
   TCPProxy,
+  ComposePreview,
+  ComposeRequest,
   NotificationChannel,
   NotificationSettings,
   MetricSeries,
@@ -449,6 +451,8 @@ export const api = {
     request<{ defaultBranch: string; private: boolean; branches: string[] }>('GET', '/github/branches', { query: { repo } }),
   stacks: () => request<Stack[]>('GET', '/stacks'),
   createStack: (projectId: UUID, key: string) => request<Service[]>('POST', `/projects/${projectId}/stacks/${key}`),
+  composePreview: (input: ComposeRequest) => request<ComposePreview>('POST', '/compose/preview', { body: input }),
+  importCompose: (projectId: UUID, input: ComposeRequest) => request<Service[]>('POST', `/projects/${projectId}/compose`, { body: input }),
 
   // The database browser (ADR 0026).
   dbTables: (id: UUID, environmentId: UUID) =>

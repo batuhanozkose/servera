@@ -111,6 +111,7 @@ servera domain list
 servera domain status shop.example.com   # attached? DNS? certificate?
 servera domain delete shop.example.com -y
 
+servera compose import docker-compose.yml # its services, see the Compose guide (--dry-run first)
 servera tcp-proxy create -s Postgres      # public port, see the TCP proxy guide
 servera bucket create Uploads            # S3-compatible bucket, see the buckets guide
 servera bucket credentials Uploads       # BUCKET=… ACCESS_KEY_ID=… as a .env block (--reset for a new key)

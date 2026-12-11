@@ -1466,3 +1466,70 @@ export interface TakeoverView {
   /** Servers that stopped this database because they were cut off or replaced. */
   fenced?: string[]
 }
+
+// ---- Docker Compose import (ADR 0038) ----
+
+export type ComposePublic = '' | 'domain' | 'tcp'
+
+export interface ComposeService {
+  name: string
+  slug: string
+  image: string
+  build?: { context: string; dockerfile?: string }
+  /** The database template a managed database would use, and its version. */
+  database?: string
+  version?: string
+  managed: boolean
+  port?: number
+  published?: number[]
+  public: ComposePublic
+  volumes?: Array<{ path: string; source?: string; bind?: boolean }>
+  variables: Record<string, string>
+  rewrites?: Array<{ variable: string; from: string; to: string; why: string }>
+  entrypoint?: string[]
+  command?: string[]
+  startCommand?: string
+  healthcheckPath?: string
+  replicas?: number
+  cpus?: number
+  memoryMB?: number
+  restart?: string
+  drainSeconds?: number
+  uses?: string[]
+  notCarried?: Array<{ what: string; why: string }>
+}
+
+export interface ComposeVariable {
+  name: string
+  default?: string
+  required: boolean
+  secret?: boolean
+  usedBy: string[]
+}
+
+export interface ComposePlan {
+  services: ComposeService[]
+  variables: ComposeVariable[]
+  skipped?: Array<{ name: string; reason: string }>
+  notes?: string[]
+}
+
+export interface ComposeChoice {
+  managed?: boolean
+  public?: ComposePublic
+}
+
+export interface ComposeRequest {
+  content?: string
+  url?: string
+  values?: Record<string, string>
+  choices?: Record<string, ComposeChoice>
+  projectId?: UUID
+}
+
+export interface ComposePreview {
+  content: string
+  plan: ComposePlan
+  /** Where each service's card goes, by Compose name. */
+  positions: Record<string, [number, number]>
+}

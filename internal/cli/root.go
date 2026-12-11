@@ -56,7 +56,7 @@ func NewRoot() *cobra.Command {
 		runCmd(), shellCmd(), connectCmd(), sshCmd(),
 		cronCmd(), metricsCmd(), templatesCmd(), deployTemplateCmd(),
 		backupCmd(), postgresCmd(), nodeCmd(),
-		configCmd(), tokenCmd(), tcpProxyCmd(), bucketCmd(), webhookCmd(), monitorCmd(), deleteCmd(), apiCmd(), mcpCmd(), versionCmd(),
+		configCmd(), tokenCmd(), tcpProxyCmd(), composeCmd(), bucketCmd(), webhookCmd(), monitorCmd(), deleteCmd(), apiCmd(), mcpCmd(), versionCmd(),
 	)
 	return root
 }

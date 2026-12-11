@@ -96,12 +96,52 @@ var versionEnv = []string{"PG_VERSION", "MYSQL_VERSION", "MARIADB_VERSION", "VAL
 // debianVersionRe reads at most major.minor.patch: "9.7.4.1-1.el9" is MySQL 9.7.4, as the server says.
 var debianVersionRe = regexp.MustCompile(`^(?:\d+:)?(\d+(?:\.\d+){0,2})`)
 
+// imageConfig is the part of an image's configuration Servera reads.
+type imageConfig struct {
+	Env          []string            `json:"Env"`
+	Labels       map[string]string   `json:"Labels"`
+	Entrypoint   []string            `json:"Entrypoint"`
+	Cmd          []string            `json:"Cmd"`
+	ExposedPorts map[string]struct{} `json:"ExposedPorts"`
+}
+
 // Version is the release an image of ref at digest says it is, from its configuration: an
 // official image's version variable, else the OCI version label; "" when it says none.
 func (c *registryClient) Version(ctx context.Context, ref, digest string) (string, error) {
+	cfg, err := c.config(ctx, ref, digest)
+	if err != nil || cfg == nil {
+		return "", err
+	}
+	for _, key := range versionEnv {
+		for _, kv := range cfg.Env {
+			if v, ok := strings.CutPrefix(kv, key+"="); ok {
+				// "18.1-1.pgdg13+1" and "1:11.8.5+maria~ubu2404" are 18.1 and 11.8.5.
+				if m := debianVersionRe.FindStringSubmatch(v); m != nil {
+					return m[1], nil
+				}
+				return v, nil
+			}
+		}
+	}
+	return cfg.Labels["org.opencontainers.image.version"], nil
+}
+
+// Config is the configuration of the image ref names now (its tag), for the server's platform
+// family: its entrypoint, command and exposed ports. nil when the registry lists no image for
+// Linux on amd64 or arm64.
+func (c *registryClient) Config(ctx context.Context, ref string) (*imageConfig, error) {
 	repo, err := parseRegistryRef(ref)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	return c.config(ctx, ref, repo.tag)
+}
+
+// config reads the configuration of the image at manifest (a digest or a tag).
+func (c *registryClient) config(ctx context.Context, ref, manifest string) (*imageConfig, error) {
+	repo, err := parseRegistryRef(ref)
+	if err != nil {
+		return nil, err
 	}
 	var m struct {
 		Manifests []struct {
@@ -115,8 +155,8 @@ func (c *registryClient) Version(ctx context.Context, ref, digest string) (strin
 			Digest string `json:"digest"`
 		} `json:"config"`
 	}
-	if err := c.getJSON(ctx, repo, "/manifests/"+digest, manifestAccept, &m); err != nil {
-		return "", err
+	if err := c.getJSON(ctx, repo, "/manifests/"+manifest, manifestAccept, &m); err != nil {
+		return nil, err
 	}
 	if len(m.Manifests) > 0 { // an index: one image per platform, all of one release
 		pick := ""
@@ -132,36 +172,22 @@ func (c *registryClient) Version(ctx context.Context, ref, digest string) (strin
 			}
 		}
 		if pick == "" {
-			return "", nil
+			return nil, nil
 		}
 		if err := c.getJSON(ctx, repo, "/manifests/"+pick, manifestAccept, &m); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if m.Config.Digest == "" {
-		return "", nil
+		return nil, nil
 	}
 	var cfg struct {
-		Config struct {
-			Env    []string          `json:"Env"`
-			Labels map[string]string `json:"Labels"`
-		} `json:"config"`
+		Config imageConfig `json:"config"`
 	}
 	if err := c.getJSON(ctx, repo, "/blobs/"+m.Config.Digest, "*/*", &cfg); err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, key := range versionEnv {
-		for _, kv := range cfg.Config.Env {
-			if v, ok := strings.CutPrefix(kv, key+"="); ok {
-				// "18.1-1.pgdg13+1" and "1:11.8.5+maria~ubu2404" are 18.1 and 11.8.5.
-				if m := debianVersionRe.FindStringSubmatch(v); m != nil {
-					return m[1], nil
-				}
-				return v, nil
-			}
-		}
-	}
-	return cfg.Config.Labels["org.opencontainers.image.version"], nil
+	return &cfg.Config, nil
 }
 
 func (c *registryClient) getJSON(ctx context.Context, repo registryRepo, path, accept string, v any) error {
@@ -174,6 +200,21 @@ func (c *registryClient) getJSON(ctx context.Context, repo registryRepo, path, a
 }
 
 // do sends a request to the registry, with a token when the registry asks for one.
+// registryStatusError is a registry's answer other than 200.
+type registryStatusError struct {
+	code int
+	msg  string
+}
+
+func (e registryStatusError) Error() string { return e.msg }
+
+// imageMissing says whether err means the registry has no such image for an anonymous pull: it
+// does not exist (404), or exists only behind a login (Docker Hub answers 401 for both).
+func imageMissing(err error) bool {
+	var se registryStatusError
+	return errors.As(err, &se) && (se.code == 401 || se.code == 403 || se.code == 404)
+}
+
 func (c *registryClient) do(ctx context.Context, method string, repo registryRepo, path, accept string) (*http.Response, error) {
 	u := "https://" + repo.host + "/v2/" + repo.path + path
 	key := ""
@@ -204,7 +245,7 @@ func (c *registryClient) do(ctx context.Context, method string, repo registryRep
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
-			return nil, fmt.Errorf("%s answered %s for %s:%s", repo.host, resp.Status, repo.path, repo.tag)
+			return nil, registryStatusError{code: resp.StatusCode, msg: fmt.Sprintf("%s answered %s for %s:%s", repo.host, resp.Status, repo.path, repo.tag)}
 		}
 		return resp, nil
 	}

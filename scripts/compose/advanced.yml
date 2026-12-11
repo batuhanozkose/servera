@@ -1,0 +1,96 @@
+# n8n in queue mode, with a reverse proxy, mail capture and an internal service: a mixed stack.
+x-n8n: &n8n
+  image: n8nio/n8n:latest
+  environment: &n8n-env
+    DB_TYPE: postgresdb
+    DB_POSTGRESDB_HOST: postgres
+    DB_POSTGRESDB_DATABASE: n8n
+    DB_POSTGRESDB_USER: n8n
+    DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+    EXECUTIONS_MODE: queue
+    QUEUE_BULL_REDIS_HOST: redis
+    QUEUE_HEALTH_CHECK_ACTIVE: "true"
+    N8N_ENCRYPTION_KEY: ${ENCRYPTION_KEY:?an encryption key for n8n}
+    N8N_SMTP_HOST: mailpit
+    N8N_SMTP_PORT: "1025"
+    N8N_DIAGNOSTICS_ENABLED: "false"
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  restart: unless-stopped
+
+services:
+  n8n:
+    <<: *n8n
+    ports: ["5678:5678"]
+    volumes:
+      - n8n_storage:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz || exit 1"]
+      interval: 10s
+
+  n8n-worker:
+    <<: *n8n
+    command: worker
+    deploy:
+      replicas: 2
+      resources:
+        limits: {cpus: "1", memory: 1G}
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: n8n
+    volumes:
+      - db_storage:/var/lib/postgresql/data
+      - ./init-data:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U n8n -d n8n"]
+      interval: 5s
+    networks: [default, internal]
+
+  redis:
+    image: redis:7-alpine
+    volumes: [redis_storage:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+
+  proxy:
+    image: nginx:alpine
+    command: ["nginx", "-g", "daemon off;"]
+    ports: ["8080:80", "8443:443"]
+    environment:
+      PROXY_USER: ${PROXY_USER:-admin}
+      PROXY_PASSWORD: ${PROXY_PASSWORD}
+    volumes: [proxy_cache:/var/cache/nginx]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+
+  whoami:
+    image: traefik/whoami:latest
+    expose: ["80"]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.whoami.rule=Host(`whoami.localhost`)
+    networks: [internal]
+
+  prometheus:
+    image: prom/prometheus
+    volumes: [./prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["9090:9090"]
+    profiles: [monitoring]
+
+networks:
+  internal:
+
+volumes:
+  n8n_storage:
+  db_storage:
+  redis_storage:
+  proxy_cache:

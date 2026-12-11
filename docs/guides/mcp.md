@@ -59,6 +59,7 @@ ask before running them. Deleting a project, environment or service also needs `
 | Variables | `list-variables`, `set-variables`, `list-shared-variables`, `set-shared-variables` |
 | Domains | `generate-domain`, `list-domains`, `delete-domain`, `domain-status`, `setup-domain-dns` (Cloudflare, [domains](domains.md#setting-up-with-cloudflare)) |
 | Alerts | `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`, `test-webhook`, `list-monitors`, `create-monitor`, `update-monitor`, `delete-monitor` |
+| Docker Compose | `import-compose` (with `dryRun` for the plan) |
 | TCP proxies | `list-tcp-proxies`, `create-tcp-proxy`, `update-tcp-proxy` (Require TLS), `delete-tcp-proxy` |
 | Buckets | `list-buckets`, `create-bucket`, `get-bucket-credentials`, `reset-bucket-credentials`, `delete-bucket` |
 | Volumes | `list-volumes`, `create-volume`, `delete-volume` |

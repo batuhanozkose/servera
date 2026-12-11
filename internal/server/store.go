@@ -855,11 +855,16 @@ type NewService struct {
 	Icon      string
 	CanvasX   float64
 	CanvasY   float64
-	Config    model.ServiceConfig
+	// Placed says CanvasX and CanvasY were chosen (a layout's top-left card is at 0,0); without it
+	// a card at 0,0 goes to the next free spot.
+	Placed bool
+	Config model.ServiceConfig
 	// Variables are created as service variables in every environment.
 	Variables map[string]string
-	// Volume is created in every environment when set.
+	// Volume is created in every environment when set; MoreVolumes are further mount paths (a
+	// Compose service with several volumes).
 	VolumeMount string
+	MoreVolumes []string
 	// StandbyOf makes the service a standby of that database (ADR 0032).
 	StandbyOf *uuid.UUID
 }
@@ -881,7 +886,7 @@ func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, erro
 			return err
 		}
 		sv.Slug = slug
-		if sv.CanvasX == 0 && sv.CanvasY == 0 {
+		if sv.CanvasX == 0 && sv.CanvasY == 0 && !ns.Placed {
 			// Place new cards on the next free slot of a 4-column grid.
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM services WHERE project_id=$1 AND deleted_at IS NULL`, ns.ProjectID).Scan(&n); err != nil {
@@ -921,6 +926,12 @@ func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, erro
 				if _, err := tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path) VALUES ($1,$2,$3,$4,$5,$6)`,
 					ids.New(), ns.ProjectID, envID, sv.ID, sv.Slug+"-volume", ns.VolumeMount); err != nil {
 					return err
+				}
+				for i, mp := range ns.MoreVolumes {
+					if _, err := tx.Exec(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path) VALUES ($1,$2,$3,$4,$5,$6)`,
+						ids.New(), ns.ProjectID, envID, sv.ID, fmt.Sprintf("%s-volume-%d", sv.Slug, i+2), mp); err != nil {
+						return err
+					}
 				}
 			}
 		}

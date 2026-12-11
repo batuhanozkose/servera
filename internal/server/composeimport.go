@@ -1,0 +1,501 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tayfunerbilen/servera/internal/compose"
+	"github.com/tayfunerbilen/servera/internal/model"
+)
+
+// ---- Importing a Docker Compose file (ADR 0038) -----------------------------------------------
+//
+// POST /compose/preview plans a file without creating anything; POST /projects/{id}/compose creates
+// what the same plan says, with the person's choices. The plan is always made again on the server.
+
+type composeRequest struct {
+	Content string `json:"content"`
+	URL     string `json:"url"`
+	// Values are the file's ${VAR}s.
+	Values map[string]string `json:"values"`
+	// Choices change the plan per Compose service.
+	Choices map[string]composeChoice `json:"choices"`
+	// ProjectID, for a preview, is the project the services would join (their names must be free).
+	ProjectID *uuid.UUID `json:"projectId"`
+}
+
+type composeChoice struct {
+	Managed *bool   `json:"managed"` // a database: a managed database, or a plain container
+	Public  *string `json:"public"`  // "domain", "tcp" or "" (private)
+}
+
+type composePreview struct {
+	Content string        `json:"content"`
+	Plan    *compose.Plan `json:"plan"`
+	// Positions are where the services' cards go on the canvas, by Compose name.
+	Positions map[string][2]float64 `json:"positions"`
+}
+
+// githubBlob is a GitHub page of a file, which has a raw form.
+var githubBlob = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$`)
+
+// fetchCompose reads a Compose file from a URL, through the outbound guard.
+func (s *Server) fetchCompose(ctx context.Context, raw string) (string, error) {
+	if m := githubBlob.FindStringSubmatch(raw); m != nil {
+		raw = "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3]
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", validationError{errors.New("the URL must be an https:// address of a Compose file")}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.gitHTTP.Do(req)
+	if err != nil {
+		return "", validationError{fmt.Errorf("could not fetch the file: %v", err)}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", validationError{fmt.Errorf("could not fetch the file: %s", resp.Status)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, compose.MaxSize+1))
+	if err != nil {
+		return "", err
+	}
+	if len(body) > compose.MaxSize {
+		return "", validationError{fmt.Errorf("the file is larger than %d KiB", compose.MaxSize>>10)}
+	}
+	return string(body), nil
+}
+
+// planCompose makes the plan of a request: the file, its slugs in the project, the choices, and
+// what the images themselves say (their entrypoint and port).
+func (s *Server) planCompose(ctx context.Context, in composeRequest, existing []Service) (*composePreview, error) {
+	content := in.Content
+	if strings.TrimSpace(content) == "" && in.URL != "" {
+		var err error
+		if content, err = s.fetchCompose(ctx, in.URL); err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(content) == "" {
+		return nil, validationError{errors.New("paste a Compose file, upload one, or give its URL")}
+	}
+	taken := map[string]bool{}
+	for _, sv := range existing {
+		taken[sv.Slug] = true
+	}
+	slugs := map[string]string{}
+	unmanaged := map[string]bool{}
+	for name, c := range in.Choices {
+		if c.Managed != nil && !*c.Managed {
+			unmanaged[name] = true
+		}
+	}
+	plan, err := compose.Parse(ctx, []byte(content), in.Values, compose.Options{
+		Offered: func(t string) []string {
+			if tpl, ok := templateByKey(t); ok {
+				return tpl.Versions
+			}
+			return nil
+		},
+		Slug: func(name string) string {
+			if sl, ok := slugs[name]; ok {
+				return sl
+			}
+			base := model.Slugify(name)
+			if base == "" {
+				base = "service"
+			}
+			sl := base
+			for i := 2; taken[sl]; i++ {
+				sl = fmt.Sprintf("%s-%d", base, i)
+			}
+			taken[sl], slugs[name] = true, sl
+			return sl
+		},
+		Unmanaged: unmanaged,
+	})
+	if err != nil {
+		if errors.Is(err, compose.ErrInvalid) {
+			return nil, validationError{err}
+		}
+		return nil, err
+	}
+	for i := range plan.Services {
+		sv := &plan.Services[i]
+		c, ok := in.Choices[sv.Name]
+		if !ok || c.Public == nil {
+			continue
+		}
+		switch *c.Public {
+		case "", "domain", "tcp":
+			sv.Public = *c.Public
+		default:
+			return nil, validationError{fmt.Errorf("public must be domain, tcp or empty for %s", sv.Name)}
+		}
+		if sv.Managed && sv.Public == "domain" {
+			return nil, validationError{fmt.Errorf("%s is a database: it can have a TCP proxy, not a domain", sv.Name)}
+		}
+	}
+	s.readImages(ctx, plan)
+	for i := range plan.Services {
+		sv := &plan.Services[i]
+		if !sv.Managed {
+			continue
+		}
+		vars, notes := databaseFileVariables(sv.Variables)
+		sv.Variables = vars
+		sv.NotCarried = append(sv.NotCarried, notes...)
+	}
+
+	var nodes []layoutNode
+	var edges [][2]string
+	for _, sv := range plan.Services {
+		nodes = append(nodes, layoutNode{ID: sv.Name, Name: sv.Name, Database: sv.Managed})
+		for _, u := range sv.Uses {
+			edges = append(edges, [2]string{sv.Name, u})
+		}
+	}
+	return &composePreview{Content: content, Plan: plan, Positions: layeredLayout(nodes, edges)}, nil
+}
+
+// readImages asks the registries for what the file leaves to the images: the entrypoint a command
+// runs with, and the port of a service that names none.
+func (s *Server) readImages(ctx context.Context, plan *compose.Plan) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i := range plan.Services {
+		sv := &plan.Services[i]
+		// Every image is looked up: one the registry does not have fails its deployment, and the
+		// preview is the place to say so.
+		if sv.Managed || sv.Image == "" || strings.Contains(sv.Image, "${") {
+			if sv.NeedsEntrypoint {
+				sv.StartCommand = "exec " + compose.ShellJoin(sv.Command)
+			}
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cfg, err := s.registry.Config(ctx, sv.Image)
+			if imageMissing(err) {
+				sv.NotCarried = append([]compose.Note{{What: "image " + sv.Image,
+					Why: "its registry does not have it, or it needs a login: the deployment fails until it can be pulled. Check the name and tag, or use another image"}}, sv.NotCarried...)
+			}
+			if sv.NeedsEntrypoint {
+				switch {
+				case err != nil || cfg == nil:
+					sv.StartCommand = "exec " + compose.ShellJoin(sv.Command)
+					sv.NotCarried = append(sv.NotCarried, compose.Note{What: "the image's entrypoint",
+						Why: "the registry did not say it (a private image?): the command runs on its own; check the start command"})
+				default:
+					sv.StartCommand = "exec " + compose.ShellJoin(append(append([]string{}, cfg.Entrypoint...), sv.Command...))
+				}
+			}
+			if sv.Port == 0 && err == nil && cfg != nil {
+				sv.Port = exposedPort(cfg.ExposedPorts)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// exposedPort is the lowest TCP port an image exposes; 0 for none.
+func exposedPort(ports map[string]struct{}) int {
+	best := 0
+	for p := range ports {
+		var n int
+		var proto string
+		if c, _ := fmt.Sscanf(strings.Replace(p, "/", " ", 1), "%d %s", &n, &proto); c >= 1 && (proto == "" || proto == "tcp") && n > 0 {
+			if best == 0 || n < best {
+				best = n
+			}
+		}
+	}
+	return best
+}
+
+// POST /compose/preview
+func (s *Server) previewCompose(w http.ResponseWriter, r *http.Request) {
+	var in composeRequest
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	var existing []Service
+	if in.ProjectID != nil {
+		if err := s.authorizeProject(r, *in.ProjectID, "member"); err != nil {
+			s.fail(w, err)
+			return
+		}
+		var err error
+		if existing, err = s.store.ListServices(r.Context(), *in.ProjectID); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	out, err := s.planCompose(r.Context(), in, existing)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// POST /projects/{projectID}/compose
+func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projectFromURL(r, "member")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var in composeRequest
+	if err := decode(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	existing, err := s.store.ListServices(r.Context(), p.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	pv, err := s.planCompose(r.Context(), in, existing)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	plan := pv.Plan
+	if len(plan.Services) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "the file has no services to import")
+		return
+	}
+	var missing []string
+	for _, v := range plan.Variables {
+		if v.Required && strings.TrimSpace(in.Values[v.Name]) == "" {
+			missing = append(missing, v.Name)
+		}
+	}
+	if len(missing) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, "these variables need a value: "+strings.Join(missing, ", "))
+		return
+	}
+
+	offsetX := 0.0
+	for _, sv := range existing {
+		offsetX = max(offsetX, sv.CanvasX+layoutColumn)
+	}
+	// Databases first: the apps' references name them.
+	order := append([]compose.Service{}, plan.Services...)
+	sort.SliceStable(order, func(i, j int) bool { return order[i].Managed && !order[j].Managed })
+	created := map[string]Service{}
+	for _, cs := range order {
+		pos := pv.Positions[cs.Name]
+		ns, err := s.composeService(p.ID, cs)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		ns.CanvasX, ns.CanvasY, ns.Placed = offsetX+pos[0], pos[1], true
+		sv, err := s.store.CreateService(r.Context(), ns)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if sv.Slug != cs.Slug {
+			s.log.Warn("compose import: slug differs from the plan", "service", cs.Name, "planned", cs.Slug, "got", sv.Slug)
+		}
+		created[cs.Name] = sv
+	}
+
+	envs, err := s.store.ListEnvironments(r.Context(), p.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	lo, hi := s.tcpProxyRange()
+	for _, cs := range order {
+		sv := created[cs.Name]
+		for _, e := range envs {
+			switch cs.Public {
+			case "domain":
+				if s.cfg.BaseDomain != "" {
+					label := sv.Slug + "-" + p.Slug
+					if e.Slug != "production" {
+						label += "-" + e.Slug
+					}
+					if len(label) > 63 {
+						label = strings.Trim(label[:63], "-")
+					}
+					if _, err := s.store.CreateDomain(r.Context(), sv.ID, e.ID, label+"."+s.cfg.BaseDomain, "generated", nil); err != nil {
+						s.log.Warn("compose import: generated domain", "service", sv.Name, "err", err)
+					}
+				}
+			case "tcp":
+				port := cs.Port
+				if cs.Managed {
+					if t, ok := templateByKey(cs.Database); ok {
+						port = t.Port
+					}
+				}
+				if port > 0 {
+					if _, err := s.store.CreateTCPProxy(r.Context(), sv.ID, e.ID, port, lo, hi); err != nil {
+						s.log.Warn("compose import: tcp proxy", "service", sv.Name, "err", err)
+					} else if key, val := publicURLVariable(sv.Template, sv.Slug); key != "" {
+						_ = s.store.UpsertVariables(r.Context(), p.ID, e.ID, &sv.ID, map[string]string{key: val}, nil)
+					}
+				}
+			}
+			if cs.Build != nil {
+				continue // no source yet: it is deployed once its repository is connected
+			}
+			if _, err := s.enqueueDeployment(r.Context(), sv.ID, e.ID, "create", nil); err != nil {
+				s.log.Warn("compose import: initial deploy", "service", sv.Name, "err", err)
+			}
+		}
+	}
+	s.hub.PushAll(r.Context())
+	s.audit(r, &p.ID, "compose.import", "project", &p.ID, map[string]int{"services": len(created)})
+	out := []Service{}
+	for _, cs := range plan.Services {
+		out = append(out, created[cs.Name])
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// composeService is the service a planned Compose service becomes.
+func (s *Server) composeService(projectID uuid.UUID, cs compose.Service) (NewService, error) {
+	ns := NewService{ProjectID: projectID, Name: cs.Name, Kind: "app"}
+	if cs.Slug != model.Slugify(cs.Name) {
+		ns.Name = cs.Slug // the name is taken in the project: two cards called "db" would be confusing
+	}
+	if cs.Managed {
+		t, ok := templateByKey(cs.Database)
+		if !ok {
+			return ns, fmt.Errorf("compose: unknown database %q", cs.Database)
+		}
+		cfg, vars, err := s.instantiate(t, cs.Version, cs.Slug, "")
+		if err != nil {
+			return ns, err
+		}
+		ns.Kind, ns.Template, ns.Icon, ns.VolumeMount = "database", t.Key, t.Icon, t.MountPath
+		ns.Config, ns.Variables = cfg, databaseVariables(t.Key, cs.Slug, vars, cs.Variables)
+		return ns, ns.Config.Validate()
+	}
+	cfg := model.ServiceConfig{}
+	if cs.Image != "" {
+		cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: cs.Image}
+	}
+	cfg.Networking.Port = cs.Port
+	cfg.Deploy = model.DeployConfig{
+		StartCommand: cs.StartCommand, HealthcheckPath: cs.HealthcheckPath, Replicas: cs.Replicas,
+		RestartPolicy: cs.Restart, DrainSeconds: cs.DrainSeconds,
+		Resources: model.Resources{CPUs: cs.CPUs, MemoryMB: cs.MemoryMB},
+	}
+	for i, v := range cs.Volumes {
+		if i == 0 {
+			ns.VolumeMount = v.Path
+		} else {
+			ns.MoreVolumes = append(ns.MoreVolumes, v.Path)
+		}
+	}
+	ns.Config, ns.Variables = cfg, cs.Variables
+	return ns, cfg.Validate()
+}
+
+// databaseVariables are a managed database's variables: the template's, with the file's settings
+// and credentials over them, and the template's derived names (PGUSER, DATABASE_URL…) following
+// them. As the official images do, a Postgres database is named after its user unless the file
+// names one.
+// databaseFileVariables are the file's variables of a managed database as the template takes
+// them: MariaDB's names become MySQL's (the image reads both, the templates use MySQL's), and the
+// settings Servera keeps for itself are dropped, each with why.
+func databaseFileVariables(file map[string]string) (map[string]string, []compose.Note) {
+	out := map[string]string{}
+	for k, v := range file {
+		out[k] = v
+	}
+	for _, pair := range [][2]string{{"MARIADB_ROOT_PASSWORD", "MYSQL_ROOT_PASSWORD"}, {"MARIADB_DATABASE", "MYSQL_DATABASE"},
+		{"MARIADB_USER", "MYSQL_USER"}, {"MARIADB_PASSWORD", "MYSQL_PASSWORD"}} {
+		if v, ok := out[pair[0]]; ok {
+			if out[pair[1]] == "" {
+				out[pair[1]] = v
+			}
+			delete(out, pair[0])
+		}
+	}
+	why := map[string]string{
+		"PGDATA":                            "the data lives where the template keeps it",
+		"POSTGRES_HOST_AUTH_METHOD":         "a managed database always asks for its password",
+		"MYSQL_ALLOW_EMPTY_PASSWORD":        "a managed database always has a root password (MYSQL_ROOT_PASSWORD)",
+		"MYSQL_RANDOM_ROOT_PASSWORD":        "the root password is generated and kept in MYSQL_ROOT_PASSWORD",
+		"MARIADB_ALLOW_EMPTY_ROOT_PASSWORD": "a managed database always has a root password (MYSQL_ROOT_PASSWORD)",
+		"MARIADB_RANDOM_ROOT_PASSWORD":      "the root password is generated and kept in MYSQL_ROOT_PASSWORD",
+		"ALLOW_EMPTY_PASSWORD":              "a managed database always has a password",
+	}
+	var notes []compose.Note
+	for k := range out {
+		if w, ok := why[k]; ok {
+			notes = append(notes, compose.Note{What: k, Why: w})
+			delete(out, k)
+		}
+	}
+	sort.Slice(notes, func(i, j int) bool { return notes[i].What < notes[j].What })
+	return out, notes
+}
+
+func databaseVariables(tpl, slug string, base, file map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range base {
+		out[k] = v
+	}
+	file, _ = databaseFileVariables(file)
+	for k, v := range file {
+		if v == "" && out[k] != "" {
+			continue // an empty value from the file never replaces a generated secret
+		}
+		out[k] = v
+	}
+	ref := func(k string) string { return "${{" + slug + "." + k + "}}" }
+	host := ref("SERVERA_PRIVATE_DOMAIN")
+	switch tpl {
+	case "postgres":
+		user := file["POSTGRES_USER"]
+		if user == "" {
+			user = "postgres"
+		}
+		db := file["POSTGRES_DB"]
+		if db == "" {
+			db = user
+		}
+		out["POSTGRES_USER"], out["POSTGRES_DB"], out["PGUSER"], out["PGDATABASE"] = user, db, user, db
+		out["DATABASE_URL"] = "postgresql://" + user + ":" + ref("POSTGRES_PASSWORD") + "@" + host + ":5432/" + db
+	case "mysql", "mariadb":
+		if db := file["MYSQL_DATABASE"]; db != "" {
+			out["MYSQLDATABASE"] = db
+			out["MYSQL_URL"] = "mysql://root:" + ref("MYSQL_ROOT_PASSWORD") + "@" + host + ":3306/" + db
+		}
+	case "mongo":
+		if user := file["MONGO_INITDB_ROOT_USERNAME"]; user != "" {
+			out["MONGOUSER"] = user
+			out["MONGO_URL"] = "mongodb://" + user + ":" + ref("MONGO_INITDB_ROOT_PASSWORD") + "@" + host + ":27017"
+		}
+	}
+	return out
+}

@@ -1232,6 +1232,34 @@ func NewMCPServer() *mcp.Server {
 		Template string `json:"template" jsonschema:"Template key, e.g. postgres"`
 		Name     string `json:"name,omitempty"`
 	}
+	type composeIn struct {
+		projectIn
+		Content string            `json:"content,omitempty" jsonschema:"The Compose file itself (YAML). Give this or url."`
+		URL     string            `json:"url,omitempty" jsonschema:"An https:// URL of the Compose file; a GitHub page link is read as the raw file."`
+		Values  map[string]string `json:"values,omitempty" jsonschema:"Values for the file's ${VARIABLES}"`
+		// Choices per Compose service: managed=false keeps a database image a plain container;
+		// public is domain, tcp or empty (private).
+		Choices map[string]map[string]any `json:"choices,omitempty" jsonschema:"Per Compose service: {managed: false} keeps a database a plain container; {public: domain|tcp|\"\"} sets how it is reached"`
+		DryRun  bool                      `json:"dryRun,omitempty" jsonschema:"Return the plan without creating anything"`
+	}
+	tool(s, "import-compose", "Import a Docker Compose file into a project: each service becomes a Servera service, official database images become managed databases (backups, recovery), and what cannot be carried over is listed. Run with dryRun first to see the plan and the variables it needs.", func(ctx context.Context, in composeIn) (any, error) {
+		tg, err := resolve(ctx, in.flags(), false)
+		if err != nil {
+			return nil, err
+		}
+		body := map[string]any{"content": in.Content, "url": in.URL, "values": in.Values, "choices": in.Choices, "projectId": tg.project.ID}
+		var pv composePreviewOut
+		if err := tg.client.Do(ctx, http.MethodPost, "/compose/preview", body, &pv); err != nil {
+			return nil, err
+		}
+		if in.DryRun {
+			return pv.Plan, nil
+		}
+		var created []Service
+		body = map[string]any{"content": pv.Content, "values": in.Values, "choices": in.Choices}
+		return created, tg.client.Do(ctx, http.MethodPost, "/projects/"+tg.project.ID+"/compose", body, &created)
+	})
+
 	tool(s, "deploy-template", "Provision a template (for example a database) into a project.", func(ctx context.Context, in deployTmplIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), false)
 		if err != nil {
