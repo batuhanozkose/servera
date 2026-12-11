@@ -556,13 +556,23 @@ func (h *Hub) RequestOK(ctx context.Context, nodeID uuid.UUID, kind string, payl
 
 // Push computes and sends the desired state of one node.
 func (h *Hub) Push(ctx context.Context, nodeID uuid.UUID) {
+	h.pushWithSnapshot(ctx, nodeID, nil)
+}
+
+func (h *Hub) pushWithSnapshot(ctx context.Context, nodeID uuid.UUID, snap *clusterSnapshot) {
 	h.mu.RLock()
 	ac, ok := h.agents[nodeID]
 	h.mu.RUnlock()
 	if !ok {
 		return
 	}
-	ds, err := h.srv.desiredState(ctx, nodeID)
+	var ds protocol.DesiredState
+	var err error
+	if snap != nil {
+		ds, err = h.srv.desiredStateWithSnapshot(ctx, nodeID, snap)
+	} else {
+		ds, err = h.srv.desiredState(ctx, nodeID)
+	}
 	if errors.Is(err, errAddressesPending) {
 		h.srv.log.Info("desired state held back", "node", nodeID, "reason", err)
 		return
@@ -576,10 +586,19 @@ func (h *Hub) Push(ctx context.Context, nodeID uuid.UUID) {
 	}
 }
 
-// PushAll sends the desired state to every connected node.
+// PushAll sends the desired state to every connected node, loading the shared cluster snapshot once.
 func (h *Hub) PushAll(ctx context.Context) {
-	for _, id := range h.OnlineNodes() {
-		h.Push(ctx, id)
+	nodes := h.OnlineNodes()
+	if len(nodes) == 0 {
+		return
+	}
+	snap, err := h.srv.loadClusterSnapshot(ctx)
+	if err != nil {
+		h.srv.log.Error("load cluster snapshot", "err", err)
+		return
+	}
+	for _, id := range nodes {
+		h.pushWithSnapshot(ctx, id, snap)
 	}
 }
 
