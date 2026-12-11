@@ -41,7 +41,12 @@ function database(template, defaultName) {
 export const postgres = database("postgres", "Postgres");
 export const mysql = database("mysql", "MySQL");
 export const mariadb = database("mariadb", "MariaDB");
-export const redis = database("valkey", "Redis");
+/** Redis: Valkey's bundle by default, or Redis's official image with { engine: "redis" }. */
+export function redis(nameOrOptions, options) {
+  const o = (typeof nameOrOptions === "object" && nameOrOptions !== null ? nameOrOptions : options) || {};
+  if (o.engine !== undefined && o.engine !== "valkey" && o.engine !== "redis") throw new Error(`engine must be "valkey" or "redis", not ${JSON.stringify(o.engine)}`);
+  return database(o.engine === "redis" ? "redis" : "valkey", "Redis")(nameOrOptions, options);
+}
 export const mongo = database("mongo", "MongoDB");
 
 /** A reference to a shared variable of the environment. */
@@ -77,11 +82,11 @@ function clean(obj) {
   return out;
 }
 
-const DEFAULT_PORTS = { postgres: 5432, mysql: 3306, mariadb: 3306, valkey: 6379, mongo: 27017 };
+const DEFAULT_PORTS = { postgres: 5432, mysql: 3306, mariadb: 3306, valkey: 6379, redis: 6379, mongo: 27017 };
 
 function toDocService(s) {
   const o = s.options;
-  const known = ["source", "build", "deploy", "networking", "backup", "variables", "domains", "volumes", "tcpProxies", "tcpProxy", "version", "extensions"];
+  const known = ["source", "build", "deploy", "networking", "backup", "variables", "domains", "volumes", "tcpProxies", "tcpProxy", "version", "extensions", "engine"];
   for (const k of Object.keys(o)) {
     if (!known.includes(k)) throw new Error(`${s.name}: unknown option "${k}" (one of ${known.join(", ")})`);
   }
@@ -99,7 +104,7 @@ function toDocService(s) {
     config.database = { extensions: [...o.extensions].sort() };
   }
   if (o.version !== undefined) {
-    const offered = { postgres: ["18", "17", "16"], valkey: ["9", "8"], mysql: ["9.7", "8.4"], mariadb: ["12.3", "11.8", "11.4", "10.11"] }[s.template];
+    const offered = { postgres: ["18", "17", "16"], valkey: ["9", "8"], redis: ["8.2", "8.12"], mysql: ["9.7", "8.4"], mariadb: ["12.3", "11.8", "11.4", "10.11"] }[s.template];
     if (!offered) throw new Error(`${s.name}: version is for Postgres, Redis, MySQL and MariaDB databases`);
     if (!offered.includes(String(o.version))) throw new Error(`${s.name}: version ${o.version} is not offered; choose ${offered.join(", ")}`);
   }

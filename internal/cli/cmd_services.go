@@ -247,9 +247,9 @@ func addCmd() *cobra.Command {
 		body := map[string]any{"name": name}
 		switch {
 		case database != "":
-			body["template"] = map[string]string{"postgres": "postgres", "postgresql": "postgres", "redis": "valkey", "valkey": "valkey", "mysql": "mysql", "mariadb": "mariadb", "mongo": "mongo", "mongodb": "mongo"}[strings.ToLower(database)]
+			body["template"] = map[string]string{"postgres": "postgres", "postgresql": "postgres", "redis": "valkey", "valkey": "valkey", "redis-official": "redis", "mysql": "mysql", "mariadb": "mariadb", "mongo": "mongo", "mongodb": "mongo"}[strings.ToLower(database)]
 			if body["template"] == "" {
-				return fmt.Errorf("unknown database %q (postgres, mysql, redis, mongo)", database)
+				return fmt.Errorf("unknown database %q (postgres, mysql, mariadb, redis, redis-official, mongo)", database)
 			}
 		case repo != "":
 			body["source"] = map[string]any{"type": "repo", "repo": repo, "branch": branch}
@@ -282,7 +282,7 @@ func addCmd() *cobra.Command {
 		return nil
 	}}
 	addTargetFlags(c, &t, false)
-	c.Flags().StringVarP(&database, "database", "d", "", "Database to add: postgres, mysql, redis, mongo")
+	c.Flags().StringVarP(&database, "database", "d", "", "Database to add: postgres, mysql, mariadb, redis (Valkey), redis-official, mongo")
 	c.Flags().StringVarP(&name, "service", "s", "", "Name of the new service")
 	c.Flags().StringVarP(&repo, "repo", "r", "", "Repository to deploy (owner/name or https URL)")
 	c.Flags().StringVar(&branch, "branch", "", "Branch of the repository")

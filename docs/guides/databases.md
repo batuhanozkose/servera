@@ -117,16 +117,34 @@ next to Overview. It works inside the
 database's own container ([ADR 0026](../adr/0026-database-browser.md)): no port is opened and
 nothing is installed on your computer. The sheet widens while the tab is open, so the data has room.
 
-## Redis (Valkey) versions and modules
+## Redis: Valkey or Redis itself
 
-A new Redis database runs Valkey's bundle (`valkey/valkey-bundle:9-alpine`, [ADR 0027](../adr/0027-database-images.md)):
-Valkey with its JSON, Search, Bloom filter and LDAP modules, loaded by the image's entrypoint,
-which also runs the server as the `valkey` user rather than root. Search for "redis 8" in the
-palette for Valkey 8 (config as code: `redis({ version: "8" })`).
+Two Redis databases are offered ([ADR 0027](../adr/0027-database-images.md)):
 
-Settings → Database → **Version** shows the server, its image and the modules it loads. A database
-on another image (the plain `valkey/valkey`, or a Redis created before the bundle) is offered
-**Update** to Valkey's bundle: a change to deploy, with the same data.
+| | **Redis (Valkey)**, the default | **Redis** |
+| --- | --- | --- |
+| Image | Valkey's bundle, `valkey/valkey-bundle:9-alpine` (8 on request) | Redis's official image, `redis:8.2-alpine` (8.12 on request) |
+| Modules | JSON, Search (with vectors), Bloom filters, LDAP | JSON, Search (with vectors), Bloom filters, **time series**, **vector sets**: built into Redis 8 |
+| License | BSD-3-Clause | AGPLv3, or RSALv2 or SSPLv1 if you prefer either |
+| Choose it when | almost always: every Redis client works with it | an app uses `TS.*` time series, vector sets, or another feature only Redis has |
+
+Both speak the same protocol, get the same variables (`REDIS_URL`, `REDIS_PASSWORD`…), backups,
+browser, Health view and TCP proxy with TLS, and run as their image's own user. AGPLv3 asks for
+the source of changes made to Redis itself when it is offered over a network; Servera runs Redis
+unchanged. 8.2 is Redis's long-term series (supported until 2030) and the default; 8.12 is the
+newest.
+
+- Dashboard: **Redis (Valkey)** or **Redis** in the Database palette (search a version: `8.12`).
+- CLI: `servera add -d redis` adds Valkey, `servera add -d redis-official` adds Redis.
+- Config as code: `redis()` is Valkey; `redis({ engine: "redis", version: "8.2" })` is Redis.
+- A Compose file's `redis` or `redis/redis-stack` image becomes Redis, and a `valkey` image
+  Valkey ([Compose import](compose.md)). A Railway project's Redis is imported as Redis of the same
+  series, so its data copies across.
+
+Settings → Database → **Version** shows the server, its image and the modules it loads. **Update**
+moves a database to the newest image of its own family: an older Valkey to Valkey's bundle, a
+Redis older than 8.2 to Redis 8.2. It is a change to deploy, with the same data. A database does not
+move between families on its own: Redis cannot read the data Valkey 8 and later write.
 
 Before a deployment stops the database for another image, the database compacts its data into one
 snapshot (an AOF rewrite, as Valkey does on its own from time to time), and Servera checks the image

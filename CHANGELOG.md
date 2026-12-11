@@ -24,8 +24,18 @@ How to write an entry:
 - **Require TLS**, per proxy, refuses clients that do not encrypt, with an error that says how to
   connect. New proxies require it; the dashboard, `servera tcp-proxy update` and the
   `update-tcp-proxy` MCP tool turn it on or off.
+- **Redis itself**, next to Valkey: the Database palette offers **Redis** (Redis's official image,
+  8.2 by default, 8.12 on request) beside **Redis (Valkey)**, which stays the default. Redis 8 has
+  time series and vector sets built in, which Valkey does not have; both get the same variables,
+  backups, browser, Health view and TLS proxy. Also `servera add -d redis-official`, and
+  `redis({ engine: "redis" })` in `servera.ts`.
 - **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
   one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
+
+### Changed
+
+- A Railway project's Redis is imported as Redis of the same series (it was Valkey), so data that
+  only Redis can read copies across.
 
 ### Fixed
 

@@ -616,10 +616,14 @@ counts "$src" "$tgt"; rm -f "$src" "$tgt"
 `
 
 const redisImportScript = `set -e
-c() { valkey-cli --no-auth-warning -a "$REDIS_PASSWORD" "$@"; }
+# Valkey's image has valkey-cli, Redis's redis-cli.
+cli=$(command -v valkey-cli || command -v redis-cli)
+c() { "$cli" --no-auth-warning -a "$REDIS_PASSWORD" "$@"; }
 restore() { c replicaof no one >/dev/null 2>&1 || true; c config set masterauth "" >/dev/null 2>&1 || true; c config set masteruser "" >/dev/null 2>&1 || true; c config set rdb-version-check strict >/dev/null 2>&1 || true; }
 trap restore EXIT
-c config set rdb-version-check relaxed >/dev/null
+# Valkey reads a newer Redis's RDB with the check relaxed; Redis copies from the same series and
+# has no such setting.
+c config set rdb-version-check relaxed >/dev/null 2>&1 || true
 [ -n "$SOURCE_USER" ] && [ "$SOURCE_USER" != default ] && c config set masteruser "$SOURCE_USER" >/dev/null
 c config set masterauth "$SOURCE_PASSWORD" >/dev/null
 c replicaof "$SOURCE_HOST" "$SOURCE_PORT" >/dev/null
@@ -634,7 +638,7 @@ done
 c replicaof no one >/dev/null
 c bgrewriteaof >/dev/null 2>&1 || true
 # Verification: the number of keys on both sides (a source still in use keeps changing).
-src=$(valkey-cli --no-auth-warning -h "$SOURCE_HOST" -p "$SOURCE_PORT" --user "${SOURCE_USER:-default}" --pass "$SOURCE_PASSWORD" dbsize 2>/dev/null || echo -1)
+src=$("$cli" --no-auth-warning -h "$SOURCE_HOST" -p "$SOURCE_PORT" --user "${SOURCE_USER:-default}" --pass "$SOURCE_PASSWORD" dbsize 2>/dev/null || echo -1)
 printf 'count\tkeys\t%s\t%s\n' "$src" "$(c dbsize)"
 `
 

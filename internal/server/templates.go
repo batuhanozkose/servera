@@ -81,17 +81,18 @@ var templates = []Template{
 		Key: "valkey", Name: "Redis (Valkey)", Icon: "redis", Image: valkeyImage(valkeyLatest), License: "BSD-3-Clause",
 		Description: "Redis-compatible in-memory store (Valkey, BSD licensed) with JSON, Search and Bloom filters. Persistence and daily backups enabled.",
 		Port:        6379, MountPath: "/data", Versions: catalog.Offered("valkey"),
-		command: valkeyCommand,
-		variables: func(slug string) map[string]string {
-			return map[string]string{
-				"REDIS_PASSWORD": password(32),
-				"REDISHOST":      "${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}",
-				"REDISPORT":      "6379",
-				"REDISUSER":      "default",
-				"REDISPASSWORD":  "${{" + slug + ".REDIS_PASSWORD}}",
-				"REDIS_URL":      "redis://default:${{" + slug + ".REDIS_PASSWORD}}@${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}:6379",
-			}
-		},
+		command:   valkeyCommand,
+		variables: redisVariables,
+	},
+	{
+		// Redis itself, from its official image: Redis 8 builds Search, JSON, time series,
+		// probabilistic types and vector sets in. AGPLv3 (or RSALv2/SSPLv1) since Redis 8; Valkey
+		// above is the BSD-licensed fork, and the default.
+		Key: "redis", Name: "Redis", Icon: "redis", Image: redisImage(redisLatest), License: "AGPL-3.0",
+		Description: "Redis from its official image, with Search, JSON, time series and vector sets built in (AGPLv3). Persistence and daily backups enabled.",
+		Port:        6379, MountPath: "/data", Versions: catalog.Offered("redis"),
+		command:   redisCommand,
+		variables: redisVariables,
 	},
 	{
 		// LTS releases only (ADR 0027): an innovation release cannot go back to an LTS.
@@ -133,9 +134,6 @@ var templates = []Template{
 }
 
 func templateByKey(key string) (Template, bool) {
-	if key == "redis" {
-		key = "valkey"
-	}
 	for _, t := range templates {
 		if t.Key == key {
 			return t, true
@@ -196,6 +194,29 @@ const valkeyLatest = "9"
 // deploy fits it to the image it runs (redisStartCommand).
 const valkeyCommand = `exec bundle-docker-entrypoint.sh valkey-server --requirepass "$REDIS_PASSWORD" --appendonly yes --save 60 1000 --dir /data`
 
+// redisLatest is the Redis series new Redis databases get unless another is chosen: 8.2, supported
+// until 2030 (the series Railway's template runs).
+const redisLatest = "8.2"
+
+// redisCommand starts Redis through its official entrypoint, which drops to the redis user; Redis
+// 8 loads its built-in modules itself.
+const redisCommand = `exec docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes --save 60 1000 --dir /data`
+
+// redisImage is Redis's official image of a series.
+func redisImage(series string) string { return "redis:" + series + "-alpine" }
+
+// redisVariables are a Redis or Valkey database's variables, named as in Railway's template.
+func redisVariables(slug string) map[string]string {
+	return map[string]string{
+		"REDIS_PASSWORD": password(32),
+		"REDISHOST":      "${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}",
+		"REDISPORT":      "6379",
+		"REDISUSER":      "default",
+		"REDISPASSWORD":  "${{" + slug + ".REDIS_PASSWORD}}",
+		"REDIS_URL":      "redis://default:${{" + slug + ".REDIS_PASSWORD}}@${{" + slug + ".SERVERA_PRIVATE_DOMAIN}}:6379",
+	}
+}
+
 // valkeyImage is Valkey's bundle image of a major.
 func valkeyImage(major string) string { return "valkey/valkey-bundle:" + major + "-alpine" }
 
@@ -218,6 +239,7 @@ func (s *Server) instantiate(t Template, version, slug, collation string) (model
 	cfg, vars := t.config(), t.variables(slug)
 	if image, ok := map[string]func(string) string{
 		"valkey":  valkeyImage,
+		"redis":   redisImage,
 		"mysql":   func(v string) string { return "mysql:" + v },
 		"mariadb": func(v string) string { return "mariadb:" + v },
 	}[t.Key]; ok {

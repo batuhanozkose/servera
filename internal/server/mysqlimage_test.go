@@ -60,6 +60,7 @@ func TestMySQLVersionOf(t *testing.T) {
 func TestImportSeries(t *testing.T) {
 	my, _ := templateByKey("mysql")
 	ma, _ := templateByKey("mariadb")
+	rd, _ := templateByKey("redis")
 	for _, c := range []struct {
 		t     Template
 		image string
@@ -69,6 +70,9 @@ func TestImportSeries(t *testing.T) {
 		{my, "mysql:latest", "9.7"}, {my, "mysql:5.7", "8.4"}, {my, "docker.io/library/mysql:8@sha256:abc", "8.4"},
 		{my, "registry:5000/mysql", "9.7"}, {ma, "mariadb:10.6", "10.11"}, {ma, "mariadb:11", "11.8"},
 		{ma, "mariadb:lts", "12.3"}, {ma, "mariadb:13", "12.3"},
+		// Railway's redis:8.2 stays 8.2; a newer series is never moved to an older one.
+		{rd, "redis:8.2", "8.2"}, {rd, "redis:8.12.1-alpine", "8.12"}, {rd, "redis:8", "8.12"}, {rd, "redis:7.2", "8.2"},
+		{rd, "redis", "8.2"},
 	} {
 		if got := importSeries(c.t, c.image); got != c.want {
 			t.Errorf("%s: %s, want %s", c.image, got, c.want)
@@ -78,12 +82,12 @@ func TestImportSeries(t *testing.T) {
 
 // The defaults in code are the catalog's first offered series (ADR 0029).
 func TestCatalogDefaults(t *testing.T) {
-	for engine, want := range map[string]string{"postgres": pgLatest, "mysql": mysqlLatest, "mariadb": mariadbLatest, "valkey": valkeyLatest} {
+	for engine, want := range map[string]string{"postgres": pgLatest, "mysql": mysqlLatest, "mariadb": mariadbLatest, "valkey": valkeyLatest, "redis": redisLatest} {
 		if got := catalog.Offered(engine); len(got) == 0 || got[0] != want {
 			t.Errorf("%s: catalog offers %v first, the code's default is %s", engine, got, want)
 		}
 	}
-	for _, e := range []string{"postgres", "mysql", "mariadb", "valkey", "mongo"} {
+	for _, e := range []string{"postgres", "mysql", "mariadb", "valkey", "redis", "mongo"} {
 		for _, v := range catalog.Offered(e) {
 			if _, ok := catalog.SupportOf(e, v, time.Now()); !ok {
 				t.Errorf("%s %s is offered but has no cycle in the catalog", e, v)

@@ -6,6 +6,9 @@
 #   4. once the module data is gone, the plain image is accepted (and still not run as root)
 #   5. Update moves it back to the bundle, and a database started the old way (the server
 #      itself, as root) is moved to the entrypoint on its next deploy
+#   6. Redis itself (its official image): Redis 8.2 as the redis user, JSON, time series and vector
+#      sets built in, the browser, a backup and its drill, a new password; moving it to Valkey's
+#      bundle is refused (Valkey cannot read Redis 8's data, nor hold its time series)
 #
 # Usage: scripts/redis-image-test.sh
 set -euo pipefail
@@ -52,12 +55,12 @@ deploy() { # → "status|detail" of the deployment
   done
   echo "timeout|$st"
 }
-server_user() { # the user valkey-server runs as
-  dkr "$RD" exec "$(container_of "$RD")" ps -o user,comm | awk '$2 == "valkey-server" { print $1; exit }'
+server_user() { # the user the server runs as (valkey-server, or redis-server as $1)
+  dkr "$RD" exec "$(container_of "$RD")" ps -o user,comm | awk -v b="${1:-valkey-server}" '$2 == b { print $1; exit }'
 }
 
 cleanup() {
-  [ -n "$P" ] && api DELETE "/projects/$P" '{"confirmName":"redis-image-test","skipFinalBackup":true}' >/dev/null 2>&1 || true
+  [ -n "$P" ] && [ "${KEEP:-0}" != 1 ] && api DELETE "/projects/$P" '{"confirmName":"redis-image-test","skipFinalBackup":true}' >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -118,4 +121,40 @@ expect "the bundle's modules load" "$(version 'sorted(d["modules"])')" "['bf', '
 expect "and the server does not run as root" "$(server_user)" "valkey"
 expect "with the data" "$(cmd 'GET plain')" "hello"
 
-printf '\n\033[1;32mRedis on Valkey'"'"'s bundle works.\033[0m\n'
+step "Redis itself, from its official image"
+RD=$(api POST "/projects/$P/services" '{"template":"redis","name":"Redis Official","deploy":true}' | json 'd["id"]')
+wait_active
+expect "Redis 8.2's image" "$(version 'd["image"]')" "redis:8.2-alpine"
+expect "the server is Redis" "$(version 'd["server"]')" "redis"
+expect "with its modules built in" "$(version 'sorted(m for m in d["modules"] if m in ("ReJSON","bf","search","timeseries","vectorset"))')" "['ReJSON', 'bf', 'search', 'timeseries', 'vectorset']"
+expect "nothing to update" "$(version 'd["updateImage"]')" ""
+expect "the server does not run as root" "$(server_user redis-server)" "redis"
+expect "JSON works" "$(cmd "JSON.SET user:1 \$ '{\"name\":\"Grace\"}'" w)" "OK"
+cmd 'TS.CREATE temp:room1' w >/dev/null
+cmd 'TS.ADD temp:room1 1700000000000 21.5' w >/dev/null
+expect "time series work" "$(cmd 'TS.GET temp:room1' | tr -d '[:space:]')" '[1700000000000,21.5]'
+cmd 'VADD points VALUES 2 0.1 0.2 p1' w >/dev/null
+expect "vector sets work" "$(cmd 'VCARD points')" "1"
+cmd 'SET plain world' w >/dev/null
+B=$(api POST "/services/$RD/backups?environment=$ENV&wait=true")
+expect "a backup succeeds" "$(echo "$B" | json 'd["status"]')" "succeeded"
+D=$(api POST "/services/$RD/backups/drills?environment=$ENV&wait=true")
+expect "its restore drill succeeds" "$(echo "$D" | json 'd["status"]')" "succeeded"
+api POST "/services/$RD/database/reset-password?environment=$ENV" >/dev/null
+for _ in $(seq 1 120); do
+  R=$(api GET "/services/$RD/deployments?environment=$ENV&limit=1" | json 'd[0]["trigger"] + "|" + d[0]["status"]')
+  case "$R" in password-rotation\|active | *\|failed) break ;; esac
+  sleep 2
+done
+expect "a new password applies" "$R" "password-rotation|active"
+wait_active
+expect "and the database answers with it" "$(cmd 'GET plain')" "world"
+
+step "Redis is not moved to Valkey"
+set_config "d['source']['image']='valkey/valkey-bundle:9-alpine'"
+D=$(deploy)
+contains "the deployment fails" "$D" "failed|"
+expect "the database keeps running with its time series" "$(cmd 'TS.GET temp:room1' | tr -d '[:space:]')" '[1700000000000,21.5]'
+expect "on Redis" "$(version 'd["server"]')" "redis"
+
+printf '\n\033[1;32mRedis on Valkey'"'"'s bundle, and Redis itself, work.\033[0m\n'

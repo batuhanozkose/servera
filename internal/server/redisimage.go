@@ -55,14 +55,14 @@ var redisModuleData = map[string]struct{ keyType, list string }{
 
 var (
 	loadModuleRe   = regexp.MustCompile(`--loadmodule\s+(\S+)`)
-	redisManagedRe = regexp.MustCompile(`^exec (bundle-docker-entrypoint\.sh |docker-entrypoint\.sh )?valkey-server `)
+	redisManagedRe = regexp.MustCompile(`^exec (bundle-docker-entrypoint\.sh |docker-entrypoint\.sh )?(valkey|redis)-server `)
 )
 
-// redisStartCommand fits Servera's Valkey command to an image: through the bundle's entrypoint
-// (its modules, the valkey user) where the image has it, else the official entrypoint (the valkey
-// user). A command of the person's own is left alone.
+// redisStartCommand fits Servera's command to an image, Valkey or Redis: the image's own server,
+// through the bundle's entrypoint (its modules) where the image has it, else the official
+// entrypoint (which drops to the image's user). A command of the person's own is left alone.
 func redisStartCommand(cmd string, probe protocol.RedisProbeResult) string {
-	if !redisManagedRe.MatchString(cmd) || probe.Server != "valkey-server" {
+	if !redisManagedRe.MatchString(cmd) || (probe.Server != "valkey-server" && probe.Server != "redis-server") {
 		return cmd
 	}
 	ep := ""
@@ -72,12 +72,27 @@ func redisStartCommand(cmd string, probe protocol.RedisProbeResult) string {
 	case probe.Entrypoint:
 		ep = "docker-entrypoint.sh "
 	}
-	return redisManagedRe.ReplaceAllString(cmd, "exec "+ep+"valkey-server ")
+	return redisManagedRe.ReplaceAllString(cmd, "exec "+ep+probe.Server+" ")
+}
+
+// redisBuiltIn are the modules Redis 8 and later build in and load by themselves.
+var redisBuiltIn = []string{"bf", "json", "search", "timeseries", "vectorset"}
+
+// canonicalModule is one name per module across the families: Redis reports its JSON module as
+// ReJSON, Valkey's bundle as json; both hold the same ReJSON-RL type.
+func canonicalModule(name string) string {
+	if name == "ReJSON" {
+		return "json"
+	}
+	return name
 }
 
 // redisModulesLoaded are the modules a start command loads on an image.
 func redisModulesLoaded(cmd string, probe protocol.RedisProbeResult) []string {
 	var out []string
+	if probe.Server == "redis-server" && pgMajorAtLeast(strings.Split(probe.Version, ".")[0], 8) {
+		out = append(out, redisBuiltIn...)
+	}
 	if probe.Bundle && strings.Contains(cmd, "bundle-docker-entrypoint.sh") {
 		for _, f := range probe.Modules {
 			out = append(out, redisModuleOf(f))
@@ -104,12 +119,12 @@ func redisImageProblem(image string, probe protocol.RedisProbeResult, loaded, in
 	}
 	var missing []string
 	for _, m := range inUse {
-		if !slices.Contains(loaded, m) {
+		if !slices.ContainsFunc(loaded, func(l string) bool { return canonicalModule(l) == canonicalModule(m) }) {
 			missing = append(missing, m)
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("the database holds data of the %s module, which %s does not load: the server would not start on it. Use an image with the module (Valkey's bundle has json, search and bf), or delete that data first. %s",
+		return fmt.Errorf("the database holds data of the %s module, which %s does not load: the server would not start on it. Use an image with the module (Valkey's bundle has json, search and bf; Redis 8 also timeseries and vectorset), or delete that data first. %s",
 			strings.Join(missing, ", "), image, keep)
 	}
 	return nil
@@ -323,16 +338,39 @@ func (s *Server) redisVersionInfo(ctx context.Context, t *dbTarget) (*RedisVersi
 	if mods, err := s.redisModuleList(ctx, t); err == nil {
 		info.Modules = mods
 	}
-	// Valkey's bundle of the newest major, unless the database runs it or a newer server: a
-	// server only loads data written by the same or an older version.
-	if target := valkeyImage(valkeyLatest); info.Image != target && (info.Server != "valkey" || !pgMajorAtLeast(strings.Split(info.Version, ".")[0], mustAtoi(valkeyLatest)+1)) {
-		info.UpdateImage = target
+	// The newest image of the database's own family, unless it runs it or a newer server: a
+	// server only loads data written by the same or an older version. Redis stays Redis, at its
+	// long-term series; Valkey moves to the bundle of its newest major.
+	switch info.Server {
+	case "redis":
+		if target := redisImage(redisLatest); info.Image != target && versionBefore(info.Version, redisLatest) {
+			info.UpdateImage = target
+		}
+	default:
+		if target := valkeyImage(valkeyLatest); info.Image != target && (info.Server != "valkey" || !pgMajorAtLeast(strings.Split(info.Version, ".")[0], mustAtoi(valkeyLatest)+1)) {
+			info.UpdateImage = target
+		}
 	}
 	info.Support = supportOf(info.Server, info.Version)
 	return info, nil
 }
 
-// redisUpdateImage moves a Redis database to Valkey's bundle: a change to deploy, checked then.
+// versionBefore says whether a dotted version is older than a series (7.4.2 before 8.2).
+func versionBefore(version, series string) bool {
+	v, s := strings.Split(version, "."), strings.Split(series, ".")
+	for i := range s {
+		if i >= len(v) {
+			return true
+		}
+		a, b := mustAtoi(v[i]), mustAtoi(s[i])
+		if a != b {
+			return a < b
+		}
+	}
+	return false
+}
+
+// redisUpdateImage moves a database to the newest image of its family: a change to deploy, checked then.
 func (s *Server) redisUpdateImage(w http.ResponseWriter, r *http.Request, t *dbTarget) {
 	info, err := s.redisVersionInfo(r.Context(), t)
 	if err != nil {
@@ -350,9 +388,14 @@ func (s *Server) redisUpdateImage(w http.ResponseWriter, r *http.Request, t *dbT
 	}
 	cfg := inst.Config
 	cfg.Source = model.SourceConfig{Type: model.SourceImage, Image: info.UpdateImage}
-	// The bundle's entrypoint loads its modules: Servera's own command moves to it.
+	// Servera's own command moves to the image's server and entrypoint: Valkey's bundle loads its
+	// modules through its own; Redis's official entrypoint drops to the redis user.
 	if redisManagedRe.MatchString(cfg.Deploy.StartCommand) {
-		cfg.Deploy.StartCommand = redisManagedRe.ReplaceAllString(cfg.Deploy.StartCommand, "exec bundle-docker-entrypoint.sh valkey-server ")
+		to := "exec bundle-docker-entrypoint.sh valkey-server "
+		if info.Server == "redis" {
+			to = "exec docker-entrypoint.sh redis-server "
+		}
+		cfg.Deploy.StartCommand = redisManagedRe.ReplaceAllString(cfg.Deploy.StartCommand, to)
 	}
 	if err := s.store.UpdateInstanceConfig(r.Context(), t.sv.ID, t.env.ID, cfg); err != nil {
 		s.fail(w, err)

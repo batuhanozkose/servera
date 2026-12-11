@@ -1268,7 +1268,8 @@ func NewMCPServer() *mcp.Server {
 
 // templateKey maps the database names people use to template keys.
 func templateKey(name string) string {
-	if k, ok := map[string]string{"postgresql": "postgres", "redis": "valkey", "mongodb": "mongo"}[strings.ToLower(name)]; ok {
+	// "redis" is Valkey, the default; Redis's official image is "redis-official".
+	if k, ok := map[string]string{"postgresql": "postgres", "redis": "valkey", "redis-official": "redis", "mongodb": "mongo"}[strings.ToLower(name)]; ok {
 		return k
 	}
 	return strings.ToLower(name)

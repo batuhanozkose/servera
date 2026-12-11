@@ -85,13 +85,21 @@ declare module "servera/config" {
     tcpProxy?: boolean;
   }
 
-  interface RedisOptions extends Omit<DatabaseOptions, "version" | "extensions"> {
-    /**
-     * The Valkey major a new database runs ("9" by default), from Valkey's bundle with its JSON,
-     * Search and Bloom modules. An existing database keeps its own.
-     */
-    version?: "9" | "8";
-  }
+  type RedisOptions = Omit<DatabaseOptions, "version" | "extensions"> &
+    (
+      | {
+          /** Valkey, the BSD-licensed fork (the default), from its bundle with JSON, Search and Bloom. */
+          engine?: "valkey";
+          /** The Valkey major a new database runs ("9" by default). An existing database keeps its own. */
+          version?: "9" | "8";
+        }
+      | {
+          /** Redis's official image (AGPLv3), with Search, JSON, time series and vector sets built in. */
+          engine: "redis";
+          /** The Redis series a new database runs ("8.2", supported until 2030, by default). */
+          version?: "8.2" | "8.12";
+        }
+    );
 
   interface MySQLOptions extends Omit<DatabaseOptions, "version" | "extensions"> {
     /** The MySQL LTS release a new database runs ("9.7" by default). A newer one is an upgrade in place; there is no way back. */

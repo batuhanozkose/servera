@@ -340,8 +340,10 @@ func detectTemplate(image string) string {
 	switch {
 	case strings.Contains(img, "postgres"):
 		return "postgres"
-	case strings.Contains(img, "redis"), strings.Contains(img, "valkey"):
+	case strings.Contains(img, "valkey"):
 		return "valkey"
+	case strings.Contains(img, "redis"):
+		return "redis" // Redis itself, as Railway runs it: its data loads on the same series
 	case strings.Contains(img, "mariadb"):
 		return "mariadb" // its own template: MySQL cannot open MariaDB's data, nor the reverse
 	case strings.Contains(img, "mysql"):
@@ -375,7 +377,7 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 				sp.vars["PGDATA"] = "/var/lib/postgresql/" + pgLatest + "/docker"
 				sp.vars["POSTGRES_INITDB_ARGS"] = "--locale=en_US.UTF-8 --encoding=UTF8"
 			}
-			if t == "valkey" {
+			if t == "valkey" || t == "redis" {
 				if _, ok := sp.vars["REDIS_PASSWORD"]; !ok {
 					sp.Warnings = append(sp.Warnings, "REDIS_PASSWORD not found; set it before the first deploy")
 				}
@@ -389,6 +391,13 @@ func mapRailwayService(name string, rs rwService) ImportServicePlan {
 				// removed MD5() and SHA1()); upgrading later is one checked step.
 				v := importSeries(tpl, rs.Source.Image)
 				sp.Config.Source.Image = t + ":" + v
+				to = tpl.Name + " " + v
+			}
+			if t == "redis" {
+				// The same series: the copy replicates, and a server loads only what the same or an
+				// older version wrote.
+				v := importSeries(tpl, rs.Source.Image)
+				sp.Config.Source.Image = redisImage(v)
 				to = tpl.Name + " " + v
 			}
 			sp.Warnings = append(sp.Warnings, fmt.Sprintf("Railway image %s mapped to %s", rs.Source.Image, to))
@@ -972,13 +981,30 @@ func importSeries(t Template, image string) string {
 	if want < 0 {
 		return t.Versions[0]
 	}
+	// The same series (8.12 for 8.12.1), else the newest of the same major: data never moves to
+	// an older server.
 	for _, v := range t.Versions {
-		if major(v) == want {
+		if tag == v || strings.HasPrefix(tag, v+".") || strings.HasPrefix(tag, v+"-") {
 			return v
 		}
 	}
-	if want < major(t.Versions[len(t.Versions)-1]) {
-		return t.Versions[len(t.Versions)-1]
+	best := ""
+	for _, v := range t.Versions {
+		if major(v) == want && (best == "" || versionBefore(best, v)) {
+			best = v
+		}
+	}
+	if best != "" {
+		return best
+	}
+	// An older series than any offered: the oldest offered that is newer (the smallest step up).
+	for _, v := range t.Versions {
+		if want < major(v) && (best == "" || versionBefore(v, best)) {
+			best = v
+		}
+	}
+	if best != "" {
+		return best
 	}
 	return t.Versions[0]
 }

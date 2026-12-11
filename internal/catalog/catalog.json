@@ -451,7 +451,10 @@
     "redis": {
       "name": "Redis",
       "product": "redis",
-      "offered": [],
+      "offered": [
+        "8.2",
+        "8.12"
+      ],
       "cycles": [
         {
           "cycle": "8.12",

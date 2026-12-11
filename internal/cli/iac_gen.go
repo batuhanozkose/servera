@@ -19,7 +19,10 @@ var (
 		"shared": true, "secret": true, "environment": true, "default": true, "new": true, "class": true, "function": true, "const": true,
 		"let": true, "var": true, "return": true, "import": true, "export": true, "delete": true, "in": true, "for": true, "if": true}
 	templateFuncs = map[string]string{"postgres": "postgres", "mysql": "mysql", "mariadb": "mariadb", "valkey": "redis", "redis": "redis", "mongo": "mongo"}
-	defaultPorts  = map[string]int{"postgres": 5432, "mysql": 3306, "mariadb": 3306, "valkey": 6379, "redis": 6379, "mongo": 27017}
+	// engineOption is the option a database function needs to name its template: redis() is
+	// Valkey unless it says engine "redis".
+	engineOption = map[string]string{"redis": "redis"}
+	defaultPorts = map[string]int{"postgres": 5432, "mysql": 3306, "mariadb": 3306, "valkey": 6379, "redis": 6379, "mongo": 27017}
 )
 
 func tsIdent(name string, used map[string]bool) string {
@@ -151,6 +154,9 @@ func generateServeraTS(doc iacDoc) string {
 			if src["repo"] == nil && src["image"] == nil {
 				delete(opts, "source") // no configured source (e.g. deployed with servera up)
 			}
+		}
+		if e, ok := engineOption[s.Template]; ok {
+			opts["engine"] = e
 		}
 		// A database's declared extensions are an option of their own (ADR 0027).
 		if db, ok := opts["database"].(map[string]any); ok {

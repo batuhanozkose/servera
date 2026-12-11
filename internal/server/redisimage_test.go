@@ -49,3 +49,35 @@ func TestRedisImageProblem(t *testing.T) {
 		t.Fatalf("a new volume: %v", err)
 	}
 }
+
+func TestRedisOfficialImage(t *testing.T) {
+	redis8 := protocol.RedisProbeResult{Server: "redis-server", Version: "8.2.3", Entrypoint: true}
+	if got := redisStartCommand(valkeyCommand, redis8); got != redisCommand {
+		t.Fatalf("Servera's command moves to Redis's server and entrypoint: %s", got)
+	}
+	if got := redisStartCommand(redisCommand, protocol.RedisProbeResult{Server: "valkey-server", Bundle: true, Entrypoint: true}); got != valkeyCommand {
+		t.Fatalf("and back to Valkey's bundle: %s", got)
+	}
+	loaded := redisModulesLoaded(redisCommand, redis8)
+	if strings.Join(loaded, ",") != "bf,json,search,timeseries,vectorset" {
+		t.Fatalf("Redis 8 builds its modules in: %v", loaded)
+	}
+	// JSON data from Valkey's bundle (json) loads on Redis 8 (ReJSON), and back.
+	if err := redisImageProblem("redis:8.2-alpine", redis8, loaded, []string{"json", "bf"}); err != nil {
+		t.Fatalf("Valkey's modules are in Redis 8: %v", err)
+	}
+	bundle := []string{"bf", "json", "ldap", "search"}
+	if err := redisImageProblem("valkey/valkey-bundle:9-alpine", protocol.RedisProbeResult{Server: "valkey-server"}, bundle, []string{"ReJSON"}); err != nil {
+		t.Fatalf("Redis's ReJSON is Valkey's json: %v", err)
+	}
+	if err := redisImageProblem("valkey/valkey-bundle:9-alpine", protocol.RedisProbeResult{Server: "valkey-server"}, bundle, []string{"timeseries"}); err == nil {
+		t.Fatal("time series data cannot move to Valkey")
+	}
+	redis7 := protocol.RedisProbeResult{Server: "redis-server", Version: "7.4.2", Entrypoint: true}
+	if got := redisModulesLoaded(redisCommand, redis7); len(got) != 0 {
+		t.Fatalf("Redis 7 loads no modules by itself: %v", got)
+	}
+	if !versionBefore("7.4.2", "8.2") || versionBefore("8.2.3", "8.2") || versionBefore("8.12.1", "8.2") {
+		t.Fatal("versionBefore")
+	}
+}

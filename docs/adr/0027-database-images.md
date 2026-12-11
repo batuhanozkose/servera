@@ -101,6 +101,20 @@ needs are different; the platform cannot be the reason one is not met.
   majors' binaries in one image and cannot change collation or image family; the logical rebuild
   covers all three and verifies the result. `pg_upgrade` can come later for large databases.
 
+## Amendment: Redis itself (2026-12-11)
+
+Redis 8 added AGPLv3, an open-source licence, beside RSALv2 and SSPLv1, and builds in what Valkey
+lacks (time series, vector sets). Servera now offers Redis's official image as a second template,
+**Redis** (`redis:8.2-alpine`, 8.12 on request), beside **Redis (Valkey)**, which stays the
+default: BSD-licensed, and what Linux distributions and clouds moved to. The two share their port,
+data directory, variables, backups and checks. Servera's start command follows the image it runs
+(`valkey-server` through the bundle's entrypoint, `redis-server` through Redis's), its tools use
+the image's own CLI, Redis 8's built-in modules count as loaded, and Redis's `ReJSON` is the same
+module as Valkey's `json` for the data checks. Updates stay within a family. A Compose file's or a
+Railway project's Redis becomes Redis of the same or the nearest newer series: Railway replicates its
+data into the copy, and a server loads only data written by the same or an older version of its
+own family.
+
 ## Consequences
 
 - Images are three more artefacts per release, about 3 × 450 MB compressed in the registry.

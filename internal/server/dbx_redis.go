@@ -21,9 +21,10 @@ import (
 // TTL and size, so a page is one round trip. Keys and values travel hex-encoded: they are bytes,
 // not text.
 
-// redisCmd runs valkey-cli with the container's password; arguments follow.
+// redisCmd runs the image's CLI (valkey-cli, or redis-cli on Redis's own image) with the
+// container's password; arguments follow.
 func redisCmd(args ...string) []string {
-	return append([]string{"sh", "-c", `REDISCLI_AUTH="$REDIS_PASSWORD" exec valkey-cli "$@"`, "sh"}, args...)
+	return append([]string{"sh", "-c", `REDISCLI_AUTH="$REDIS_PASSWORD" exec "$(command -v valkey-cli || command -v redis-cli)" "$@"`, "sh"}, args...)
 }
 
 const luaHex = `local function hex(s) return (s:gsub('.', function(c) return string.format('%02x', string.byte(c)) end)) end
@@ -404,7 +405,7 @@ func splitArgs(line string) ([]string, error) {
 	return args, nil
 }
 
-// RedisReply is a command's reply as JSON (valkey-cli --json).
+// RedisReply is a command's reply as JSON (valkey-cli or redis-cli --json).
 type RedisReply struct {
 	Reply json.RawMessage `json:"reply"`
 	Text  string          `json:"text,omitempty"` // when the reply is not JSON
