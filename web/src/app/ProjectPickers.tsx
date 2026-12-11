@@ -1,6 +1,6 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { Check, ChevronDown, Plus } from 'lucide-react'
+import { Check, ChevronDown, ExternalLink, GitPullRequest, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/Popover'
 import { NewEnvironmentDialog } from '@/features/project/EnvironmentSwitcher'
@@ -52,6 +52,9 @@ function Picker({
     </PopoverRoot>
   )
 }
+
+const groupClass =
+  '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-1.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle'
 
 const itemClass =
   'flex h-9 cursor-default items-center gap-2.5 rounded-[8px] px-2.5 text-[14px] outline-none select-none data-[selected=true]:bg-surface-3'
@@ -143,7 +146,16 @@ export function EnvironmentPicker({
         onOpenChange={setOpen}
         label={`Environment: ${current.name}. Switch environment`}
         placeholder="Find an environment…"
-        trigger={<span className="max-w-48 truncate">{current.name}</span>}
+        trigger={
+          current.preview ? (
+            <span className="flex max-w-56 items-center gap-1.5">
+              <GitPullRequest className="size-4 shrink-0 text-fg-muted" aria-hidden />
+              <span className="truncate">#{current.preview.number} {current.preview.title}</span>
+            </span>
+          ) : (
+            <span className="max-w-48 truncate">{current.name}</span>
+          )
+        }
         footer={
           <Command.Item
             value="__new"
@@ -158,11 +170,8 @@ export function EnvironmentPicker({
           </Command.Item>
         }
       >
-        <Command.Group
-          heading="Environments"
-          className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-1.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle"
-        >
-          {environments.map((e) => (
+        <Command.Group heading="Environments" className={groupClass}>
+          {environments.filter((e) => !e.preview).map((e) => (
             <Command.Item
               key={e.id}
               value={`${e.name} ${e.id}`}
@@ -177,7 +186,42 @@ export function EnvironmentPicker({
             </Command.Item>
           ))}
         </Command.Group>
+        {environments.some((e) => e.preview) && (
+          <Command.Group heading="Pull Requests" className={groupClass}>
+            {environments
+              .filter((e) => e.preview)
+              .map((e) => (
+                <Command.Item
+                  key={e.id}
+                  value={`#${e.preview!.number} ${e.preview!.title} ${e.name} ${e.id}`}
+                  onSelect={() => {
+                    setOpen(false)
+                    go(e.id)
+                  }}
+                  className={cn(itemClass)}
+                >
+                  <span className="flex w-4 justify-center">
+                    {e.id === current.id ? <Check className="size-4" /> : <GitPullRequest className="size-4 text-fg-muted" />}
+                  </span>
+                  <span className="text-fg-muted">#{e.preview!.number}</span>
+                  <span className="truncate">{e.preview!.title}</span>
+                </Command.Item>
+              ))}
+          </Command.Group>
+        )}
       </Picker>
+      {current.preview && (
+        <a
+          href={current.preview.url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Pull request #${current.preview.number} on GitHub`}
+          title={`${current.preview.headRef} · pull request #${current.preview.number}`}
+          className="inline-flex size-8 items-center justify-center rounded-[8px] text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
+        >
+          <ExternalLink className="size-4" />
+        </a>
+      )}
       <NewEnvironmentDialog
         open={creating}
         onOpenChange={setCreating}

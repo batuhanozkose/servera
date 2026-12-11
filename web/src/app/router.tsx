@@ -182,7 +182,7 @@ export const projectRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/project/ProjectPage'), 'ProjectPage'),
 })
 
-export const PROJECT_SECTIONS = ['general', 'variables', 'environments', 'tokens', 'webhooks', 'danger'] as const
+export const PROJECT_SECTIONS = ['general', 'variables', 'environments', 'previews', 'tokens', 'webhooks', 'danger'] as const
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number]
 
 // A project's settings are pages of their own, beside its canvas (experience.md, "Project").

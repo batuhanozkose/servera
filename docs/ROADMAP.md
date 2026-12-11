@@ -94,6 +94,11 @@ lists what is done (✅) and what remains.
   in `templates/`, tested on every change ([ADR 0040](adr/0040-templates-as-compose-files.md));
   ✅ from the CLI (`servera add -t`) and the MCP tools; ○ a larger catalog (~40 apps people ask for);
   ○ save a project as a template
+- ✅ Pull request previews: an environment per open pull request of the same repository, empty
+  databases with new passwords, its own domains, deleted on close; webhook and polling, a limit,
+  commit statuses and a pull request comment ([ADR 0041](adr/0041-pull-request-previews.md),
+  [guide](guides/previews.md)); ○ previews for forks after approval; ○ variables kept out of previews;
+  ○ seeding a preview from a chosen backup
 - ✅ Importing a Docker Compose file: ordinary services, managed databases, previewed on a canvas
   ([ADR 0038](adr/0038-docker-compose-import.md), [guide](guides/compose.md))
 - ✅ One stable private name and address per service across deploys, restarts and moves, checked

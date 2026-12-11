@@ -12,7 +12,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/tayfunerbilen/servera/internal/protocol"
 )
@@ -230,9 +229,12 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "a project needs at least one environment; delete the project instead")
 		return
 	}
+	// A preview's databases hold a pull request's test data: no final backup (ADR 0041).
+	var preview bool
+	_ = s.store.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM previews WHERE environment_id=$1)`, env.ID).Scan(&preview)
 	svcs, _ := s.store.ListServices(r.Context(), p.ID)
 	for _, sv := range svcs {
-		if engineOf(sv.Template) == "" {
+		if engineOf(sv.Template) == "" || preview {
 			continue
 		}
 		if _, err := s.store.ActiveDeployment(r.Context(), sv.ID, env.ID); err != nil {
@@ -243,24 +245,14 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err = s.store.tx(r.Context(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(r.Context(), `UPDATE deployments SET status='removed', finished_at=now() - interval '1 hour', updated_at=now()
-			WHERE environment_id=$1 AND status IN ('queued','building','deploying','active','crashed')`, env.ID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(r.Context(), `UPDATE volumes SET deleted_at=now() WHERE environment_id=$1 AND deleted_at IS NULL`, env.ID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(r.Context(), `DELETE FROM domains WHERE environment_id=$1`, env.ID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(r.Context(), `DELETE FROM tcp_proxies WHERE environment_id=$1`, env.ID); err != nil {
-			return err
-		}
-		_, err := tx.Exec(r.Context(), `UPDATE environments SET deleted_at=now() WHERE id=$1`, env.ID)
-		return err
-	})
-	if err != nil {
+	// A preview's environment deleted by hand keeps its pull request from getting another until
+	// it is reopened (ADR 0041).
+	if _, err := s.store.db.Exec(r.Context(), `UPDATE previews SET state='dismissed', environment_id=NULL, updated_at=now()
+		WHERE environment_id=$1`, env.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.store.RemoveEnvironment(r.Context(), env.ID); err != nil {
 		s.fail(w, err)
 		return
 	}

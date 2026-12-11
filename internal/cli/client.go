@@ -248,6 +248,13 @@ type Project struct {
 type Environment struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Preview is the pull request a preview environment runs (ADR 0041).
+	Preview *struct {
+		Repo   string `json:"repo"`
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+		URL    string `json:"url"`
+	} `json:"preview,omitempty"`
 }
 
 type Service struct {

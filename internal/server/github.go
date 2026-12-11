@@ -38,10 +38,10 @@ import (
 // to clone repositories and poll branches, verifies webhook signatures for instant deploys
 // on push, and reports deployment results as commit statuses.
 
-const (
-	settingGitHubApp = "github_app"
-	githubAPI        = "https://api.github.com"
-)
+const settingGitHubApp = "github_app"
+
+// githubAPI is GitHub's REST API; SERVERA_GITHUB_API_URL points it elsewhere for tests.
+var githubAPI = "https://api.github.com"
 
 type githubApp struct {
 	ID            int64  `json:"id"`
@@ -310,11 +310,22 @@ func (s *Server) reportStatus(dep Deployment, state, description string) {
 			return
 		}
 		env, _ := s.store.GetEnvironment(ctx, dep.EnvironmentID)
+		target := fmt.Sprintf("%s/projects/%s?service=%s", s.publicURL(), sv.ProjectID, sv.ID)
+		// A preview's status opens the preview itself (ADR 0041).
+		var preview bool
+		_ = s.store.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM previews WHERE environment_id=$1)`, dep.EnvironmentID).Scan(&preview)
+		if ds, _ := s.store.ListDomains(ctx, sv.ID, dep.EnvironmentID); preview && len(ds) > 0 {
+			scheme := "https"
+			if s.tlsMode(ds[0].Hostname) == "none" {
+				scheme = "http"
+			}
+			target = scheme + "://" + ds[0].Hostname
+		}
 		body := map[string]string{
 			"state":       state, // pending | success | failure | error
 			"description": truncate(description, 140),
 			"context":     fmt.Sprintf("servera/%s (%s)", sv.Slug, env.Name),
-			"target_url":  fmt.Sprintf("%s/projects/%s?service=%s", s.publicURL(), sv.ProjectID, sv.ID),
+			"target_url":  target,
 		}
 		if err := s.github.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/statuses/%s", owner, name, dep.Source.Commit), "Bearer "+tok, body, nil); err != nil {
 			s.log.Debug("commit status", "err", err)
@@ -386,7 +397,8 @@ func (s *Server) githubManifest(w http.ResponseWriter, r *http.Request) {
 		"setup_on_update": true,
 		"public":          false,
 		"default_permissions": map[string]string{
-			"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "read", "checks": "read",
+			// Pull requests: write lets previews keep one comment with their links (ADR 0041).
+			"contents": "read", "metadata": "read", "statuses": "write", "pull_requests": "write", "checks": "read",
 		},
 	}
 	// GitHub rejects webhook URLs it cannot reach, even inactive ones, so local installs
@@ -628,6 +640,11 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	case "installation", "installation_repositories":
 		_, _ = s.github.installations(r.Context(), true)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case "pull_request":
+		// Opened, closed, reopened or moved: previews follow at once (ADR 0041).
+		s.kickPreviews()
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case "check_suite", "check_run", "status":

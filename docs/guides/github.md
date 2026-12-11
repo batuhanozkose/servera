@@ -19,9 +19,13 @@ Install the app on more accounts or organizations with **Install on another acco
 | Permission | Used for |
 |---|---|
 | Contents: read, Metadata: read | cloning repositories for builds, detecting new commits |
-| Pull requests: read | preview environments per pull request (planned) |
+| Pull requests: read & write | finding the pull requests to preview, and keeping one comment on each with its preview's links ([previews](previews.md)) |
 | Commit statuses: read & write | showing "servera/<service> (<environment>)" deploy results next to commits; reading other CI's statuses for Wait for CI |
 | Checks: read | Wait for CI: reading a commit's check runs (GitHub Actions and other apps) |
+
+Apps created before pull request previews ask for **Pull requests: read** only: previews work with
+it, and their links show in the commit statuses; to get the comment as well, set Pull requests to
+Read and write in the app's settings and accept it on the installation.
 
 Apps created before Servera asked for **Checks: read** do not have it. Add it on GitHub (the app's
 settings → Permissions & events → Checks: Read-only, and subscribe to the **Check suite** and

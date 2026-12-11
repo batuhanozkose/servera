@@ -3,6 +3,8 @@
 import type { References } from './references'
 import type {
   AccountSecurity,
+  PreviewSettings,
+  ProjectPreviews,
   TwoStepSetup,
   DashboardBlock,
   LogHistogram,
@@ -226,6 +228,10 @@ export const api = {
     request<void>('DELETE', `/projects/${id}`, { body: { confirmName, skipFinalBackup } }),
   createEnvironment: (projectId: UUID, input: { name: string; from?: UUID }) =>
     request<Environment>('POST', `/projects/${projectId}/environments`, { body: input }),
+  previews: (projectId: UUID) => request<ProjectPreviews>('GET', `/projects/${projectId}/previews`),
+  setPreviews: (projectId: UUID, settings: PreviewSettings) =>
+    request<ProjectPreviews>('PUT', `/projects/${projectId}/previews`, { body: settings }),
+  syncPreviews: (projectId: UUID) => request<ProjectPreviews>('POST', `/projects/${projectId}/previews/sync`),
   canvas: (projectId: UUID, environmentId: UUID) =>
     request<Canvas>('GET', `/projects/${projectId}/canvas`, { query: env(environmentId) }),
   createService: (projectId: UUID, input: CreateServiceInput) =>

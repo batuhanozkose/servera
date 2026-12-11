@@ -86,6 +86,17 @@ type Environment struct {
 	Name      string    `json:"name"`
 	Slug      string    `json:"slug"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Preview is the pull request a preview environment runs (ADR 0041); set by ListEnvironments.
+	Preview *EnvironmentPreview `json:"preview,omitempty"`
+}
+
+// EnvironmentPreview is the pull request behind a preview environment.
+type EnvironmentPreview struct {
+	Repo    string `json:"repo"`
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	HeadRef string `json:"headRef"`
 }
 
 type Service struct {
@@ -632,14 +643,23 @@ func (s *Store) SoftDeleteProject(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *Store) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]Environment, error) {
-	rows, err := s.db.Query(ctx, `SELECT id,project_id,name,slug,created_at FROM environments
-		WHERE project_id=$1 AND deleted_at IS NULL ORDER BY created_at`, projectID)
+	rows, err := s.db.Query(ctx, `SELECT e.id,e.project_id,e.name,e.slug,e.created_at,p.repo,p.number,p.title,p.url,p.head_ref
+		FROM environments e LEFT JOIN previews p ON p.environment_id=e.id
+		WHERE e.project_id=$1 AND e.deleted_at IS NULL ORDER BY e.created_at`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Environment, error) {
 		var e Environment
-		return e, r.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Slug, &e.CreatedAt)
+		var repo, title, url, head *string
+		var number *int
+		if err := r.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Slug, &e.CreatedAt, &repo, &number, &title, &url, &head); err != nil {
+			return e, err
+		}
+		if repo != nil && number != nil {
+			e.Preview = &EnvironmentPreview{Repo: *repo, Number: *number, Title: *title, URL: *url, HeadRef: *head}
+		}
+		return e, nil
 	})
 }
 
@@ -1947,4 +1967,26 @@ func (s *Store) HandOverStandby(ctx context.Context, db, standby Service, envID,
 		return err
 	})
 	return previous, err
+}
+
+// RemoveEnvironment deletes an environment: its deployments stop, its volumes are deleted (their
+// data is removed a day later, ADR 0039), its domains and TCP proxies go.
+func (s *Store) RemoveEnvironment(ctx context.Context, envID uuid.UUID) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE deployments SET status='removed', finished_at=now() - interval '1 hour', updated_at=now()
+			WHERE environment_id=$1 AND status IN ('queued','building','deploying','active','crashed')`, envID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE volumes SET deleted_at=now() WHERE environment_id=$1 AND deleted_at IS NULL`, envID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM domains WHERE environment_id=$1`, envID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tcp_proxies WHERE environment_id=$1`, envID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE environments SET deleted_at=now() WHERE id=$1`, envID)
+		return err
+	})
 }

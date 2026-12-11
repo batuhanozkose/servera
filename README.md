@@ -22,7 +22,7 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
   deploys, automatic rollback of a database deploy that does not start, cron services, TCP proxies.
 - **Databases that are safe to depend on**: PostgreSQL 16–18 with about 95 extensions (pgvector,
   PostGIS, TimescaleDB, pg_cron…), MySQL and MariaDB LTS releases, Redis on Valkey with JSON, search
-  and Bloom filters, MongoDB. Daily backups with off-site copies, weekly restore drills,
+  and Bloom filters (or Redis itself, with time series and vector sets), MongoDB. Daily backups with off-site copies, weekly restore drills,
   point-in-time recovery for Postgres, verified rebuilds and upgrades, and a check that refuses an
   image that cannot open your data.
 - **Private networking that does not break clients**: every service keeps one stable private name
@@ -32,6 +32,9 @@ automatic TLS, variables, logs, a clean dashboard) and drops the per-minute mete
   Umami, Metabase, Gitea, Ghost, Directus, GlitchTip) from one palette, with its database wired by
   references.
 - **Domains with automatic TLS**, optionally set up through Cloudflare's API.
+- **A preview per pull request**: each open pull request runs its branch in an environment of its
+  own, with empty databases and its own domains, linked on the pull request and deleted when it
+  closes ([guide](docs/guides/previews.md)).
 - **Bring a Docker Compose file**: its services become Servera services and its databases managed
   ones, previewed on a canvas before anything is created ([guide](docs/guides/compose.md)).
 - **Move from Railway**: import a project with its services, variables and domains, and copy its
@@ -68,7 +71,7 @@ http://servera.localhost ([local development](docs/guides/local-development.md))
   [Import from Railway](docs/guides/import-from-railway.md) · [Upgrading](docs/guides/upgrading.md)
 - Deploying: [Starting a project](docs/guides/new-project.md) · [Builds](docs/guides/builds.md) · [Images and updates](docs/guides/images.md) · [Variables](docs/guides/variables.md) · [Languages](docs/guides/languages.md) ·
   [Domains](docs/guides/domains.md) · [TCP proxies](docs/guides/tcp-proxy.md) ·
-  [Config as code](docs/guides/config-as-code.md) · [GitHub](docs/guides/github.md)
+  [Config as code](docs/guides/config-as-code.md) · [GitHub](docs/guides/github.md) · [Pull request previews](docs/guides/previews.md)
 - Data: [Databases](docs/guides/databases.md) · [High availability](docs/guides/high-availability.md) · [Backups and point-in-time recovery](docs/guides/backups.md) ·
   [Disaster recovery](docs/guides/disaster-recovery.md) · [Database passwords](docs/guides/database-passwords.md) ·
   [Buckets](docs/guides/buckets.md) · [Disks and RAID](docs/guides/disks.md)

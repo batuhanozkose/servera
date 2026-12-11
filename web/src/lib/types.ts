@@ -75,6 +75,39 @@ export interface Environment {
   name: string
   slug: string
   createdAt: ISODate
+  /** The pull request a preview environment runs (ADR 0041). */
+  preview?: { repo: string; number: number; title: string; url: string; headRef: string }
+}
+
+/** A project's pull request previews: its settings and the open pull requests it sees. */
+export interface PreviewSettings {
+  enabled: boolean
+  baseEnvironmentId?: UUID
+  limit?: number
+}
+
+export interface PullRequestPreview {
+  id: UUID
+  repo: string
+  number: number
+  title: string
+  url: string
+  author: string
+  headRef: string
+  headSha: string
+  baseRef: string
+  /** active: it has an environment; waiting: over the limit; fork: never built; dismissed: deleted by hand. */
+  state: 'active' | 'waiting' | 'fork' | 'dismissed'
+  environmentId?: UUID
+  updatedAt: ISODate
+}
+
+export interface ProjectPreviews {
+  settings: PreviewSettings
+  base?: Environment
+  previews: PullRequestPreview[]
+  repos: string[]
+  github: { app: boolean; webhooks: boolean; token: boolean }
 }
 
 export interface ProjectDetail {

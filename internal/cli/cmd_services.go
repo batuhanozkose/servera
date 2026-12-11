@@ -44,6 +44,10 @@ func environmentCmd() *cobra.Command {
 			if e.ID == tg.env.ID {
 				mark = green("● ")
 			}
+			if e.Preview != nil {
+				fmt.Printf("%s%s  %s\n", mark, e.Name, dim(fmt.Sprintf("#%d %s", e.Preview.Number, e.Preview.Title)))
+				continue
+			}
 			fmt.Println(mark + e.Name)
 		}
 		return nil

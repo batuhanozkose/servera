@@ -88,6 +88,7 @@ func run(log *slog.Logger) error {
 		TLSMode:                  env.String("SERVERA_TLS_MODE", "acme"),
 		DevOrigin:                env.String("SERVERA_DEV_ORIGIN", ""),
 		GitHubToken:              env.String("SERVERA_GITHUB_TOKEN", ""),
+		GitHubAPIURL:             env.String("SERVERA_GITHUB_API_URL", ""),
 		SetupToken:               env.String("SERVERA_SETUP_TOKEN", ""),
 		StorageAdminURL:          env.String("SERVERA_STORAGE_ADMIN_URL", "http://servera-storage:3903"),
 		StorageAdminToken:        env.String("SERVERA_STORAGE_ADMIN_TOKEN", ""),

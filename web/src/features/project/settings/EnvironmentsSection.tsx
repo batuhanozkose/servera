@@ -89,7 +89,9 @@ export function EnvironmentsSection({
                       <span className="rounded-[6px] bg-surface-3 px-1.5 py-0.5 text-[11px] font-semibold text-fg-muted">In view</span>
                     )}
                   </p>
-                  <p className="mt-0.5 text-[12.5px] text-fg-subtle">Created {relativeTime(e.createdAt)}</p>
+                  <p className="mt-0.5 truncate text-[12.5px] text-fg-subtle">
+                    {e.preview ? `Preview of pull request #${e.preview.number}, ${e.preview.title} · ` : ''}Created {relativeTime(e.createdAt)}
+                  </p>
                 </div>
                 <IconButton
                   label={`Rename ${e.name}`}
@@ -125,7 +127,11 @@ export function EnvironmentsSection({
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete ${deleting?.name}?`}
-        description="Its deployments stop and its volumes, variables and domains are removed. Running databases are backed up first."
+        description={
+          deleting?.preview
+            ? `Its deployments stop and its data is removed, without a backup. Pull request #${deleting.preview.number} gets no new preview until it is reopened.`
+            : 'Its deployments stop and its volumes, variables and domains are removed. Running databases are backed up first.'
+        }
         confirmLabel="Delete Environment"
         confirmText={deleting?.name}
         danger

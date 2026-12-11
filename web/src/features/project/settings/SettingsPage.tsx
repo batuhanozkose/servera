@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { KeyRound, Layers, Settings2, SlidersHorizontal, TriangleAlert, Webhook } from 'lucide-react'
+import { GitPullRequest, KeyRound, Layers, Settings2, SlidersHorizontal, TriangleAlert, Webhook } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { projectSettingsRoute, type ProjectSection } from '@/app/router'
 import { ErrorState } from '@/components/ui/EmptyState'
@@ -11,6 +11,7 @@ import { useProject } from '@/lib/queries'
 import { DangerSection } from './DangerSection'
 import { EnvironmentsSection } from './EnvironmentsSection'
 import { GeneralSection } from './GeneralSection'
+import { PreviewsSection } from './PreviewsSection'
 import { SharedVariablesSection } from './SharedVariablesSection'
 import { TokensSection } from './TokensSection'
 import { WebhooksSection } from './WebhooksSection'
@@ -19,6 +20,7 @@ const NAV: Array<{ id: ProjectSection; label: string; icon: ReactNode; danger?: 
   { id: 'general', label: 'General', icon: <Settings2 /> },
   { id: 'variables', label: 'Shared Variables', icon: <SlidersHorizontal /> },
   { id: 'environments', label: 'Environments', icon: <Layers /> },
+  { id: 'previews', label: 'Previews', icon: <GitPullRequest /> },
   { id: 'tokens', label: 'Tokens', icon: <KeyRound /> },
   { id: 'webhooks', label: 'Webhooks', icon: <Webhook /> },
   { id: 'danger', label: 'Danger Zone', icon: <TriangleAlert />, danger: true },
@@ -54,6 +56,7 @@ export function SettingsPage() {
       general: <GeneralSection project={p} />,
       variables: <SharedVariablesSection projectId={p.id} environments={environments} initial={env} />,
       environments: <EnvironmentsSection projectId={p.id} environments={environments} current={env} />,
+      previews: <PreviewsSection projectId={p.id} environments={environments} />,
       tokens: <TokensSection projectId={p.id} />,
       webhooks: <WebhooksSection projectId={p.id} environments={environments} />,
       danger: <DangerSection project={p} environmentId={env.id} />,

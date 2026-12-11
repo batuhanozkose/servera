@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +52,8 @@ type Config struct {
 	// GitHubToken is a static fallback token for private repositories; the GitHub App
 	// (Settings → GitHub) is preferred.
 	GitHubToken string
+	// GitHubAPIURL replaces GitHub's API address (tests point it at a fake).
+	GitHubAPIURL string
 	// PublicURL is how browsers and GitHub reach the dashboard, e.g. https://servera.example.com.
 	// Defaults to the panel domain.
 	PublicURL string
@@ -104,6 +107,7 @@ type Server struct {
 	live         liveFeed // changes the dashboard follows (livechanges.go)
 	deployer     *deployer
 	ciKick       chan struct{} // wakes the Wait for CI loop (waitci.go)
+	previewKick  chan struct{} // wakes the pull request previews loop (previews.go)
 	github       *ghClient
 	cli          *cliLogins
 	monitors     *monitorTracker
@@ -130,12 +134,16 @@ type Server struct {
 }
 
 func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, log *slog.Logger) *Server {
+	if cfg.GitHubAPIURL != "" {
+		githubAPI = strings.TrimSuffix(cfg.GitHubAPIURL, "/")
+	}
 	s := &Server{cfg: cfg, log: log, store: NewStore(pool, box), web: web, loginLimiter: newLimiter(10, time.Minute),
 		logQueue: make(chan []protocol.ShippedLog, 1000)}
 	s.store.subnetReuseAfter = cfg.SubnetReuseAfter
 	s.hub = newHub(s)
 	s.deployer = newDeployer(s)
 	s.ciKick = make(chan struct{}, 1)
+	s.previewKick = make(chan struct{}, 1)
 	s.github = newGHClient(s)
 	s.cli = &cliLogins{byCode: map[string]*cliLogin{}}
 	s.monitors = newMonitorTracker()
@@ -199,6 +207,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runRecovery(ctx)
 	go s.runImageGCLoop(ctx)
 	go s.runVolumeGCLoop(ctx)
+	go s.runPreviews(ctx)
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)
 	go s.serveStorageGateway(ctx)

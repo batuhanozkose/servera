@@ -36,6 +36,12 @@ How to write an entry:
   time series and vector sets built in, which Valkey does not have; both get the same variables,
   backups, browser, Health view and TLS proxy. Also `servera add -d redis-official`, and
   `redis({ engine: "redis" })` in `servera.ts`.
+- **A preview per pull request.** Project → Settings → Previews gives each open pull request an
+  environment of its own: its branch runs with empty databases under new passwords and its own
+  domains, pushes to it deploy, its commit statuses link to the preview (and, with the GitHub
+  App's Pull requests: write permission, one comment lists every service's link), and it is
+  deleted when the pull request closes. Pull requests from forks get none. A limit (5 by default)
+  bounds how many run at once.
 - **Templates from the CLI and agents.** `servera add -t n8n` creates a template's app with its
   databases (`servera add -t list` lists them), and the MCP template tools find and deploy app
   templates as well as databases.
@@ -68,6 +74,9 @@ How to write an entry:
 
 ### Upgrade notes
 
+- Pull request previews are off until a project turns them on. A GitHub App created before this
+  release can read pull requests but not comment on them: grant **Pull requests: Read and write**
+  in its settings on GitHub for the comment (the commit statuses carry the links either way).
 - **Volumes deleted more than a day ago are removed within an hour of the upgrade**, on every
   server, and their space comes back. If you deleted something you still need, copy it out first
   (Volumes guide → Deleting a volume).

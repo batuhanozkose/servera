@@ -46,6 +46,7 @@ record supersedes an earlier one.
 | [0038](0038-docker-compose-import.md) | Importing a Docker Compose file | Accepted |
 | [0039](0039-removing-deleted-volumes.md) | Removing the data of deleted volumes | Accepted |
 | [0040](0040-templates-as-compose-files.md) | Templates are Compose files | Accepted |
+| [0041](0041-pull-request-previews.md) | Pull request previews | Accepted |
 
 ## Template
 
