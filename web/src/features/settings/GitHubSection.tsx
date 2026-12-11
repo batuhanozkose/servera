@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Plus, Webhook } from 'lucide-react'
+import { ExternalLink, Plus, Settings2, Webhook } from 'lucide-react'
+import { GitHubAvatar } from '@/components/GitHubAvatar'
 import { GitHubMark as Github } from '@/components/ServiceIcon'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -7,7 +8,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorState } from '@/components/ui/EmptyState'
-import { Field, Input } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 
@@ -80,49 +82,54 @@ export function GitHubSection() {
       ) : status.isError ? (
         <ErrorState message={errorMessage(status.error)} onRetry={() => void status.refetch()} />
       ) : !status.data.configured ? (
-        <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]">
-          <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2">
-              <Github className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1 text-[13px] text-fg-muted">
-              <h3 className="text-[14px] font-semibold text-fg">Create a GitHub App</h3>
-              <p className="mt-0.5">
-                You will confirm the app on GitHub, then choose which repositories it can read. Its credentials come back
-                to Servera automatically and are stored encrypted.
+        <div className="flex flex-col gap-5 rounded-[18px] bg-surface-2/70 p-6 shadow-[inset_0_0_0_1px_var(--border)]">
+          <div className="flex items-start gap-4">
+            <Github className="size-9 shrink-0 text-fg" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[15px] font-semibold text-fg">Create a GitHub App</h3>
+              <p className="mt-1 text-[13.5px] leading-relaxed text-fg/80">
+                You confirm the app on GitHub, then choose which repositories it can read. Its credentials come back to
+                Servera automatically and are stored encrypted.
               </p>
               {!status.data.webhooks && (
-                <p className="mt-2 flex items-start gap-1.5 text-xs text-warning">
+                <p className="mt-3 flex items-start gap-2 text-[12.5px] leading-relaxed text-warning">
                   <Webhook className="mt-0.5 size-3.5 shrink-0" />
-                  {status.data.publicUrl} is not reachable from the internet, so the app is created without webhooks.
-                  New commits are still picked up within 30 seconds by polling; webhooks turn on when Servera runs on a
-                  public HTTPS domain.
+                  <span>
+                    {status.data.publicUrl} is not reachable from the internet, so the app is created without webhooks. New
+                    commits are still picked up within 30 seconds by polling; webhooks turn on when Servera runs on a public
+                    HTTPS domain.
+                  </span>
                 </p>
               )}
             </div>
           </div>
-          <div className="flex items-end gap-3">
-            <Field label="Organization (optional)" htmlFor="gh-org" hint="Leave empty to create the app on your personal account." className="flex-1">
-              <Input id="gh-org" value={org} onChange={(e) => setOrg(e.target.value)} placeholder="my-company" />
-            </Field>
-            <Button variant="primary" icon={<Github className="size-4" />} loading={create.isPending} onClick={() => create.mutate()}>
+          {/* The field and its button share one row; the hint sits under both, so nothing moves. */}
+          <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2">
+            <label htmlFor="gh-org" className="col-span-2 text-[13px] font-medium text-fg">
+              Organization <span className="font-normal text-fg-muted">(optional)</span>
+            </label>
+            <Input id="gh-org" value={org} onChange={(e) => setOrg(e.target.value)} placeholder="my-company" />
+            <Button variant="primary" icon={<Github className="size-4" />} loading={create.isPending} onClick={() => create.mutate()} className="h-9">
               Create GitHub App
             </Button>
+            <p className="col-span-2 text-[12.5px] text-fg-muted">Leave empty to create the app on your personal account.</p>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2/50 p-5 shadow-[inset_0_0_0_1px_var(--border)]">
-          <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-surface-2">
-              <Github className="size-4" />
-            </span>
+          <div className="flex items-start gap-4">
+            <Github className="size-9 shrink-0 text-fg" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <h3 className="truncate text-[14px] font-semibold">{status.data.app?.name}</h3>
+                <h3 className="truncate text-[15px] font-semibold">{status.data.app?.name}</h3>
                 <Badge tone="success">Connected</Badge>
                 <Badge tone={status.data.webhooks ? 'info' : 'neutral'}>{status.data.webhooks ? 'Webhooks' : 'Polling'}</Badge>
               </div>
-              <p className="mt-0.5 text-[13px] text-fg-muted">Owned by {status.data.app?.owner}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-[13px] text-fg-muted">
+                Owned by
+                {status.data.app?.owner && <GitHubAvatar login={status.data.app.owner} className="size-[18px]" />}
+                <span className="font-medium text-fg">{status.data.app?.owner}</span>
+              </p>
             </div>
             <a href={status.data.app?.htmlUrl} target="_blank" rel="noreferrer" className="text-xs text-fg-muted hover:text-fg">
               <span className="inline-flex items-center gap-1">
@@ -140,14 +147,37 @@ export function GitHubSection() {
             ) : (
               <ul className="divide-y divide-border overflow-hidden rounded-[18px] bg-surface-2/50 shadow-[inset_0_0_0_1px_var(--border)]">
                 {status.data.installations?.map((i) => (
-                  <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
-                    <span className="flex-1 font-medium">{i.account}</span>
-                    <span className="text-xs text-fg-muted">
-                      {i.repositorySelection === 'all' ? 'All repositories' : 'Selected repositories'}
-                    </span>
-                    <a href={i.htmlUrl} target="_blank" rel="noreferrer" className="text-xs text-fg-muted hover:text-fg">
-                      Configure
-                    </a>
+                  <li key={i.id} className="flex items-center gap-3.5 px-4 py-3">
+                    <GitHubAvatar login={i.account} organization={i.accountType === 'Organization'} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-medium">{i.account}</p>
+                      <p className="mt-0.5 text-[12.5px] text-fg-muted">
+                        {i.accountType === 'Organization' ? 'Organization' : 'Personal account'} ·{' '}
+                        {i.repositorySelection === 'all' ? 'all repositories' : 'selected repositories'}
+                      </p>
+                    </div>
+                    <Tooltip content="Choose repositories on GitHub">
+                      <a
+                        href={i.htmlUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Configure ${i.account}'s installation on GitHub`}
+                        className="inline-flex size-9 items-center justify-center rounded-[9px] text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+                      >
+                        <Settings2 className="size-[18px]" />
+                      </a>
+                    </Tooltip>
+                    <Tooltip content={`${i.account} on GitHub`}>
+                      <a
+                        href={`https://github.com/${encodeURIComponent(i.account)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`${i.account} on GitHub`}
+                        className="inline-flex size-9 items-center justify-center rounded-[9px] text-fg-muted transition-colors hover:bg-surface-3 hover:text-fg"
+                      >
+                        <ExternalLink className="size-[18px]" />
+                      </a>
+                    </Tooltip>
                   </li>
                 ))}
               </ul>
