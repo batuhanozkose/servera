@@ -27,13 +27,16 @@ var ErrConflict = errors.New("already exists")
 
 // Store is the control plane's data access layer. All SQL lives in this package.
 type Store struct {
-	db  *pgxpool.Pool
-	box *secretbox.Box
+	db       *pgxpool.Pool
+	box      *secretbox.Box
+	envCache *envCache
 	// subnetReuseAfter is how long a deleted environment keeps its subnets (10 minutes if unset).
 	subnetReuseAfter time.Duration
 }
 
-func NewStore(db *pgxpool.Pool, box *secretbox.Box) *Store { return &Store{db: db, box: box} }
+func NewStore(db *pgxpool.Pool, box *secretbox.Box) *Store {
+	return &Store{db: db, box: box, envCache: newEnvCache(deploymentEnvCacheMax)}
+}
 
 func mapErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -866,6 +869,25 @@ func (s *Store) GetService(ctx context.Context, id uuid.UUID) (Service, error) {
 	return scanService(s.db.QueryRow(ctx, `SELECT `+serviceCols+` FROM services WHERE id=$1 AND deleted_at IS NULL`, id))
 }
 
+func (s *Store) ServicesByID(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Service, error) {
+	out := make(map[uuid.UUID]Service, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+serviceCols+` FROM services WHERE id = ANY($1) AND deleted_at IS NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	svcs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scanService(r) })
+	if err != nil {
+		return nil, err
+	}
+	for _, sv := range svcs {
+		out[sv.ID] = sv
+	}
+	return out, nil
+}
+
 // NewService describes a service to create, with its config for every environment.
 type NewService struct {
 	ProjectID uuid.UUID
@@ -1106,6 +1128,28 @@ func (s *Store) ServiceVolumes(ctx context.Context, serviceID, envID uuid.UUID) 
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Volume, error) { return scanVolume(r) })
 }
 
+func (s *Store) EnvironmentsVolumes(ctx context.Context, envIDs []uuid.UUID) (map[[2]uuid.UUID][]Volume, error) {
+	out := map[[2]uuid.UUID][]Volume{}
+	if len(envIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+volumeCols+` FROM volumes WHERE environment_id = ANY($1) AND service_id IS NOT NULL AND deleted_at IS NULL`, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	vols, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Volume, error) { return scanVolume(r) })
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vols {
+		if v.ServiceID != nil {
+			k := [2]uuid.UUID{*v.ServiceID, v.EnvironmentID}
+			out[k] = append(out[k], v)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) CreateVolume(ctx context.Context, projectID, envID, serviceID uuid.UUID, name, mount string) (Volume, error) {
 	return scanVolume(s.db.QueryRow(ctx, `INSERT INTO volumes (id,project_id,environment_id,service_id,name,mount_path)
 		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+volumeCols, ids.New(), projectID, envID, serviceID, name, mount))
@@ -1171,6 +1215,25 @@ func (s *Store) EnvironmentDomains(ctx context.Context, envID uuid.UUID) ([]Doma
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) { return scanDomain(r) })
+}
+
+func (s *Store) EnvironmentsDomains(ctx context.Context, envIDs []uuid.UUID) (map[uuid.UUID][]Domain, error) {
+	out := make(map[uuid.UUID][]Domain, len(envIDs))
+	if len(envIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+domainCols+` FROM domains WHERE environment_id = ANY($1) ORDER BY created_at`, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	doms, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) { return scanDomain(r) })
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range doms {
+		out[d.EnvironmentID] = append(out[d.EnvironmentID], d)
+	}
+	return out, nil
 }
 
 func (s *Store) CreateDomain(ctx context.Context, serviceID, envID uuid.UUID, host, kind string, port *int) (Domain, error) {
@@ -1360,6 +1423,9 @@ func (s *Store) SetDeploymentEnv(ctx context.Context, id uuid.UUID, env map[stri
 		return err
 	}
 	_, err = s.db.Exec(ctx, `UPDATE deployments SET env_enc=$2 WHERE id=$1`, id, s.box.Seal(raw, id[:]))
+	if err == nil {
+		s.envCache.delete(id)
+	}
 	return err
 }
 
@@ -1420,19 +1486,25 @@ func (s *Store) DeploymentVarsHashes(ctx context.Context, ids []uuid.UUID) (map[
 
 // DeploymentEnv returns the frozen environment of a deployment.
 func (s *Store) DeploymentEnv(ctx context.Context, id uuid.UUID) (map[string]string, error) {
+	if env, ok := s.envCache.get(id); ok {
+		return env, nil
+	}
 	var enc []byte
 	if err := s.db.QueryRow(ctx, `SELECT env_enc FROM deployments WHERE id=$1`, id).Scan(&enc); err != nil {
 		return nil, mapErr(err)
 	}
 	env := map[string]string{}
-	if enc == nil {
-		return env, nil
+	if enc != nil {
+		raw, err := s.box.Open(enc, id[:])
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, err
+		}
 	}
-	raw, err := s.box.Open(enc, id[:])
-	if err != nil {
-		return nil, err
-	}
-	return env, json.Unmarshal(raw, &env)
+	s.envCache.set(id, env)
+	return env, nil
 }
 
 // ClaimQueuedDeployment atomically moves the oldest queued deployment to building.

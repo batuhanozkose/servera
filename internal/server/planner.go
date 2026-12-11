@@ -98,6 +98,107 @@ type planDeployment struct {
 	port    int
 }
 
+// clusterSnapshot holds the read-only cluster-wide state loaded once per PushAll and shared
+// across every node's desiredState computation. Node-specific lookups and side effects
+// (GetNode, EnsureNodeNetwork, hasFeature, awaitingReport) stay per-node.
+type clusterSnapshot struct {
+	plan         []planDeployment
+	crons        []Deployment
+	domainsByEnv map[uuid.UUID][]Domain
+	withDomain   map[string]bool
+	volumesBySvc map[[2]uuid.UUID][]Volume
+	haPrimaries  map[[2]uuid.UUID]bool
+	takeovers    *takeoverPlan
+}
+
+func (s *Server) loadClusterSnapshot(ctx context.Context) (*clusterSnapshot, error) {
+	deps, err := s.store.RunningDeployments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	svcIDSet := map[uuid.UUID]struct{}{}
+	envIDSet := map[uuid.UUID]struct{}{}
+	var crons []Deployment
+	var nonCron []Deployment
+	for _, d := range deps {
+		if d.NodeID == nil || d.Image == "" {
+			continue
+		}
+		envIDSet[d.EnvironmentID] = struct{}{}
+		if d.Config.Defaults().Deploy.CronSchedule != "" {
+			crons = append(crons, d)
+			continue
+		}
+		svcIDSet[d.ServiceID] = struct{}{}
+		nonCron = append(nonCron, d)
+	}
+	svcIDs := make([]uuid.UUID, 0, len(svcIDSet))
+	for id := range svcIDSet {
+		svcIDs = append(svcIDs, id)
+	}
+	envIDs := make([]uuid.UUID, 0, len(envIDSet))
+	for id := range envIDSet {
+		envIDs = append(envIDs, id)
+	}
+	services, err := s.store.ServicesByID(ctx, svcIDs)
+	if err != nil {
+		return nil, err
+	}
+	plan := make([]planDeployment, 0, len(nonCron))
+	for _, d := range nonCron {
+		sv, ok := services[d.ServiceID]
+		if !ok {
+			continue // deleted
+		}
+		env, err := s.store.DeploymentEnv(ctx, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		cfg := d.Config.Defaults()
+		pd := planDeployment{Deployment: d, service: sv, env: env, port: servicePort(cfg.Networking.Port, env)}
+		if _, ok := env["PORT"]; !ok && sv.Kind == "app" {
+			env["PORT"] = strconv.Itoa(pd.port)
+		}
+		plan = append(plan, pd)
+	}
+	domainsByEnv, err := s.store.EnvironmentsDomains(ctx, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	withDomain := map[string]bool{}
+	for _, doms := range domainsByEnv {
+		for _, dom := range doms {
+			withDomain[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()] = true
+		}
+	}
+	volumesBySvc, err := s.store.EnvironmentsVolumes(ctx, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	haPrimaries, err := s.store.StandbyPrimaries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	takeovers, err := s.loadTakeoverPlan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if takeovers != nil {
+		for k := range takeovers.byDB {
+			haPrimaries[k] = true
+		}
+	}
+	return &clusterSnapshot{
+		plan:         plan,
+		crons:        crons,
+		domainsByEnv: domainsByEnv,
+		withDomain:   withDomain,
+		volumesBySvc: volumesBySvc,
+		haPrimaries:  haPrimaries,
+		takeovers:    takeovers,
+	}, nil
+}
+
 // desiredState computes everything that must run on a node, from the database and the
 // workload addresses nodes report:
 //   - workloads, networks and volumes of the deployments placed on this node
@@ -105,57 +206,33 @@ type planDeployment struct {
 //   - proxies for services of local environments that run on other nodes
 //   - edge routes for every domain: local workloads by name, remote ones by mesh address
 func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.DesiredState, error) {
+	snap, err := s.loadClusterSnapshot(ctx)
+	if err != nil {
+		return protocol.DesiredState{Revision: time.Now().UnixNano()}, err
+	}
+	return s.desiredStateWithSnapshot(ctx, nodeID, snap)
+}
+
+func (s *Server) desiredStateWithSnapshot(ctx context.Context, nodeID uuid.UUID, snap *clusterSnapshot) (protocol.DesiredState, error) {
 	ds := protocol.DesiredState{Revision: time.Now().UnixNano()}
 	self, err := s.store.GetNode(ctx, nodeID)
 	if err != nil {
 		return ds, err
 	}
-	deps, err := s.store.RunningDeployments(ctx)
-	if err != nil {
-		return ds, err
-	}
 
-	// Load every running deployment once.
-	services := map[uuid.UUID]Service{}
-	var plan []planDeployment
-	var crons []Deployment // cron services on this node: no container, but their volumes stay
-	for _, d := range deps {
-		if d.NodeID == nil || d.Image == "" {
-			continue
-		}
-		cfg := d.Config.Defaults()
-		if cfg.Deploy.CronSchedule != "" {
-			if *d.NodeID == nodeID {
-				crons = append(crons, d)
-			}
-			continue // cron services run as one-off containers
-		}
-		sv, ok := services[d.ServiceID]
-		if !ok {
-			if sv, err = s.store.GetService(ctx, d.ServiceID); err != nil {
-				continue // deleted
-			}
-			services[d.ServiceID] = sv
-		}
-		env, err := s.store.DeploymentEnv(ctx, d.ID)
-		if err != nil {
-			return ds, err
-		}
-		pd := planDeployment{Deployment: d, service: sv, env: env, port: servicePort(cfg.Networking.Port, env)}
-		if _, ok := env["PORT"]; !ok && sv.Kind == "app" {
-			env["PORT"] = strconv.Itoa(pd.port)
-		}
-		plan = append(plan, pd)
-	}
+	plan := snap.plan
+	domainsByEnv := snap.domainsByEnv
+	withDomain := snap.withDomain
+	haPrimaries := snap.haPrimaries
+	takeovers := snap.takeovers
 
 	networks := map[string]protocol.Network{}
 	volumes := map[string]bool{}
-	for _, d := range crons {
-		vols, err := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID)
-		if err != nil {
-			return ds, err
+	for _, d := range snap.crons {
+		if *d.NodeID != nodeID {
+			continue
 		}
-		for _, v := range vols {
+		for _, v := range snap.volumesBySvc[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}] {
 			volumes[v.DockerName()] = true
 		}
 	}
@@ -177,43 +254,13 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		return n, nil
 	}
 
-	// Domains per environment: services with one receive traffic (their health check waits for
-	// the port, and other nodes' edges may reach them).
-	withDomain := map[string]bool{}
-	domainsByEnv := map[uuid.UUID][]Domain{}
-	for _, d := range plan {
-		if _, ok := domainsByEnv[d.EnvironmentID]; ok {
-			continue
-		}
-		doms, err := s.store.EnvironmentDomains(ctx, d.EnvironmentID)
-		if err != nil {
-			return ds, err
-		}
-		domainsByEnv[d.EnvironmentID] = doms
-		for _, dom := range doms {
-			withDomain[dom.ServiceID.String()+"/"+dom.EnvironmentID.String()] = true
-		}
-	}
 	// A node whose agent predates address holders keeps the names on its containers and reaches
 	// other nodes' services through proxies, as before (ADR 0028).
 	holders := s.hub.hasFeature(nodeID, protocol.FeatureAddresses)
 
-	// Databases with a standby, and standbys, are restarted by the agent only (ADR 0032); so are
-	// databases with automatic takeover, with or without a standby now (ADR 0033).
-	haPrimaries, err := s.store.StandbyPrimaries(ctx)
-	if err != nil {
-		return ds, err
-	}
-	takeovers, err := s.loadTakeoverPlan(ctx)
-	if err != nil {
-		return ds, err
-	}
 	var guarded map[[2]uuid.UUID]string // database → its primary container on this node
 	if takeovers != nil {
 		guarded = map[[2]uuid.UUID]string{}
-		for k := range takeovers.byDB {
-			haPrimaries[k] = true
-		}
 	}
 
 	// Workloads on this node.
@@ -223,10 +270,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			continue
 		}
 		cfg := d.Config.Defaults()
-		vols, err := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID)
-		if err != nil {
-			return ds, err
-		}
+		vols := snap.volumesBySvc[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}]
 		replicas := cfg.Deploy.Replicas
 		if len(vols) > 0 {
 			replicas = 1 // a volume can be mounted by one container at a time
@@ -340,7 +384,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 	// replicasOf is how many replicas a deployment runs (one for a service with a volume).
 	replicasOf := func(d planDeployment) int {
 		n := max(d.Config.Defaults().Deploy.Replicas, 1)
-		if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+		if len(snap.volumesBySvc[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}]) > 0 {
 			n = 1
 		}
 		return n
@@ -417,7 +461,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 			}
 			if *d.NodeID == nodeID {
 				n := d.Config.Defaults().Deploy.Replicas
-				if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+				if len(snap.volumesBySvc[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}]) > 0 {
 					n = 1
 				}
 				for i := 0; i < max(n, 1); i++ {
@@ -467,7 +511,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID uuid.UUID) (protocol.D
 		}
 		if *d.NodeID == nodeID {
 			n := d.Config.Defaults().Deploy.Replicas
-			if vols, _ := s.store.ServiceVolumes(ctx, d.ServiceID, d.EnvironmentID); len(vols) > 0 {
+			if len(snap.volumesBySvc[[2]uuid.UUID{d.ServiceID, d.EnvironmentID}]) > 0 {
 				n = 1
 			}
 			for i := 0; i < n; i++ {
