@@ -173,6 +173,9 @@ function RootView({
   const image = !url && q.length > 1 && !q.includes(' ') && IMAGE_REF.test(q) && (q.includes(':') || q.includes('/')) ? q : undefined
   const prose = q.includes(' ') && !url
   const [copied, setCopied] = useState(false)
+  // A template is found by its name from here too: the catalog says which there are (ADR 0040).
+  const stacks = useQuery({ queryKey: ['stacks'], queryFn: api.stacks, staleTime: Infinity })
+  const templateWords = (stacks.data ?? []).map((st) => `${st.name} ${st.key}`).join(' ')
   return (
     <Command label="New project" loop shouldFilter={!url && !image}>
       <PaletteInput icon={<Sparkles className="size-4" />} value={query} onChange={setQuery} placeholder="Describe your project, or paste a repository or image" />
@@ -193,7 +196,7 @@ function RootView({
         <Row value="database postgres postgresql mysql mariadb redis valkey mongodb" icon={<Database className="size-4" />} more onSelect={() => go('database')}>
           Database
         </Row>
-        <Row value="template stack app n8n umami ghost gitea metabase directus uptime kuma glitchtip" icon={<Layers className="size-4" />} more onSelect={() => go('template')}>
+        <Row value={`template stack app ${templateWords}`} icon={<Layers className="size-4" />} more onSelect={() => go('template')}>
           Template
         </Row>
         <Row value="docker image container registry" icon={<Container className="size-4" />} more onSelect={() => go('image', image ?? '')}>
