@@ -433,6 +433,11 @@ func (d *deployer) process(parent context.Context, dep Deployment) {
 		if login == "" || dep.Source.Commit != res.Commit {
 			login = githubLogin(res.AuthorEmail)
 		}
+		if login == "" {
+			// A deploy by hand, or a commit from an address GitHub does not show: GitHub knows
+			// whose account the commit's address belongs to.
+			login = d.srv.commitAuthorLogin(ctx, cfg.Source.Repo, res.Commit)
+		}
 		dep.Source = DeploymentSource{Repo: cfg.Source.Repo, Branch: cfg.Source.Branch, Commit: res.Commit, Message: res.Message,
 			AuthorName: res.AuthorName, AuthorLogin: login}
 		if !d.applyCodeConfig(ctx, &dep, &cfg, res.CodeConfig) {

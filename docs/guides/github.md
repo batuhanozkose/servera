@@ -39,8 +39,10 @@ are passed to the build for that clone only and are never written to disk or log
 newest push first, searched as you type; a public repository it cannot list is entered as
 owner/name. Branch lists the repository's branches, read from GitHub, with its default branch
 marked; when GitHub cannot be read the branch is typed instead. A deployment from GitHub shows its
-commit's author and their avatar: GitHub names them on a push, or a GitHub private commit address
-(`…@users.noreply.github.com`) does.
+commit's author and their avatar: GitHub names them on a push; for a deploy by hand Servera asks
+GitHub whose account the commit's address belongs to (a GitHub private commit address,
+`…@users.noreply.github.com`, says it directly). A commit whose address no GitHub account has shows
+GitHub's mark instead.
 
 ## Deploying on push
 

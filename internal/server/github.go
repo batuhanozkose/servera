@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tayfunerbilen/servera/internal/model"
@@ -711,6 +712,63 @@ func githubLogin(email string) string {
 		return m[1]
 	}
 	return ""
+}
+
+// commitAuthorLogin asks GitHub whose account a commit's author is (GitHub matches the commit's
+// address to an account, verified or not): "" when it cannot say, quickly, so a deploy never waits
+// on it.
+func (s *Server) commitAuthorLogin(ctx context.Context, repo, commit string) string {
+	owner, name, ok := repoOwner(repo)
+	if !ok || !commitSHARe.MatchString(commit) {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	auth := ""
+	if tok := s.tokenForRepo(ctx, repo); tok != "" {
+		auth = "Bearer " + tok
+	}
+	var res struct {
+		Author *struct {
+			Login string `json:"login"`
+		} `json:"author"`
+	}
+	if err := s.github.do(ctx, http.MethodGet, "/repos/"+owner+"/"+name+"/commits/"+commit, auth, nil, &res); err != nil {
+		s.log.Debug("commit author", "repo", repo, "err", err)
+		return ""
+	}
+	if res.Author == nil || !githubLoginRe.MatchString(res.Author.Login) {
+		return ""
+	}
+	return res.Author.Login
+}
+
+// fillCommitAuthors names the GitHub account of the running deployments' commits that were made
+// before Servera asked GitHub (deploys by hand), so their avatars show; a few at start-up only.
+func (s *Server) fillCommitAuthors(ctx context.Context) {
+	rows, err := s.store.db.Query(ctx, `SELECT id, source->>'repo', source->>'commit' FROM deployments
+		WHERE status IN ('active','crashed') AND source->>'repo' <> '' AND source->>'commit' <> ''
+		AND coalesce(source->>'authorLogin','') = '' ORDER BY created_at DESC LIMIT 30`)
+	if err != nil {
+		return
+	}
+	type pending struct {
+		id           uuid.UUID
+		repo, commit string
+	}
+	var todo []pending
+	for rows.Next() {
+		var p pending
+		if rows.Scan(&p.id, &p.repo, &p.commit) == nil {
+			todo = append(todo, p)
+		}
+	}
+	rows.Close()
+	for _, p := range todo {
+		if login := s.commitAuthorLogin(ctx, p.repo, p.commit); login != "" {
+			_, _ = s.store.db.Exec(ctx, `UPDATE deployments SET source = source || jsonb_build_object('authorLogin', $2::text) WHERE id=$1`, p.id, login)
+		}
+	}
 }
 
 // commitSHARe matches a full Git object id (SHA-1 or SHA-256).

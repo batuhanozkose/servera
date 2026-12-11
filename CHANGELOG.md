@@ -63,6 +63,9 @@ How to write an entry:
 
 ### Fixed
 
+- **A deploy by hand shows its commit author's avatar.** Only a push named the author's GitHub
+  account; Servera now asks GitHub whose account a commit's address belongs to, and fills in the
+  running deployments that lacked it.
 - **An app no longer fails its first deploy because its database was still starting.** An app
   whose variables reference a database that is being deployed at the same time (a template, a
   Compose import, deploying everything) waits for it to go live, up to ten minutes, before it

@@ -208,6 +208,13 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runImageGCLoop(ctx)
 	go s.runVolumeGCLoop(ctx)
 	go s.runPreviews(ctx)
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+			s.fillCommitAuthors(ctx)
+		}
+	}()
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)
 	go s.serveStorageGateway(ctx)
