@@ -936,11 +936,13 @@ export interface Stack {
   key: string
   name: string
   description: string
+  /** The icon id its apps keep; the mark is GET /stacks/{key}/icon.svg, drawn as `mark` says. */
   icon: string
+  mark: { color?: string; full?: boolean }
   category: string
   website: string
   license: string
-  services: Array<{ ref: string; name: string; image?: string; database?: string; version?: string }>
+  services: Array<{ ref: string; name: string; image?: string; database?: string; version?: string; port?: number; domain?: boolean }>
 }
 
 export interface GitHubRepo {

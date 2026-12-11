@@ -1,6 +1,8 @@
 # 0030. Stacks: ready-made projects of self-hosted apps
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR 0040](0040-templates-as-compose-files.md): templates are
+  now Compose files in `templates/<key>/`, created through the Compose importer. Points 1 and 2
+  below describe the first form.
 - **Date:** 2026-12-09
 
 ## Context

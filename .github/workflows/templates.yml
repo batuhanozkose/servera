@@ -1,0 +1,77 @@
+# Templates (ADR 0040): every template runs end to end on the local stack. A pull request runs the
+# templates it changes, or all of them when it changes how templates are read; every night runs the
+# whole catalog, so an upstream image that breaks a template is found within a day.
+name: Templates
+
+on:
+  pull_request:
+    paths:
+      - "templates/**"
+      - "internal/compose/**"
+      - "internal/server/stacks.go"
+      - "internal/server/composeimport.go"
+      - "scripts/stacks-test.sh"
+      - ".github/workflows/templates.yml"
+  schedule:
+    - cron: "41 2 * * *" # every night, 02:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: templates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Templates to run
+        id: keys
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          keys=""
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "origin/$BASE...HEAD")
+            # Only templates changed: run those (that still exist). Anything else: run them all.
+            if ! grep -qv '^templates/' <<<"$changed"; then
+              for k in $(awk -F/ 'NF > 2 { print $2 }' <<<"$changed" | sort -u); do
+                [ -f "templates/$k/compose.yaml" ] && keys="$keys $k"
+              done
+            fi
+          fi
+          echo "keys=$keys" >>"$GITHUB_OUTPUT"
+          echo "Templates: ${keys:-all}"
+      - name: Unit tests of the templates
+        run: |
+          mkdir -p web/dist && test -f web/dist/index.html || echo '<!doctype html><title>Servera</title>' >web/dist/index.html
+          go test ./internal/compose
+          go test ./internal/server -run 'Templates|Stack|SVG'
+      - name: Start the local stack
+        run: make dev
+      - name: Create the owner
+        run: |
+          for _ in $(seq 1 120); do curl -sf http://servera.localhost/api/v1/setup >/dev/null && break; sleep 2; done
+          token=$(sed -n 's/^SERVERA_SETUP_TOKEN=//p' deploy/dev/.env)
+          curl -sS --fail-with-body -o /dev/null -X POST http://servera.localhost/api/v1/setup \
+            -H 'Content-Type: application/json' -H 'Origin: http://servera.localhost' \
+            -d "{\"email\":\"admin@example.com\",\"name\":\"CI\",\"password\":\"correct-horse-battery\",\"setupToken\":\"$token\"}"
+      - name: Run the templates
+        env:
+          KEYS: ${{ steps.keys.outputs.keys }}
+        run: |
+          # shellcheck disable=SC2086 # one argument per template
+          scripts/stacks-test.sh $KEYS
+      - name: Logs of the local stack
+        if: failure()
+        run: docker compose -f deploy/dev/compose.yaml --env-file deploy/dev/.env logs --tail=300

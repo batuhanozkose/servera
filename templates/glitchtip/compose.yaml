@@ -1,0 +1,49 @@
+# GlitchTip with its Postgres and Redis. A Servera template (templates/README.md); `docker compose
+# up` runs it too. all_in_one runs the background worker inside the web process, so one app
+# service is enough. Self-signup closes once the first account exists.
+x-servera:
+  name: GlitchTip
+  description: Error tracking that works with Sentry's SDKs, with uptime monitoring, on Postgres and Redis.
+  category: Monitoring
+  website: https://glitchtip.com
+  license: MIT
+  icon: { full: true }
+
+services:
+  glitchtip:
+    image: glitchtip/glitchtip:7
+    x-servera: { name: GlitchTip }
+    ports: ["8000:8000"]
+    environment:
+      SERVER_ROLE: all_in_one
+      DATABASE_URL: postgresql://glitchtip:${POSTGRES_PASSWORD}@postgres:5432/glitchtip
+      VALKEY_URL: redis://redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY}
+      GLITCHTIP_DOMAIN: https://${SERVERA_PUBLIC_DOMAIN:-localhost}
+      DEFAULT_FROM_EMAIL: glitchtip@${SERVERA_PUBLIC_DOMAIN:-localhost}
+      EMAIL_URL: consolemail://
+      ENABLE_USER_REGISTRATION: "False"
+    volumes:
+      - uploads:/code/uploads
+    depends_on: [postgres, redis]
+
+  postgres:
+    image: postgres:18
+    x-servera: { name: Postgres }
+    # GlitchTip's tables are partitioned and take more locks than Postgres's default pool holds;
+    # its install guide asks for 512.
+    command: postgres -c max_locks_per_transaction=512
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: glitchtip
+    volumes:
+      - postgres:/var/lib/postgresql
+
+  redis:
+    image: valkey/valkey:9
+    x-servera: { name: Redis }
+
+volumes:
+  uploads:
+  postgres:

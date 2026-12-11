@@ -236,13 +236,16 @@ func linkService(cmd *cobra.Command, t targetFlags, ref string) error {
 
 func addCmd() *cobra.Command {
 	var t targetFlags
-	var database, name, repo, branch, image string
+	var database, name, repo, branch, image, stack string
 	var vars []string
 	var asJSON bool
-	c := &cobra.Command{Use: "add", Short: "Add a service: a database (-d), a repository (-r) or an image (-i)", RunE: func(cmd *cobra.Command, _ []string) error {
+	c := &cobra.Command{Use: "add", Short: "Add a service: a database (-d), a repository (-r), an image (-i) or a template's services (-t)", RunE: func(cmd *cobra.Command, _ []string) error {
 		tg, err := resolve(cmd.Context(), t, false)
 		if err != nil {
 			return err
+		}
+		if stack != "" {
+			return addStack(cmd.Context(), tg, stack, asJSON)
 		}
 		body := map[string]any{"name": name}
 		switch {
@@ -287,9 +290,53 @@ func addCmd() *cobra.Command {
 	c.Flags().StringVarP(&repo, "repo", "r", "", "Repository to deploy (owner/name or https URL)")
 	c.Flags().StringVar(&branch, "branch", "", "Branch of the repository")
 	c.Flags().StringVarP(&image, "image", "i", "", "Docker image to deploy")
+	c.Flags().StringVarP(&stack, "template", "t", "", "Template to add with its databases, wired and deployed: n8n, uptime-kuma, umami… (servera add -t list)")
 	c.Flags().StringArrayVarP(&vars, "variables", "v", nil, "KEY=VALUE variable (repeatable)")
 	c.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	return c
+}
+
+// addStack creates a template's services (an app with its databases) in the project; "list" lists
+// the templates.
+func addStack(ctx context.Context, tg *target, key string, asJSON bool) error {
+	var stacks []struct {
+		Key, Name, Description, Category string
+		Services                         []struct{ Name string }
+	}
+	if err := tg.client.Do(ctx, http.MethodGet, "/stacks", nil, &stacks); err != nil {
+		return err
+	}
+	if key == "list" {
+		if asJSON {
+			return printJSON(stacks)
+		}
+		for _, st := range stacks {
+			fmt.Printf("%-14s %s (%s)\n", st.Key, st.Description, st.Category)
+		}
+		return nil
+	}
+	found := false
+	keys := []string{}
+	for _, st := range stacks {
+		keys = append(keys, st.Key)
+		found = found || st.Key == strings.ToLower(key)
+	}
+	if !found {
+		return fmt.Errorf("unknown template %q (%s)", key, strings.Join(keys, ", "))
+	}
+	var created []Service
+	if err := tg.client.Do(ctx, http.MethodPost, "/projects/"+tg.project.ID+"/stacks/"+strings.ToLower(key), nil, &created); err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(created)
+	}
+	names := []string{}
+	for _, sv := range created {
+		names = append(names, bold(sv.Name))
+	}
+	fmt.Printf("Created %s (deploying)\n", strings.Join(names, ", "))
+	return nil
 }
 
 // ---- deployments ------------------------------------------------------------------------------------

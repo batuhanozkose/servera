@@ -90,10 +90,12 @@ lists what is done (✅) and what remains.
   database, a template, a Docker image, a bucket, an import from Railway or an empty project
   ([guide](guides/new-project.md))
 - ✅ Templates: n8n, Uptime Kuma, Umami, Metabase, Gitea, Ghost, Directus and GlitchTip with the
-  databases they need, wired by references ([ADR 0030](adr/0030-stacks.md))
+  databases they need, wired by references ([ADR 0030](adr/0030-stacks.md)); ✅ each a Compose file
+  in `templates/`, tested on every change ([ADR 0040](adr/0040-templates-as-compose-files.md));
+  ✅ from the CLI (`servera add -t`) and the MCP tools; ○ a larger catalog (~40 apps people ask for);
+  ○ save a project as a template
 - ✅ Importing a Docker Compose file: ordinary services, managed databases, previewed on a canvas
-  ([ADR 0038](adr/0038-docker-compose-import.md), [guide](guides/compose.md)); ○ templates as
-  Compose files in a larger catalog
+  ([ADR 0038](adr/0038-docker-compose-import.md), [guide](guides/compose.md))
 - ✅ One stable private name and address per service across deploys, restarts and moves, checked
   with long-running clients ([ADR 0028](adr/0028-stable-service-addresses.md))
 - ✅ Canvases laid out by how requests flow, with Arrange

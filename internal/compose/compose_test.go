@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -380,5 +381,51 @@ services:
 		if s := service(t, p, name); s.Database+" "+s.Version != want {
 			t.Errorf("%s: %s %s, want %s", name, s.Database, s.Version, want)
 		}
+	}
+}
+
+func TestOwnVariablesTitlesAndSettings(t *testing.T) {
+	plan, err := Parse(context.Background(), []byte(`
+services:
+  app:
+    image: example/app:1
+    x-servera: {name: "The App"}
+    ports: ["3000:3000"]
+    environment:
+      PUBLIC_URL: https://${SERVERA_PUBLIC_DOMAIN}/
+      INTERNAL: http://${SERVERA_PRIVATE_DOMAIN:-localhost}:3000
+      DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app
+  db:
+    image: postgres:16
+    command: postgres -c max_locks_per_transaction=512 --shared-buffers=256MB
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: "${DB_PASSWORD}", POSTGRES_DB: app}
+  other:
+    image: postgres:16
+    command: ["postgres", "-c", "log_statement=all; rm -rf /"]
+`), map[string]string{"DB_PASSWORD": "pw-of-the-test"}, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]Service{}
+	for _, s := range plan.Services {
+		by[s.Name] = s
+	}
+	app := by["app"]
+	if app.Title != "The App" {
+		t.Errorf("title = %q", app.Title)
+	}
+	if app.Variables["PUBLIC_URL"] != "https://${{SERVERA_PUBLIC_DOMAIN}}/" || app.Variables["INTERNAL"] != "http://${{SERVERA_PRIVATE_DOMAIN}}:3000" {
+		t.Errorf("own variables: %v", app.Variables)
+	}
+	for _, v := range plan.Variables {
+		if strings.HasPrefix(v.Name, "SERVERA_") {
+			t.Errorf("%s is asked for", v.Name)
+		}
+	}
+	if db := by["db"]; !slices.Equal(db.Settings, []string{"max_locks_per_transaction=512", "shared_buffers=256MB"}) || len(db.NotCarried) != 0 {
+		t.Errorf("settings %v, notes %v", db.Settings, db.NotCarried)
+	}
+	if o := by["other"]; len(o.Settings) != 0 || len(o.NotCarried) != 1 {
+		t.Errorf("an unsafe setting is carried: %v %v", o.Settings, o.NotCarried)
 	}
 }

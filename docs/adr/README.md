@@ -35,7 +35,7 @@ record supersedes an earlier one.
 | [0027](0027-database-images.md) | Servera's database images, declared extensions, stable collation and rebuilds | Accepted |
 | [0028](0028-stable-service-addresses.md) | Every service has one stable private address | Accepted |
 | [0029](0029-pinned-images-and-version-catalog.md) | Pinned images, image updates and the version catalog | Accepted |
-| [0030](0030-stacks.md) | Stacks: ready-made projects of self-hosted apps | Accepted |
+| [0030](0030-stacks.md) | Stacks: ready-made projects of self-hosted apps | Accepted (amended by 0040) |
 | [0031](0031-surviving-a-node-loss.md) | Surviving the loss of a node: image copies, spread replicas, automatic recovery | Accepted |
 | [0032](0032-postgres-high-availability.md) | Highly available Postgres: a standby, and when failover may be automatic | Accepted |
 | [0033](0033-automatic-takeover.md) | Automatic takeover of a Postgres database, decided by a majority | Accepted |
@@ -45,6 +45,7 @@ record supersedes an earlier one.
 | [0037](0037-tls-for-tcp-proxies.md) | TLS for databases reached through a TCP proxy | Accepted |
 | [0038](0038-docker-compose-import.md) | Importing a Docker Compose file | Accepted |
 | [0039](0039-removing-deleted-volumes.md) | Removing the data of deleted volumes | Accepted |
+| [0040](0040-templates-as-compose-files.md) | Templates are Compose files | Accepted |
 
 ## Template
 

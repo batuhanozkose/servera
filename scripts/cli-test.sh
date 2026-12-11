@@ -180,6 +180,13 @@ echo "ok: restart"
 eventually "variable change redeployed" sh -c '"$0" ssh -- printenv GREETING | grep -qx updated' "$CLI"
 eventually "redeploy kept 2 replicas" replicas_is 2
 
+step "A template from the CLI"
+expect "add -t list names the templates" "uptime-kuma" "$("$CLI" add -t list)"
+if "$CLI" add -t no-such-app >/dev/null 2>&1; then fail "an unknown template was accepted"; fi
+echo "ok: an unknown template is refused"
+expect "add -t creates the template's services" "Uptime Kuma" "$("$CLI" add -t uptime-kuma)"
+wait_active "Uptime Kuma"
+
 step "Postgres: connect and backups"
 "$CLI" add -d postgres >/dev/null
 wait_active PostgreSQL

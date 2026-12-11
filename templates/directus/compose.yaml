@@ -1,0 +1,39 @@
+# Directus with its Postgres. A Servera template (templates/README.md); `docker compose up` runs it
+# too. Sign in as admin@example.com with ADMIN_PASSWORD (the app's variables), then change both.
+x-servera:
+  name: Directus
+  description: A headless CMS and data studio over Postgres, with a REST and GraphQL API.
+  category: Content
+  website: https://directus.io
+  license: BSL-1.1
+  icon: { color: "var(--fg)" }
+
+services:
+  directus:
+    image: directus/directus:11
+    x-servera: { name: Directus }
+    ports: ["8055:8055"]
+    environment:
+      SECRET: ${DIRECTUS_SECRET}
+      DB_CLIENT: pg
+      DB_CONNECTION_STRING: postgresql://directus:${POSTGRES_PASSWORD}@postgres:5432/directus
+      PUBLIC_URL: https://${SERVERA_PUBLIC_DOMAIN:-localhost}
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    volumes:
+      - uploads:/directus/uploads
+    depends_on: [postgres]
+
+  postgres:
+    image: postgres:18
+    x-servera: { name: Postgres }
+    environment:
+      POSTGRES_USER: directus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: directus
+    volumes:
+      - postgres:/var/lib/postgresql
+
+volumes:
+  uploads:
+  postgres:

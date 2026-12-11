@@ -54,15 +54,19 @@ type Skipped struct {
 
 // Service is what one Compose service becomes.
 type Service struct {
-	Name  string `json:"name"`  // its Compose name
-	Slug  string `json:"slug"`  // its Servera slug: its name on the private network
-	Image string `json:"image"` // empty when it is built
+	Name  string `json:"name"`            // its Compose name
+	Title string `json:"title,omitempty"` // the name its card shows, from x-servera.name
+	Slug  string `json:"slug"`            // its Servera slug: its name on the private network
+	Image string `json:"image"`           // empty when it is built
 	Build *Build `json:"build,omitempty"`
 	// Database is the template a managed database would use ("postgres", "mysql", "mariadb",
 	// "redis", "valkey", "mongo"), with Version; Managed is whether it does by default.
 	Database string `json:"database,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Managed  bool   `json:"managed"`
+	// Settings are the server settings (name=value) a managed Postgres starts with: the -c options
+	// of the file's command.
+	Settings []string `json:"settings,omitempty"`
 	// Port is the port the service listens on (0: unknown, PORT is injected); Published are the
 	// container ports the file published to the host.
 	Port      int   `json:"port,omitempty"`
@@ -137,7 +141,7 @@ func yamlProblem(err error) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(msg, "\n", "; ")), " ")
 }
 
-var secretName = regexp.MustCompile(`(?i)(password|passwd|secret|token|_key$|^key$|apikey|api_key|private)`)
+var secretName = regexp.MustCompile(`(?i)(password|passwd|_pass$|^pass$|secret|token|_key$|^key$|apikey|api_key|private)`)
 
 // Parse plans content with values for its variables.
 func Parse(ctx context.Context, content []byte, values map[string]string, opts Options) (*Plan, error) {
@@ -159,6 +163,11 @@ func Parse(ctx context.Context, content []byte, values map[string]string, opts O
 	// A variable without a value is shown as itself (${NAME}) while planning, so the preview says
 	// where it goes; one in a place that must be a number (a port) is planned as empty instead.
 	missing := []string{}
+	for name := range vars {
+		if ownVariables[name] {
+			env[name] = token(name) // the service's own value, filled in below
+		}
+	}
 	for name, v := range vars {
 		if _, ok := env[name]; !ok && v.DefaultValue == "" {
 			missing = append(missing, name)
@@ -217,8 +226,15 @@ func Parse(ctx context.Context, content []byte, values map[string]string, opts O
 	for _, name := range missing {
 		plan.replace(token(name), Placeholder(name))
 	}
+	for name := range ownVariables {
+		plan.replace(token(name), "${{"+name+"}}")
+	}
 	return plan, nil
 }
+
+// ownVariables are the variables Servera gives every service itself: ${SERVERA_PUBLIC_DOMAIN} in
+// a file becomes a reference to the service's own domain, for apps that need their own URL.
+var ownVariables = map[string]bool{"SERVERA_PUBLIC_DOMAIN": true, "SERVERA_PRIVATE_DOMAIN": true}
 
 // token stands for a variable without a value while the file is loaded.
 func token(name string) string { return "__servera_variable_" + name + "__" }
@@ -248,6 +264,9 @@ func (p *Plan) replace(old, new string) {
 func variables(raw map[string]any, vars map[string]template.Variable) []Variable {
 	out := []Variable{}
 	for name, v := range vars {
+		if ownVariables[name] {
+			continue
+		}
 		used := []string{}
 		if svcs, ok := raw["services"].(map[string]any); ok {
 			for sname, s := range svcs {
@@ -280,6 +299,11 @@ func planService(name string, s types.ServiceConfig, opts Options) Service {
 		sv.Slug = opts.Slug(name)
 	}
 	note := func(what, why string) { sv.NotCarried = append(sv.NotCarried, Note{What: what, Why: why}) }
+	if x, ok := s.Extensions["x-servera"].(map[string]any); ok {
+		if t, ok := x["name"].(string); ok {
+			sv.Title = strings.TrimSpace(t)
+		}
+	}
 
 	if s.Build != nil {
 		sv.Image = ""
@@ -638,8 +662,13 @@ func adaptToDatabases(plan *Plan) {
 			}
 			db.Entrypoint, db.Command, db.StartCommand, db.NeedsEntrypoint = nil, nil, "", false
 		} else if len(db.Command) > 0 || len(db.Entrypoint) > 0 {
-			db.NotCarried = append(db.NotCarried, Note{What: "command: " + ShellJoin(append(append([]string{}, db.Entrypoint...), db.Command...)),
-				Why: "a managed database runs with Servera's own settings; set server options in Settings → Deploy afterwards"})
+			settings, ok := postgresSettings(db.Database, db.Entrypoint, db.Command)
+			if ok {
+				db.Settings = settings
+			} else {
+				db.NotCarried = append(db.NotCarried, Note{What: "command: " + ShellJoin(append(append([]string{}, db.Entrypoint...), db.Command...)),
+					Why: "a managed database runs with Servera's own settings; set server options in Settings → Deploy afterwards"})
+			}
 			db.Entrypoint, db.Command, db.StartCommand, db.NeedsEntrypoint = nil, nil, "", false
 		}
 		for _, v := range db.Volumes {
@@ -686,6 +715,46 @@ func adaptToDatabases(plan *Plan) {
 			addPasswordSiblings(app, db)
 		}
 	}
+}
+
+// postgresSetting is a server setting a managed Postgres takes from a file: a lowercase name and a
+// plain value, so it goes into the start command as it is.
+var postgresSetting = regexp.MustCompile(`^[a-z_][a-z0-9_.]*=[A-Za-z0-9_.:/+-]+$`)
+
+// postgresSettings reads a Postgres command made only of -c options (postgres -c a=1 -c b=2): the
+// settings, and whether that is all it says.
+func postgresSettings(tpl string, entrypoint, command []string) ([]string, bool) {
+	if tpl != "postgres" || len(entrypoint) > 0 {
+		return nil, false
+	}
+	args := command
+	if len(args) > 0 && (args[0] == "postgres" || args[0] == "docker-entrypoint.sh") {
+		args = args[1:]
+	}
+	if len(args) > 0 && args[0] == "postgres" {
+		args = args[1:]
+	}
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-c" && i+1 < len(args):
+			i++
+			a = args[i]
+		case strings.HasPrefix(a, "-c") && len(a) > 2:
+			a = a[2:]
+		case strings.HasPrefix(a, "--") && strings.Contains(a, "="):
+			k, v, _ := strings.Cut(a[2:], "=")
+			a = strings.ReplaceAll(k, "-", "_") + "=" + v
+		default:
+			return nil, false
+		}
+		if !postgresSetting.MatchString(a) {
+			return nil, false
+		}
+		out = append(out, a)
+	}
+	return out, len(out) > 0
 }
 
 // withURLPassword puts to in place of a URL's password that is secret.

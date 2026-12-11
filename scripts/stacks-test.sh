@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Stacks (ADR 0030) end to end against the local dev stack: each is created in a project of its own,
-# every service must go live, and the app must answer on its generated domain.
+# Templates (ADR 0030, 0040) end to end against the local dev stack: each is created in a project of
+# its own, every service must go live, the app must answer on its generated domain, and its icon
+# must be served.
 #
 # Usage: scripts/stacks-test.sh [KEY...]      (default: every stack)
 set -euo pipefail
@@ -64,5 +65,7 @@ for key in "${KEYS[@]}"; do
     sleep 5
   done
   case "$code" in 2* | 3*) ok "$key answers on $HOST ($code)" ;; *) fail "$key: $HOST answered $code" ;; esac
+  icon=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$URL/api/v1/stacks/$key/icon.svg")
+  [ "$icon" = "200 image/svg+xml" ] && ok "$key: its icon is served" || fail "$key: icon.svg answered $icon"
 done
 [ "$FAILED" -eq 0 ] && printf '\n\033[1;32mEvery stack runs.\033[0m\n' || { printf '\n\033[1;31mSome stacks failed.\033[0m\n'; exit 1; }

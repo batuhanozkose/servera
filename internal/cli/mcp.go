@@ -1187,13 +1187,32 @@ func NewMCPServer() *mcp.Server {
 	type searchIn struct {
 		Query string `json:"query,omitempty"`
 	}
-	tool(s, "search-templates", "Search one-click templates (databases and services).", func(ctx context.Context, in searchIn) (any, error) {
+	// allTemplates are the database templates and the app templates (an app with its databases),
+	// each marked with its kind.
+	allTemplates := func(ctx context.Context, cl *Client) ([]map[string]any, error) {
+		var ts, stacks []map[string]any
+		if err := cl.Do(ctx, http.MethodGet, "/templates", nil, &ts); err != nil {
+			return nil, err
+		}
+		if err := cl.Do(ctx, http.MethodGet, "/stacks", nil, &stacks); err != nil {
+			return nil, err
+		}
+		for _, t := range ts {
+			t["kind"] = "database"
+		}
+		for _, st := range stacks {
+			delete(st, "mark")
+			st["kind"] = "app"
+		}
+		return append(stacks, ts...), nil
+	}
+	tool(s, "search-templates", "Search one-click templates: apps with their databases (kind app: n8n, Uptime Kuma, Umami…) and databases (kind database).", func(ctx context.Context, in searchIn) (any, error) {
 		cl, err := apiClient()
 		if err != nil {
 			return nil, err
 		}
-		var ts []map[string]any
-		if err := cl.Do(ctx, http.MethodGet, "/templates", nil, &ts); err != nil {
+		ts, err := allTemplates(ctx, cl)
+		if err != nil {
 			return nil, err
 		}
 		qq := strings.ToLower(in.Query)
@@ -1210,13 +1229,13 @@ func NewMCPServer() *mcp.Server {
 	type tmplIn struct {
 		Template string `json:"template" jsonschema:"Template key"`
 	}
-	tool(s, "describe-template", "Details of a template: image, variables it provides, volumes and license.", func(ctx context.Context, in tmplIn) (any, error) {
+	tool(s, "describe-template", "Details of a template: an app's services and license, or a database's image, variables and volumes.", func(ctx context.Context, in tmplIn) (any, error) {
 		cl, err := apiClient()
 		if err != nil {
 			return nil, err
 		}
-		var ts []map[string]any
-		if err := cl.Do(ctx, http.MethodGet, "/templates", nil, &ts); err != nil {
+		ts, err := allTemplates(ctx, cl)
+		if err != nil {
 			return nil, err
 		}
 		for _, t := range ts {
@@ -1229,7 +1248,7 @@ func NewMCPServer() *mcp.Server {
 
 	type deployTmplIn struct {
 		projectIn
-		Template string `json:"template" jsonschema:"Template key, e.g. postgres"`
+		Template string `json:"template" jsonschema:"Template key, e.g. n8n or postgres"`
 		Name     string `json:"name,omitempty"`
 	}
 	type composeIn struct {
@@ -1260,10 +1279,20 @@ func NewMCPServer() *mcp.Server {
 		return created, tg.client.Do(ctx, http.MethodPost, "/projects/"+tg.project.ID+"/compose", body, &created)
 	})
 
-	tool(s, "deploy-template", "Provision a template (for example a database) into a project.", func(ctx context.Context, in deployTmplIn) (any, error) {
+	tool(s, "deploy-template", "Provision a template into a project: an app template (kind app) creates the app with its databases, wired, with new secrets and a domain; a database template one database.", func(ctx context.Context, in deployTmplIn) (any, error) {
 		tg, err := resolve(ctx, in.flags(), false)
 		if err != nil {
 			return nil, err
+		}
+		var stacks []struct{ Key string }
+		if err := tg.client.Do(ctx, http.MethodGet, "/stacks", nil, &stacks); err != nil {
+			return nil, err
+		}
+		for _, st := range stacks {
+			if strings.EqualFold(st.Key, in.Template) {
+				var created []Service
+				return created, tg.client.Do(ctx, http.MethodPost, "/projects/"+tg.project.ID+"/stacks/"+st.Key, nil, &created)
+			}
 		}
 		var sv Service
 		return sv, tg.client.Do(ctx, http.MethodPost, "/projects/"+tg.project.ID+"/services"+tg.envQ(), map[string]any{"template": templateKey(in.Template), "name": in.Name, "deploy": true}, &sv)

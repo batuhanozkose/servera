@@ -100,6 +100,7 @@ the service's logs after the deployment is live; Ctrl-C stops watching, not the 
 servera add -d postgres                  # postgres | mysql | redis | mongo
 servera add -r owner/repo --branch main  # from GitHub (private repos need the GitHub App)
 servera add -i nginx:1.27 -s proxy       # from an image
+servera add -t n8n                       # a template: the app with its databases (-t list lists them)
 servera add -s web                       # empty; deploy it with `servera up`
 servera service source connect --repo owner/repo   # (re)connect a source
 servera deploy -t postgres               # provision a template

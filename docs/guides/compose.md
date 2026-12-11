@@ -54,6 +54,9 @@ service to the services it reaches.
 | `deploy.replicas`, `deploy.resources.limits`, `cpus`, `mem_limit` | replicas, CPU and memory limits |
 | `restart`, `stop_grace_period` | restart policy, drain time |
 | services behind a `profile` | left out, as `docker compose up` leaves them out |
+| `${SERVERA_PUBLIC_DOMAIN}`, `${SERVERA_PRIVATE_DOMAIN}` | the service's own domain and private name (`${{SERVERA_PUBLIC_DOMAIN}}`), never asked for |
+| a service's `x-servera: { name: … }` | the name its card shows |
+| a Postgres `command` of `-c name=value` options | the managed database's start options |
 
 **Managed databases.** A Compose database becomes a template database, with daily backups,
 point-in-time recovery, the database browser, upgrades and high availability. Its credentials come

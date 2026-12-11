@@ -202,6 +202,7 @@ func (s *Server) routes() http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/setup", s.getSetup)
+		r.Get("/stacks/{key}/icon.svg", s.stackIcon) // public: a template's mark, like the catalog itself
 		r.Post("/setup", s.postSetup)
 		r.Post("/auth/login", s.login)
 		r.Post("/auth/logout", s.logout)

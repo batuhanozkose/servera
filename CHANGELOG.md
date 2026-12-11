@@ -36,11 +36,22 @@ How to write an entry:
   time series and vector sets built in, which Valkey does not have; both get the same variables,
   backups, browser, Health view and TLS proxy. Also `servera add -d redis-official`, and
   `redis({ engine: "redis" })` in `servera.ts`.
+- **Templates from the CLI and agents.** `servera add -t n8n` creates a template's app with its
+  databases (`servera add -t list` lists them), and the MCP template tools find and deploy app
+  templates as well as databases.
+- **Compose files can name a service's own domain:** `${SERVERA_PUBLIC_DOMAIN}` (and
+  `${SERVERA_PRIVATE_DOMAIN}`) becomes the service's own reference instead of a variable to fill
+  in, a service's `x-servera: { name: … }` names its card, and a Postgres `command` of
+  `-c name=value` options becomes the managed database's start options.
 - **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
   one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
 
 ### Changed
 
+- **Templates are Compose files** in `templates/<key>/`, each with its icon: adding one needs no Go,
+  and CI runs every template end to end on each change and every night. A template creates what
+  importing its file would; the eight templates create the same services as before, their
+  databases now named after the app (`n8n` rather than `app`).
 - A Railway project's Redis is imported as Redis of the same series (it was Valkey), so data that
   only Redis can read copies across.
 

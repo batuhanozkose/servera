@@ -297,6 +297,26 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	out, err := s.createPlanned(r.Context(), p, pv, existing, plannedOptions{})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, &p.ID, "compose.import", "project", &p.ID, map[string]int{"services": len(out)})
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// plannedOptions change how a plan's services are created: the mark of a template's apps, and the
+// word that tells a second "Postgres" apart.
+type plannedOptions struct {
+	Icon   string
+	Prefix string
+}
+
+// createPlanned creates a plan's services in a project, beside what it has, with their domains and
+// TCP proxies, and deploys them in every environment (a service to build waits for its source).
+func (s *Server) createPlanned(ctx context.Context, p Project, pv *composePreview, existing []Service, o plannedOptions) ([]Service, error) {
+	plan := pv.Plan
 	offsetX := 0.0
 	for _, sv := range existing {
 		offsetX = max(offsetX, sv.CanvasX+layoutColumn)
@@ -305,18 +325,31 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 	order := append([]compose.Service{}, plan.Services...)
 	sort.SliceStable(order, func(i, j int) bool { return order[i].Managed && !order[j].Managed })
 	created := map[string]Service{}
+	names := map[string]bool{}
+	for _, sv := range existing {
+		names[strings.ToLower(sv.Name)] = true
+	}
 	for _, cs := range order {
 		pos := pv.Positions[cs.Name]
 		ns, err := s.composeService(p.ID, cs)
 		if err != nil {
-			s.fail(w, err)
-			return
+			return nil, err
 		}
+		if !cs.Managed && o.Icon != "" {
+			ns.Icon = o.Icon
+		}
+		// A second "Postgres" says whose it is; a name still taken becomes the slug.
+		if names[strings.ToLower(ns.Name)] && o.Prefix != "" {
+			ns.Name = o.Prefix + " " + ns.Name
+		}
+		if names[strings.ToLower(ns.Name)] {
+			ns.Name = cs.Slug
+		}
+		names[strings.ToLower(ns.Name)] = true
 		ns.CanvasX, ns.CanvasY, ns.Placed = offsetX+pos[0], pos[1], true
-		sv, err := s.store.CreateService(r.Context(), ns)
+		sv, err := s.store.CreateService(ctx, ns)
 		if err != nil {
-			s.fail(w, err)
-			return
+			return nil, err
 		}
 		if sv.Slug != cs.Slug {
 			s.log.Warn("compose import: slug differs from the plan", "service", cs.Name, "planned", cs.Slug, "got", sv.Slug)
@@ -324,10 +357,9 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 		created[cs.Name] = sv
 	}
 
-	envs, err := s.store.ListEnvironments(r.Context(), p.ID)
+	envs, err := s.store.ListEnvironments(ctx, p.ID)
 	if err != nil {
-		s.fail(w, err)
-		return
+		return nil, err
 	}
 	lo, hi := s.tcpProxyRange()
 	for _, cs := range order {
@@ -343,7 +375,7 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 					if len(label) > 63 {
 						label = strings.Trim(label[:63], "-")
 					}
-					if _, err := s.store.CreateDomain(r.Context(), sv.ID, e.ID, label+"."+s.cfg.BaseDomain, "generated", nil); err != nil {
+					if _, err := s.store.CreateDomain(ctx, sv.ID, e.ID, label+"."+s.cfg.BaseDomain, "generated", nil); err != nil {
 						s.log.Warn("compose import: generated domain", "service", sv.Name, "err", err)
 					}
 				}
@@ -355,34 +387,37 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if port > 0 {
-					if _, err := s.store.CreateTCPProxy(r.Context(), sv.ID, e.ID, port, lo, hi); err != nil {
+					if _, err := s.store.CreateTCPProxy(ctx, sv.ID, e.ID, port, lo, hi); err != nil {
 						s.log.Warn("compose import: tcp proxy", "service", sv.Name, "err", err)
 					} else if key, val := publicURLVariable(sv.Template, sv.Slug); key != "" {
-						_ = s.store.UpsertVariables(r.Context(), p.ID, e.ID, &sv.ID, map[string]string{key: val}, nil)
+						_ = s.store.UpsertVariables(ctx, p.ID, e.ID, &sv.ID, map[string]string{key: val}, nil)
 					}
 				}
 			}
 			if cs.Build != nil {
 				continue // no source yet: it is deployed once its repository is connected
 			}
-			if _, err := s.enqueueDeployment(r.Context(), sv.ID, e.ID, "create", nil); err != nil {
+			if _, err := s.enqueueDeployment(ctx, sv.ID, e.ID, "create", nil); err != nil {
 				s.log.Warn("compose import: initial deploy", "service", sv.Name, "err", err)
 			}
 		}
 	}
-	s.hub.PushAll(r.Context())
-	s.audit(r, &p.ID, "compose.import", "project", &p.ID, map[string]int{"services": len(created)})
+	s.hub.PushAll(ctx)
+	s.hub.PushAll(ctx)
 	out := []Service{}
 	for _, cs := range plan.Services {
 		out = append(out, created[cs.Name])
 	}
-	writeJSON(w, http.StatusCreated, out)
+	return out, nil
 }
 
 // composeService is the service a planned Compose service becomes.
 func (s *Server) composeService(projectID uuid.UUID, cs compose.Service) (NewService, error) {
 	ns := NewService{ProjectID: projectID, Name: cs.Name, Kind: "app"}
-	if cs.Slug != model.Slugify(cs.Name) {
+	switch {
+	case cs.Title != "":
+		ns.Name = cs.Title
+	case cs.Slug != model.Slugify(cs.Name):
 		ns.Name = cs.Slug // the name is taken in the project: two cards called "db" would be confusing
 	}
 	if cs.Managed {
@@ -395,6 +430,9 @@ func (s *Server) composeService(projectID uuid.UUID, cs compose.Service) (NewSer
 			return ns, err
 		}
 		ns.Kind, ns.Template, ns.Icon, ns.VolumeMount = "database", t.Key, t.Icon, t.MountPath
+		for _, setting := range cs.Settings {
+			cfg.Deploy.StartCommand += " -c " + setting
+		}
 		ns.Config, ns.Variables = cfg, databaseVariables(t.Key, cs.Slug, vars, cs.Variables)
 		return ns, ns.Config.Validate()
 	}

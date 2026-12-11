@@ -1,90 +1,180 @@
 package server
 
 import (
+	"context"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/tayfunerbilen/servera/internal/compose"
+	catalogfiles "github.com/tayfunerbilen/servera/templates"
 )
 
-// Every stack wires only what exists: references to services of the stack and to variables their
-// database template sets, databases Servera offers, in an offered version.
-func TestStacksAreWired(t *testing.T) {
-	varRef := regexp.MustCompile(`\$\{\{\s*@([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	seen := map[string]bool{}
-	for _, st := range stacks {
-		if seen[st.Key] || st.Name == "" || st.Description == "" || st.Icon == "" || st.License == "" {
-			t.Errorf("%s: key, name, description, icon and licence are required, once", st.Key)
+// Every template loads and carries over completely (ADR 0040): what it says, it creates.
+func TestTemplates(t *testing.T) {
+	list, errs := loadedStacks()
+	for _, err := range errs {
+		t.Error(err)
+	}
+	dirs, _ := fs.ReadDir(catalogfiles.Files, ".")
+	if len(list) != len(dirs) || len(list) == 0 {
+		t.Fatalf("%d templates loaded of %d directories", len(list), len(dirs))
+	}
+	icons := map[string]string{}
+	for _, st := range list {
+		if st.Name == "" || st.Description == "" || st.Category == "" || st.License == "" || !strings.HasPrefix(st.Website, "https://") {
+			t.Errorf("%s: x-servera needs name, description, category, license and an https website", st.Key)
 		}
-		seen[st.Key] = true
-		refs := map[string]StackService{}
+		if (st.Mark.Color == "") == !st.Mark.Full || st.Mark.Color != "" && st.Mark.Full {
+			t.Errorf("%s: the icon is a colour (color) or a full-colour logo (full: true)", st.Key)
+		}
+		if other, ok := icons[st.Icon]; ok {
+			t.Errorf("%s: icon id %q is %s's too", st.Key, st.Icon, other)
+		}
+		icons[st.Icon] = st.Key
+		if !stackKey.MatchString(st.Key) {
+			t.Errorf("%s: a key is lowercase letters, digits and dashes", st.Key)
+		}
+		checkIcon(t, st.Key)
+
+		plan, err := compose.Parse(context.Background(), []byte(st.content), nil, compose.Options{Offered: offeredVersions})
+		if err != nil {
+			t.Errorf("%s: %v", st.Key, err)
+			continue
+		}
+		if len(plan.Notes) > 0 || len(plan.Skipped) > 0 {
+			t.Errorf("%s: not carried over: %v %v", st.Key, plan.Notes, plan.Skipped)
+		}
+		for _, v := range plan.Variables {
+			if v.Default == "" && !v.Secret {
+				t.Errorf("%s: ${%s} has no default, so it would be generated, but its name does not say it is a secret", st.Key, v.Name)
+			}
+		}
 		apps := 0
-		for _, ss := range st.Services {
-			refs[ss.Ref] = ss
-			if ss.Database == "" {
-				apps++
-				if ss.Image == "" || ss.Port == 0 {
-					t.Errorf("%s/%s: an app needs an image and its port", st.Key, ss.Ref)
+		for _, sv := range plan.Services {
+			if len(sv.NotCarried) > 0 {
+				t.Errorf("%s/%s: not carried over: %v", st.Key, sv.Name, sv.NotCarried)
+			}
+			if sv.Database != "" && !sv.Managed {
+				t.Errorf("%s/%s: %s is not a database Servera manages", st.Key, sv.Name, sv.Image)
+			}
+			if sv.Managed {
+				tpl, _ := templateByKey(sv.Database)
+				if !slices.Contains(tpl.Versions, sv.Version) {
+					t.Errorf("%s/%s: %s %s is not offered (%v)", st.Key, sv.Name, sv.Database, sv.Version, tpl.Versions)
 				}
+				continue
+			}
+			apps++
+			if sv.Image == "" || sv.Build != nil {
+				t.Errorf("%s/%s: a template's app runs an image", st.Key, sv.Name)
 			}
 		}
-		if apps == 0 || !st.Services[0].Domain {
-			t.Errorf("%s: the first service is the app, with a domain", st.Key)
+		if apps == 0 || !st.Services[0].Domain || st.Services[0].Port == 0 {
+			t.Errorf("%s: the first app publishes an HTTP port, for its domain", st.Key)
 		}
-		for _, ss := range st.Services {
-			if ss.Database != "" {
-				tpl, ok := templateByKey(ss.Database)
-				if !ok {
-					t.Errorf("%s/%s: no database template %q", st.Key, ss.Ref, ss.Database)
-					continue
-				}
-				if ss.Version != "" && !slices.Contains(tpl.Versions, ss.Version) {
-					t.Errorf("%s/%s: %s %s is not offered (%v)", st.Key, ss.Ref, ss.Database, ss.Version, tpl.Versions)
-				}
-			}
-			if len(ss.Settings) > 0 && ss.Database != "postgres" {
-				t.Errorf("%s/%s: settings are for Postgres databases only", st.Key, ss.Ref)
-			}
-			for _, setting := range ss.Settings {
-				if !stackSetting.MatchString(setting) {
-					t.Errorf("%s/%s: setting %q is not name=value", st.Key, ss.Ref, setting)
-				}
-			}
-			for k, v := range ss.Variables {
-				for _, m := range varRef.FindAllStringSubmatch(v, -1) {
-					target, ok := refs[m[1]]
-					if !ok {
-						t.Errorf("%s/%s: %s references unknown service @%s", st.Key, ss.Ref, k, m[1])
-						continue
-					}
-					if target.Database == "" {
-						continue
-					}
-					tpl, _ := templateByKey(target.Database)
-					if _, ok := tpl.variables("db")[m[2]]; !ok {
-						t.Errorf("%s/%s: %s references %s.%s, which the %s template does not set", st.Key, ss.Ref, k, m[1], m[2], target.Database)
-					}
-				}
+		// Every secret is new each time.
+		a, _ := stackSecrets(context.Background(), st)
+		b, _ := stackSecrets(context.Background(), st)
+		for k, v := range a {
+			if len(v) != 32 || v == b[k] {
+				t.Errorf("%s: %s is not a new 32-character secret", st.Key, k)
 			}
 		}
 	}
 }
 
-// stackSetting is a Postgres setting a stack may start its database with: a lowercase name and a
-// plain value, without spaces or quotes, so it stays one -c option in the start command.
-var stackSetting = regexp.MustCompile(`^[a-z_.]+=[A-Za-z0-9_.]+$`)
+// unsafeSVG finds what an icon must not have: it is served from the dashboard's origin.
+var unsafeSVG = regexp.MustCompile(`(?i)<script|\son[a-z]+\s*=|<foreignobject|javascript:|(href|src)\s*=\s*["']?\s*(https?:|//|data:)|@import|url\(\s*["']?(https?:|//)`)
 
-func TestStackValue(t *testing.T) {
-	slugs := map[string]string{"db": "postgres-2"}
-	got := stackValue("${{@db.PGHOST}}:${{ @db.PGPORT }}", slugs)
-	if got != "${{postgres-2.PGHOST}}:${{postgres-2.PGPORT }}" {
-		t.Errorf("refs: %q", got)
+func checkIcon(t *testing.T, key string) {
+	t.Helper()
+	svg, err := fs.ReadFile(catalogfiles.Files, key+"/icon.svg")
+	if err != nil {
+		t.Errorf("%s: icon.svg: %v", key, err)
+		return
 	}
-	a, b := stackValue("${{secret}}", slugs), stackValue("${{ secret }}", slugs)
-	if len(a) != 32 || a == b || strings.Contains(a, "{") {
-		t.Errorf("secrets must be new and 32 characters: %q %q", a, b)
+	if !strings.Contains(string(svg), "<svg") || len(svg) > 64<<10 {
+		t.Errorf("%s: icon.svg is an SVG of at most 64 KiB", key)
 	}
-	if v := stackValue("https://${{SERVERA_PUBLIC_DOMAIN}}/", slugs); v != "https://${{SERVERA_PUBLIC_DOMAIN}}/" {
-		t.Errorf("other references stay: %q", v)
+	if m := unsafeSVG.FindString(string(svg)); m != "" {
+		t.Errorf("%s: icon.svg has %q; an icon is plain shapes", key, m)
+	}
+}
+
+func TestUnsafeSVG(t *testing.T) {
+	for _, bad := range []string{`<svg><script>x</script></svg>`, `<svg onload="x()">`, `<svg><a href="https://x">`,
+		`<svg><image href="data:image/png;base64,AA"/>`, `<svg><style>@import url(//x)</style>`, `<svg><foreignObject/>`} {
+		if !unsafeSVG.MatchString(bad) {
+			t.Errorf("not caught: %s", bad)
+		}
+	}
+	if unsafeSVG.MatchString(`<svg xmlns="http://www.w3.org/2000/svg" style="isolation:isolate"><path d="M0 0"/></svg>`) {
+		t.Error("a plain SVG is refused")
+	}
+}
+
+func TestStackIcon(t *testing.T) {
+	s := &Server{}
+	r := chi.NewRouter()
+	r.Get("/stacks/{key}/icon.svg", s.stackIcon)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stacks/n8n/icon.svg", nil))
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("n8n's icon: %d %v", rec.Code, rec.Header())
+	}
+	for _, bad := range []string{"/stacks/..%2ftemplates.go/icon.svg", "/stacks/none/icon.svg"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, bad, nil))
+		if rec.Code == 200 {
+			t.Errorf("%s answered 200", bad)
+		}
+	}
+}
+
+// What the first templates created before ADR 0040 they still create: the same databases, the
+// same apps, and the connections and own URL references that were Servera references before.
+func TestTemplatesKeepTheirWiring(t *testing.T) {
+	want := map[string]map[string]string{
+		"n8n":       {"DB_POSTGRESDB_PASSWORD": "${{postgres.POSTGRES_PASSWORD}}", "N8N_HOST": "${{SERVERA_PUBLIC_DOMAIN}}"},
+		"umami":     {"DATABASE_URL": "postgresql://umami:${{postgres.POSTGRES_PASSWORD}}@postgres:5432/umami"},
+		"metabase":  {"MB_DB_PASS": "${{postgres.POSTGRES_PASSWORD}}", "MB_SITE_URL": "https://${{SERVERA_PUBLIC_DOMAIN}}"},
+		"gitea":     {"GITEA__database__PASSWD": "${{postgres.POSTGRES_PASSWORD}}"},
+		"ghost":     {"database__connection__password": "${{mysql.MYSQL_ROOT_PASSWORD}}"},
+		"directus":  {"DB_CONNECTION_STRING": "postgresql://directus:${{postgres.POSTGRES_PASSWORD}}@postgres:5432/directus"},
+		"glitchtip": {"VALKEY_URL": "redis://default:${{redis.REDIS_PASSWORD}}@redis:6379/0"},
+	}
+	for key, vars := range want {
+		st, ok := stackByKey(key)
+		if !ok {
+			t.Errorf("%s is missing", key)
+			continue
+		}
+		plan, err := planStack(context.Background(), st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := plan.Services[slices.IndexFunc(plan.Services, func(s compose.Service) bool { return !s.Managed })]
+		for k, v := range vars {
+			if app.Variables[k] != v {
+				t.Errorf("%s: %s = %q, want %q", key, k, app.Variables[k], v)
+			}
+		}
+	}
+	st, _ := stackByKey("glitchtip")
+	plan, _ := planStack(context.Background(), st, nil)
+	for _, sv := range plan.Services {
+		if sv.Database == "postgres" && !slices.Equal(sv.Settings, []string{"max_locks_per_transaction=512"}) {
+			t.Errorf("GlitchTip's Postgres settings: %v", sv.Settings)
+		}
+	}
+	if st, _ := stackByKey("uptime-kuma"); st.Icon != "uptimekuma" || st.Services[0].Name != "Uptime Kuma" {
+		t.Errorf("Uptime Kuma keeps its stored icon name and card name: %+v", st)
 	}
 }

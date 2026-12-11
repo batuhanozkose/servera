@@ -40,6 +40,8 @@ approach we would not merge.
 - **For anything that touches how services start, stop, move or are reached**, write down what an
   app connected to them goes through first (see [ADR 0028](docs/adr/0028-stable-service-addresses.md)).
 - **Open an issue first** for a larger change, so we can agree on the approach.
+- **Adding an app template** needs no Go: it is a Compose file and an icon in `templates/<key>/`.
+  [templates/README.md](templates/README.md) says how to write one and test it.
 
 ## Tests
 
@@ -50,6 +52,7 @@ approach we would not merge.
 | Scripts | `shellcheck -S warning scripts/*.sh` | when `scripts/` changes |
 | Models | `scripts/tla-check.sh` (TLA+, needs Java 11+ or Docker) | when `docs/formal/` or what it models changes |
 | End to end | `scripts/<area>-test.sh` against `make dev` | for the area you change (databases, backups, domains, imports…) |
+| A template | `go test ./internal/server -run Templates`, `scripts/stacks-test.sh <key>` | when `templates/` changes (CI runs both) |
 | Client matrix | `scripts/client-matrix-test.sh` | for any change to deploys, restarts, networking or database images |
 
 The client matrix runs long-lived clients in Node, Bun, Python, Go and Java with their common

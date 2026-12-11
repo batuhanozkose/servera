@@ -1,23 +1,21 @@
-import directus from '@/assets/stacks/directus.svg'
-import ghost from '@/assets/stacks/ghost.svg'
-import gitea from '@/assets/stacks/gitea.svg'
-import glitchtip from '@/assets/logos/glitchtip.svg'
-import metabase from '@/assets/stacks/metabase.svg'
-import n8n from '@/assets/stacks/n8n.svg'
-import umami from '@/assets/stacks/umami.svg'
-import uptimekuma from '@/assets/stacks/uptimekuma.svg'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { API_BASE, api } from '@/lib/api'
+
+/** How a template app's mark is drawn: a one-colour mask in `color`, or a full-colour logo. */
+export type StackMarkInfo = { src: string; color?: string; full?: boolean }
 
 /**
- * Each stack app's mark and brand colour (assets/stacks/README.md); dark brands take the text colour.
- * A mark with `full` is a full-colour logo drawn as it is, lifted on the dark appearance.
+ * The marks of the templates' apps, by icon id (ADR 0040): each template's icon.svg is served by
+ * the control plane, so a new template's mark needs no change here.
  */
-export const STACK_MARKS: Record<string, { src: string; color?: string; full?: boolean }> = {
-  n8n: { src: n8n, color: '#ff91ac' },
-  uptimekuma: { src: uptimekuma, color: '#5cdd8b' },
-  umami: { src: umami, color: 'var(--fg)' },
-  metabase: { src: metabase, color: '#509ee3' },
-  gitea: { src: gitea, color: '#609926' },
-  ghost: { src: ghost, color: 'var(--fg)' },
-  directus: { src: directus, color: 'var(--fg)' },
-  glitchtip: { src: glitchtip, full: true },
+export function useStackMarks(): Record<string, StackMarkInfo> {
+  const { data } = useQuery({ queryKey: ['stacks'], queryFn: api.stacks, staleTime: Infinity })
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        (data ?? []).map((st) => [st.icon, { src: `${API_BASE}/stacks/${st.key}/icon.svg`, color: st.mark?.color, full: st.mark?.full }]),
+      ),
+    [data],
+  )
 }

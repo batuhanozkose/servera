@@ -6,7 +6,7 @@ import mysql from '@/assets/logos/mysql.svg'
 import postgresql from '@/assets/logos/postgresql.svg'
 import redis from '@/assets/logos/redis.svg'
 import { StackMark } from './StackMark'
-import { STACK_MARKS } from './stackMarks'
+import { useStackMarks } from './stackMarks'
 import { cn } from '@/lib/cn'
 import { engineInfo } from '@/lib/serviceKind'
 import type { Service, SourceConfig } from '@/lib/types'
@@ -61,6 +61,7 @@ export function ServiceIcon({
   className?: string
 }) {
   const engine = engineInfo(service)
+  const marks = useStackMarks()
   // No tile behind the mark (experience.md, "Visual language"): the logo or glyph is the icon, and
   // fills its box.
   const box = size === 'sm' ? 'size-6' : size === 'lg' ? 'size-11' : 'size-8'
@@ -75,7 +76,7 @@ export function ServiceIcon({
     content = <Archive className={glyph} />
   } else if (logo) {
     content = <LogoMark logo={logo} className={logoSize} />
-  } else if (STACK_MARKS[service.icon]) {
+  } else if (marks[service.icon]) {
     content = <StackMark icon={service.icon} className={logoSize} />
   } else if (imageLogo) {
     content = <LogoMark logo={imageLogo} className={logoSize} />

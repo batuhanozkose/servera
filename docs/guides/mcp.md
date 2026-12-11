@@ -67,7 +67,7 @@ ask before running them. Deleting a project, environment or service also needs `
 | Database passwords | `reset-database-password`, `get-database-password-rotation-progress` |
 | Postgres tuning | `get-database-stats`, `audit-database`, `list-database-indexes`, `create-database-index`, `drop-database-index`, `list-database-extensions`, `install-database-extension`, `update-database-extension`, `uninstall-database-extension` |
 | Operations | `exec-command`, `run-cron`, `get-service-metrics`, `http-requests`, `http-error-rate`, `http-response-time` |
-| Templates & docs | `search-templates`, `describe-template`, `deploy-template`, `search-docs`, `fetch-docs` |
+| Templates & docs | `search-templates`, `describe-template`, `deploy-template` (apps with their databases, and databases), `search-docs`, `fetch-docs` |
 
 Notes on a few of them:
 

@@ -1,0 +1,19 @@
+# Uptime Kuma. A Servera template (templates/README.md); `docker compose up` runs it too.
+x-servera:
+  name: Uptime Kuma
+  description: Uptime monitoring and status pages for your sites and services.
+  category: Monitoring
+  website: https://uptime.kuma.pet
+  license: MIT
+  icon: { id: uptimekuma, color: "#5cdd8b" }
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    x-servera: { name: Uptime Kuma }
+    ports: ["3001:3001"]
+    volumes:
+      - data:/app/data
+
+volumes:
+  data:
