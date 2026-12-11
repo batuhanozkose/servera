@@ -24,6 +24,8 @@ How to write an entry:
 - **Require TLS**, per proxy, refuses clients that do not encrypt, with an error that says how to
   connect. New proxies require it; the dashboard, `servera tcp-proxy update` and the
   `update-tcp-proxy` MCP tool turn it on or off.
+- **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
+  one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
 
 ### Upgrade notes
 
