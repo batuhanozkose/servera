@@ -23,13 +23,18 @@ type recovery struct {
 	// tried are the services already handled for a lost node in this disconnection: one attempt
 	// each, so a recovery that fails does not create a deployment every tick.
 	tried map[uuid.UUID]map[[2]uuid.UUID]bool
+	// report is what has been done for a lost node in this disconnection, all of it: the alert
+	// says everything, not only what the latest pass found.
+	report map[uuid.UUID]*lostReport
 }
+
+type lostReport struct{ moved, stuck, failed []string }
 
 func (s *Server) runRecovery(ctx context.Context) {
 	if s.cfg.NodeLostAfter <= 0 {
 		return
 	}
-	rc := &recovery{unrouted: map[uuid.UUID]bool{}, tried: map[uuid.UUID]map[[2]uuid.UUID]bool{}}
+	rc := &recovery{unrouted: map[uuid.UUID]bool{}, tried: map[uuid.UUID]map[[2]uuid.UUID]bool{}, report: map[uuid.UUID]*lostReport{}}
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
@@ -55,13 +60,14 @@ func (s *Server) checkNodes(ctx context.Context, rc *recovery) {
 			delete(rc.unrouted, n.ID)
 		}
 		if off == 0 && routable {
-			wasLost := rc.tried[n.ID] != nil
 			delete(rc.tried, n.ID)
+			delete(rc.report, n.ID)
 			rc.mu.Unlock()
-			if wasLost {
-				s.setPlatformAlert(ctx, "node:"+n.ID.String()+":lost", false, EventNodeOnline,
-					fmt.Sprintf("🟢 Node %s is back. The services that moved away stay where they run now; it removed its old copies of them.", n.Name), &n)
-			}
+			// Whether the node was lost is the alert's stored state, not this process's memory: a
+			// control plane restarted while a node was away must still close the alert when it
+			// returns (setPlatformAlert does nothing when the alert is not raised).
+			s.setPlatformAlert(ctx, "node:"+n.ID.String()+":lost", false, EventNodeOnline,
+				fmt.Sprintf("🟢 Node %s is back. The services that moved away stay where they run now; it removed its old copies of them.", n.Name), &n)
 			continue
 		}
 		unroute := !routable && !rc.unrouted[n.ID]
@@ -163,6 +169,15 @@ func (s *Server) recoverNode(ctx context.Context, rc *recovery, lost Node) {
 	if len(moved)+len(stuck)+len(failed) == 0 && !first {
 		return
 	}
+	rc.mu.Lock()
+	rep := rc.report[lost.ID]
+	if rep == nil {
+		rep = &lostReport{}
+		rc.report[lost.ID] = rep
+	}
+	rep.moved, rep.stuck, rep.failed = append(rep.moved, moved...), append(rep.stuck, stuck...), append(rep.failed, failed...)
+	moved, stuck, failed = slices.Clone(rep.moved), slices.Clone(rep.stuck), slices.Clone(rep.failed)
+	rc.mu.Unlock()
 	s.log.Warn("node lost", "node", lost.Name, "moved", len(moved), "with volumes", len(stuck), "failed", len(failed))
 	var b strings.Builder
 	fmt.Fprintf(&b, "🔴 Node %s is lost: disconnected for more than %s.", lost.Name, s.cfg.NodeLostAfter)

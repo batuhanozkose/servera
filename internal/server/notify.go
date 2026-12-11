@@ -375,6 +375,11 @@ func (s *Server) setPlatformAlert(ctx context.Context, key string, alerting bool
 		return false
 	}
 	if prev == state {
+		// Still raised: what it says may have grown (a lost node's services found later), without
+		// notifying again.
+		if alerting {
+			_, _ = s.store.db.Exec(ctx, `UPDATE platform_alerts SET message=$2, updated_at=now() WHERE key=$1 AND message<>$2`, key, message)
+		}
 		return false
 	}
 	_, _ = s.store.db.Exec(ctx, `INSERT INTO platform_alerts (key,state,message,since) VALUES ($1,$2,$3,now())
