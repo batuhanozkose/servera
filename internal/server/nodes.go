@@ -349,7 +349,7 @@ func (s *Server) doMoveService(ctx context.Context, sv Service, envID uuid.UUID,
 	s.log.Info("volume moved", "service", sv.Name, "bytes", sendRes.Bytes, "sha256", sendRes.SHA256)
 
 	// 3. Point the volume and the service at the target and deploy there.
-	if _, err := s.store.db.Exec(ctx, `UPDATE volumes SET node_id=$2, moved_from_node=$3 WHERE id=$1`, vol.ID, target.ID, source); err != nil {
+	if _, err := s.store.db.Exec(ctx, `UPDATE volumes SET node_id=$2, moved_from_node=$3, moved_at=now() WHERE id=$1`, vol.ID, target.ID, source); err != nil {
 		return err
 	}
 	if err := s.store.SetInstanceNode(ctx, sv.ID, envID, target.ID); err != nil {

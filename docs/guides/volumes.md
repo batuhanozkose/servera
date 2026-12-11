@@ -59,6 +59,18 @@ before the service starts there ([multi-node](multi-node.md)).
 
 ## Deleting a volume
 
-An app's volume can be deleted from its sheet once the app is stopped: everything at its path goes
-with it, and the next deploy starts without it. A database needs its volume; it goes when the
-database is deleted, and the database's backups stay where they are.
+An app's volume can be deleted from its sheet once the app is stopped, and the next deploy starts
+without it. A database needs its volume; it goes when the database is deleted, and the database's
+backups stay where they are. Deleting a service, an environment or a project deletes its volumes.
+
+The data of a deleted volume stays on its server for a day, then is removed and the space comes
+back ([ADR 0039](../adr/0039-removing-deleted-volumes.md)). Within that day an administrator can
+still copy it out on the server, by the volume's ID:
+
+```bash
+docker run --rm -v servera-vol-<volume-id>:/data -v "$PWD":/out alpine tar -czf /out/volume.tgz -C /data .
+```
+
+The day is `SERVERA_VOLUME_GC_GRACE` on the control plane. The collection runs every hour;
+`POST /api/v1/system/volume-gc` (installation owner) runs it now and says what each server freed.
+A volume a container still uses is never removed.

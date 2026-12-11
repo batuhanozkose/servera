@@ -186,7 +186,7 @@ func (a *Agent) session(ctx context.Context) error {
 		WGPublicKey:     a.meshPublic,
 		MeshEndpoint:    a.cfg.MeshEndpoint,
 		Witness:         a.cfg.Witness,
-		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune, protocol.FeatureTakeover},
+		Features:        []string{protocol.FeatureAddresses, protocol.FeatureUpgrader, protocol.FeatureImageCopy, protocol.FeatureImageGC, protocol.FeatureVolumeGC, protocol.FeatureSupervised, protocol.FeatureNetworkPrune, protocol.FeatureTakeover},
 	}); err != nil {
 		return err
 	}
@@ -540,6 +540,11 @@ func (a *Agent) handleRequest(ctx context.Context, conn *wire.Conn, id string, r
 		var p protocol.ImageGCRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.ImageGC(ctx, p)
+		}
+	case protocol.RequestVolumeGC:
+		var p protocol.VolumeGCRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.VolumeGC(ctx, p)
 		}
 	case protocol.RequestImageSend:
 		var p protocol.ImageSendRequest

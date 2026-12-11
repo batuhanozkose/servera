@@ -408,7 +408,9 @@ const (
 	RequestImageReceive = "image_receive"
 	RequestImageSend    = "image_send"
 	// RequestImageGC removes the built images a node no longer needs (ADR 0031).
-	RequestImageGC      = "image_gc"
+	RequestImageGC = "image_gc"
+	// RequestVolumeGC removes the Docker volumes of deleted volumes, and copies left by moves.
+	RequestVolumeGC     = "volume_gc"
 	RequestRestoreDrill = "restore_drill" // restore a backup into a throwaway container and verify it
 	RequestHTTPLogs     = "http_logs"     // recent edge access log entries of a service
 	RequestHTTPMetrics  = "http_metrics"  // per-minute request metrics of a service
@@ -879,6 +881,21 @@ type ImageGCResult struct {
 	Kept    int      `json:"kept"`
 }
 
+// VolumeGCRequest names the Docker volumes (servera-vol-<id>) a node must remove. Only the names
+// given are touched, and Docker refuses one a container still uses.
+type VolumeGCRequest struct {
+	Remove []string `json:"remove"`
+}
+
+// VolumeGCResult says what happened to each name: removed, or not on this node at all.
+type VolumeGCResult struct {
+	Removed []string `json:"removed"`
+	Missing []string `json:"missing"`
+	Bytes   int64    `json:"bytes"`
+	// Failed maps a name to why it stays (in use, for one).
+	Failed map[string]string `json:"failed,omitempty"`
+}
+
 // ImageSendRequest streams an image (docker save) to a receiver over the mesh.
 type ImageSendRequest struct {
 	Image  string `json:"image"`
@@ -954,6 +971,9 @@ const FeatureNetworkPrune = "network-prune"
 
 // FeatureImageGC: the agent removes built images the control plane no longer keeps (ADR 0031).
 const FeatureImageGC = "image-gc"
+
+// FeatureVolumeGC: the agent removes the Docker volumes the control plane names (volume_gc).
+const FeatureVolumeGC = "volume-gc"
 
 // FeatureTakeover: the agent votes on database registers and guards their primaries (ADR 0033).
 const FeatureTakeover = "takeover"

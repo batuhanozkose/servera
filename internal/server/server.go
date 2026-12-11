@@ -78,6 +78,9 @@ type Config struct {
 	ReleasesURL string
 	// ImageGCMinAge is how old a built image must be before garbage collection may remove it.
 	ImageGCMinAge time.Duration
+	// VolumeGCGrace is how long the data of a deleted volume, and the copy a moved volume leaves
+	// on its old server, stay on disk before they are removed.
+	VolumeGCGrace time.Duration
 	// SubnetReuseAfter is how long a deleted environment keeps its subnets on its nodes.
 	SubnetReuseAfter time.Duration
 	// NodeLostAfter is how long a node is disconnected before its stateless services are run on
@@ -195,6 +198,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runPlatformMonitor(ctx)
 	go s.runRecovery(ctx)
 	go s.runImageGCLoop(ctx)
+	go s.runVolumeGCLoop(ctx)
 	go s.runBucketJanitor(ctx)
 	go s.runBucketMirror(ctx)
 	go s.serveStorageGateway(ctx)

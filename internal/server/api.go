@@ -225,6 +225,7 @@ func (s *Server) routes() http.Handler {
 			r.Post("/system/upgrade", s.startUpgrade)
 			r.Post("/system/upgrade/nodes", s.startNodeUpgrades)
 			r.Post("/system/image-gc", s.imageGCNow)
+			r.Post("/system/volume-gc", s.volumeGCNow)
 			r.Get("/services/{serviceID}/standby", s.getStandby)
 			r.Post("/services/{serviceID}/standby", s.addStandby)
 			r.Delete("/services/{serviceID}/standby", s.removeStandby)

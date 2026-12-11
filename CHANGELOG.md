@@ -27,8 +27,18 @@ How to write an entry:
 - **GlitchTip template.** Error tracking that works with Sentry's SDKs, with uptime monitoring, in
   one step: GlitchTip with its Postgres (started with the lock pool GlitchTip needs) and Redis.
 
+### Fixed
+
+- **Deleting frees the disk.** The data of a deleted volume, and of the volumes of a deleted
+  service, environment or project, stayed on its server forever. It is now removed a day after the
+  deletion (the day leaves time to copy it out by hand), and so is the copy a moved service leaves
+  on its old server.
+
 ### Upgrade notes
 
+- **Volumes deleted more than a day ago are removed within an hour of the upgrade**, on every
+  server, and their space comes back. If you deleted something you still need, copy it out first
+  (Volumes guide → Deleting a volume).
 - Database proxies that exist already keep letting plaintext clients in, so nothing that connects
   today stops. Turn on Require TLS for each (service → Settings → Public network, marked with an
   open lock) once its clients connect with TLS; turning it on moves an unedited `*_PUBLIC_URL` to

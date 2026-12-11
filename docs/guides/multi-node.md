@@ -77,7 +77,8 @@ Service → Settings → **Node → Move to…**
 - **With a volume:** a backup is taken (databases), the service stops, the volume is streamed directly to
   the target node over the mesh, checked with SHA-256, and the service starts there. If anything fails,
   the service restarts on its old node with its untouched volume. The old copy stays on the previous
-  node; moving back later overwrites that stale copy.
+  node for a day, so moving back within it overwrites that copy, and is then removed
+  ([ADR 0039](../adr/0039-removing-deleted-volumes.md)).
 
 Downtime for a database move is the time to copy its volume.
 
@@ -119,6 +120,7 @@ scripts/image-copy-test.sh    # image copies, moves and drains without rebuildin
 scripts/replica-spread-test.sh  # replicas on both nodes, by domain and private name, restart, drain
 scripts/node-loss-test.sh     # node 2 loses power under load; what keeps answering, what moves
 scripts/image-gc-test.sh      # old built images removed on both nodes; what must stay, stays
+scripts/volume-gc-test.sh     # deleted volumes and moved copies removed a day later; live ones stay
 scripts/dev-node.sh down      # removes it
 NODE_NAME=node3 scripts/dev-node.sh up   # a third node, for automatic takeover (ADR 0033)
 scripts/takeover-test.sh      # automatic takeover on three nodes
