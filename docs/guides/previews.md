@@ -9,6 +9,12 @@ deleted when the pull request is closed or merged
 
 Project → Settings → **Previews** → **Preview every pull request**.
 
+Previews need GitHub connected (Settings → GitHub, or `SERVERA_GITHUB_TOKEN`) and a service in the
+base environment built from a GitHub repository. Until both are there the page lists them as steps,
+each with what to do: connect GitHub, or connect one of the project's apps to its repository; the
+switch waits for them. When the GitHub App is not installed on a repository's account, the page
+says so with a link to install it.
+
 - **Copy from**: the environment a preview copies, production unless you choose another. A
   preview gets its services' settings and variables, never its data.
 - **At most**: how many previews run at once (5 by default, up to 20). Each runs every service of

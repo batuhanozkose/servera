@@ -565,12 +565,23 @@ type previewsOut struct {
 	Previews []Preview       `json:"previews"`
 	// Repos are the GitHub repositories the base environment builds: their pull requests get previews.
 	Repos []string `json:"repos"`
+	// Apps are the base environment's app services and where they come from, so the dashboard can
+	// point at the one to connect to a repository when none is.
+	Apps []PreviewApp `json:"apps"`
 	// GitHub says how pull requests are found: by webhook, or by polling (with a token or without).
 	GitHub struct {
 		App      bool `json:"app"`
 		Webhooks bool `json:"webhooks"`
 		Token    bool `json:"token"`
 	} `json:"github"`
+}
+
+// PreviewApp is an app service of the base environment and its source.
+type PreviewApp struct {
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Source string    `json:"source"` // repo, image or "" (none yet)
+	Repo   string    `json:"repo,omitempty"`
 }
 
 func (s *Server) previewsOf(ctx context.Context, projectID uuid.UUID) (previewsOut, error) {
@@ -586,9 +597,21 @@ func (s *Server) previewsOf(ctx context.Context, projectID uuid.UUID) (previewsO
 	if out.Previews, err = s.store.listPreviews(ctx, projectID); err != nil {
 		return out, err
 	}
-	out.Repos = []string{}
+	out.Repos, out.Apps = []string{}, []PreviewApp{}
 	if base, err := s.previewBase(ctx, projectID, ps); err == nil {
 		out.Base = &base
+		if svcs, err := s.store.ListServices(ctx, projectID); err == nil {
+			for _, sv := range svcs {
+				if sv.Kind != "app" || sv.StandbyOf != nil {
+					continue
+				}
+				inst, err := s.store.GetInstance(ctx, sv.ID, base.ID)
+				if err != nil {
+					continue // not in the base environment
+				}
+				out.Apps = append(out.Apps, PreviewApp{ID: sv.ID, Name: sv.Name, Source: string(inst.Config.Source.Type), Repo: inst.Config.Source.Repo})
+			}
+		}
 		if sources, err := s.previewSources(ctx, projectID, base.ID); err == nil {
 			for repo := range sources {
 				out.Repos = append(out.Repos, repo)

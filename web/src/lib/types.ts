@@ -107,6 +107,8 @@ export interface ProjectPreviews {
   base?: Environment
   previews: PullRequestPreview[]
   repos: string[]
+  /** The base environment's app services and where they come from. */
+  apps: Array<{ id: UUID; name: string; source: 'repo' | 'image' | ''; repo?: string }>
   github: { app: boolean; webhooks: boolean; token: boolean }
 }
 

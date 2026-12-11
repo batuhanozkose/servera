@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRight, ExternalLink, GitBranch, GitPullRequest, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowRight, Circle, CircleCheck, ExternalLink, GitBranch, GitPullRequest, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -10,7 +10,7 @@ import { Select, Switch } from '@/components/ui/Input'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { api, errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
-import { keys } from '@/lib/queries'
+import { keys, useIsOwner } from '@/lib/queries'
 import type { Environment, PreviewSettings, ProjectPreviews, PullRequestPreview } from '@/lib/types'
 import { SectionHeader } from './SettingsPage'
 
@@ -43,6 +43,19 @@ export function PreviewsSection({ projectId, environments }: { projectId: string
   const bases = environments.filter((e) => !e.preview)
   const change = (patch: Partial<PreviewSettings>) => save.mutate({ ...settings, ...patch })
   const live = d?.previews.filter((p) => p.state === 'active').length ?? 0
+  const github = useQuery({ queryKey: ['settings', 'github'], queryFn: api.github, staleTime: 30_000 })
+  const gh = github.data
+  // What previews need: a way to read GitHub, and a service built from one of its repositories.
+  const githubReady = !!(gh?.configured || gh?.staticToken || d?.github.token)
+  const hasRepo = (d?.repos.length ?? 0) > 0
+  const ready = githubReady && hasRepo
+  // Repositories whose account the app is not installed on: private ones cannot be built, and
+  // pull requests are looked at only every five minutes.
+  const uninstalled = gh?.configured
+    ? [...new Set((d?.repos ?? []).map((r) => r.split('/')[0]))].filter(
+        (owner) => !gh.installations?.some((i) => i.account.toLowerCase() === owner.toLowerCase()),
+      )
+    : []
 
   return (
     <>
@@ -54,18 +67,23 @@ export function PreviewsSection({ projectId, environments }: { projectId: string
         <SkeletonRows rows={3} />
       ) : (
         <div className="flex flex-col gap-6">
+          {!ready && d && (
+            <Setup projectId={projectId} data={d} githubReady={githubReady} hasRepo={hasRepo} loading={github.isPending} />
+          )}
           <section className="overflow-hidden rounded-[18px] bg-surface-2/60">
             <div className="flex items-start gap-4 px-5 py-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[14.5px] font-medium">Preview every pull request</p>
                 <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-subtle">
-                  Pull requests from forks get none: their code would run with a copy of this project's variables.
+                  {ready || settings.enabled
+                    ? "Pull requests from forks get none: their code would run with a copy of this project's variables."
+                    : 'Available once the steps above are done.'}
                 </p>
               </div>
               <Switch
                 label="Preview every pull request"
                 checked={settings.enabled}
-                disabled={save.isPending}
+                disabled={save.isPending || (!ready && !settings.enabled)}
                 onChange={(on) => (!on && live > 0 ? setTurningOff(true) : change({ enabled: on }))}
               />
             </div>
@@ -105,8 +123,20 @@ export function PreviewsSection({ projectId, environments }: { projectId: string
             )}
           </section>
 
-          {settings.enabled && <Watching data={d} syncing={sync.isPending} onSync={() => sync.mutate()} />}
-          {settings.enabled && <PullRequests projectId={projectId} previews={d.previews} />}
+          {ready && uninstalled.length > 0 && gh?.installUrl && (
+            <p className="flex items-start gap-3 px-1 text-[13px] leading-relaxed text-warning">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                The GitHub App is not installed on {uninstalled.join(', ')}: Servera cannot build its private repositories, and
+                looks at pull requests only every five minutes.{' '}
+                <a href={gh.installUrl} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                  Install It
+                </a>
+              </span>
+            </p>
+          )}
+          {settings.enabled && ready && <Watching data={d} syncing={sync.isPending} onSync={() => sync.mutate()} />}
+          {settings.enabled && ready && <PullRequests projectId={projectId} previews={d.previews} />}
         </div>
       )}
       <ConfirmDialog
@@ -125,6 +155,131 @@ export function PreviewsSection({ projectId, environments }: { projectId: string
   )
 }
 
+/** What previews need before they can be turned on, as steps to take in order. */
+function Setup({
+  projectId,
+  data,
+  githubReady,
+  hasRepo,
+  loading,
+}: {
+  projectId: string
+  data: ProjectPreviews
+  githubReady: boolean
+  hasRepo: boolean
+  loading: boolean
+}) {
+  const navigate = useNavigate()
+  const owner = useIsOwner()
+  const base = data.base
+  const connectable = data.apps.filter((a) => a.source !== 'repo')
+  const openSource = (serviceId: string) =>
+    void navigate({
+      to: '/projects/$projectId',
+      params: { projectId },
+      search: { env: base?.id, service: serviceId, tab: 'settings', section: 'source' },
+    })
+  return (
+    <section className="rounded-[18px] bg-surface-2/60 px-5 py-4" aria-label="What previews need">
+      <p className="text-[14.5px] font-medium">Previews need two things</p>
+      <ol className="mt-3 flex flex-col gap-4">
+        <Step
+          done={githubReady}
+          pending={loading}
+          title="GitHub connected"
+          text={
+            githubReady
+              ? 'Servera can read pull requests and clone their branches.'
+              : 'The GitHub App lets Servera see pull requests, clone their branches and show the preview on each one.'
+          }
+          action={
+            !githubReady &&
+            (owner ? (
+              <Button size="sm" onClick={() => void navigate({ to: '/settings', hash: 'github' })}>
+                Connect GitHub
+              </Button>
+            ) : (
+              <span className="text-[12.5px] text-fg-subtle">Ask the installation's owner (Settings → GitHub).</span>
+            ))
+          }
+        />
+        <Step
+          done={hasRepo}
+          title={`A service in ${base?.name ?? 'the base environment'} built from a repository`}
+          text={
+            hasRepo
+              ? `Pull requests to ${data.repos.join(', ')} get previews.`
+              : connectable.length > 0
+                ? "A pull request's branch runs in place of the branch this service builds. Connect one to its repository:"
+                : 'The project has no app yet: add one from a GitHub repository, then come back.'
+          }
+        >
+          {!hasRepo && connectable.length > 0 && (
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {connectable.map((a) => (
+                <li key={a.id} className="flex items-center gap-3 text-[13px]">
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="font-medium">{a.name}</span>
+                    <span className="text-fg-subtle"> · {a.source === 'image' ? 'runs an image' : 'no source yet'}</span>
+                  </span>
+                  <Button size="sm" onClick={() => openSource(a.id)}>
+                    Connect Repository
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!hasRepo && connectable.length === 0 && (
+            <Button
+              size="sm"
+              className="mt-2"
+              onClick={() => void navigate({ to: '/projects/$projectId', params: { projectId }, search: { env: base?.id } })}
+            >
+              Open the Project
+            </Button>
+          )}
+        </Step>
+      </ol>
+    </section>
+  )
+}
+
+function Step({
+  done,
+  pending,
+  title,
+  text,
+  action,
+  children,
+}: {
+  done: boolean
+  pending?: boolean
+  title: string
+  text: string
+  action?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <li className="flex items-start gap-3">
+      {done ? (
+        <CircleCheck className="mt-0.5 size-[18px] shrink-0 text-success" aria-label="Done" />
+      ) : (
+        <Circle className={`mt-0.5 size-[18px] shrink-0 text-fg-subtle ${pending ? 'animate-pulse' : ''}`} aria-label="To do" />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className={`text-[13.5px] font-medium ${done ? 'text-fg-muted' : ''}`}>{title}</p>
+            <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-subtle">{text}</p>
+          </div>
+          {action}
+        </div>
+        {children}
+      </div>
+    </li>
+  )
+}
+
 /** Which repositories are watched, and how GitHub's news reaches Servera. */
 function Watching({ data, syncing, onSync }: { data: ProjectPreviews; syncing: boolean; onSync: () => void }) {
   const how = data.github.webhooks && data.github.token
@@ -132,7 +287,7 @@ function Watching({ data, syncing, onSync }: { data: ProjectPreviews; syncing: b
     : data.github.token
       ? 'Servera looks every minute: GitHub cannot reach this installation to tell it.'
       : data.github.app
-        ? "Servera looks every five minutes: the GitHub App is not installed on this repository's account, and without it GitHub allows 60 requests an hour."
+        ? 'Servera looks every five minutes (see above).'
         : 'Servera looks every five minutes: without the GitHub App (Settings → GitHub), GitHub allows 60 requests an hour.'
   return (
     <div className="flex items-start gap-3 px-1">
