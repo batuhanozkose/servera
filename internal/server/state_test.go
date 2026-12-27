@@ -1,6 +1,10 @@
 package server
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
 
 // Every mix of what serves, what ended last and what is on its way, and the one answer to it.
 func TestServiceState(t *testing.T) {
@@ -53,5 +57,35 @@ func TestFirstSentence(t *testing.T) {
 		if got := firstSentence(in); got != want {
 			t.Errorf("firstSentence(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The card of a project draws it as it opens: a service that is only in another environment is not on it, and a
+// volume hangs only under the one that has it there.
+func TestCardDrawsTheOpeningEnvironment(t *testing.T) {
+	project, production, staging := uuid.New(), uuid.New(), uuid.New()
+	both, only, bare := uuid.New(), uuid.New(), uuid.New()
+	list := map[uuid.UUID][]ServicePreview{project: {
+		{ID: both, Volume: true, Volumes: []VolumePreview{{EnvironmentID: staging}}},
+		{ID: only, Volume: true, Volumes: []VolumePreview{{EnvironmentID: staging}}},
+		{ID: bare},
+	}}
+	envs := map[uuid.UUID][]EnvironmentSummary{project: {{ID: staging}, {ID: production}}}
+	in := func(service, environment uuid.UUID, is string) instanceState {
+		return instanceState{ProjectID: project, ServiceID: service, EnvironmentID: environment, State: ServiceState{Is: is}}
+	}
+	withStates(list, envs, []instanceState{in(both, staging, isDown), in(only, staging, isOnline), in(both, production, isOnline)}, map[uuid.UUID]uuid.UUID{project: production})
+	got := list[project]
+	if got[0].Elsewhere || got[0].State.Is != isOnline || got[0].Volume {
+		t.Errorf("in both: %+v, want it drawn as in production, without staging's volume", got[0])
+	}
+	if !got[1].Elsewhere || got[1].State.Is != isOnline || !got[1].Volume {
+		t.Errorf("only in staging: %+v, want it elsewhere", got[1])
+	}
+	if !got[2].Elsewhere {
+		t.Errorf("in none: %+v, want it elsewhere", got[2])
+	}
+	if e := envs[project]; e[0].Services != 2 || e[1].Services != 1 {
+		t.Errorf("counts %+v", e)
 	}
 }

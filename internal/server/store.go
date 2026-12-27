@@ -875,7 +875,9 @@ type ServicePreview struct {
 	// Where it stands on the project's canvas: the card draws the project as its canvas has it.
 	CanvasX float64 `json:"canvasX"`
 	CanvasY float64 `json:"canvasY"`
-	// Volume says that it keeps data on a volume, which hangs under its card.
+	// Elsewhere: it is not in the environment the project opens with, so the card leaves it out.
+	Elsewhere bool `json:"elsewhere,omitempty" description:"It is only in environments other than the one the project opens with, so the project's card does not draw it."`
+	// Volume says that it keeps data on a volume there, which hangs under its card.
 	Volume  bool            `json:"volume"`
 	Volumes []VolumePreview `json:"volumes,omitempty" description:"Its volumes in every environment, so that Search finds them by name."`
 }

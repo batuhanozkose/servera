@@ -157,7 +157,7 @@ function ProjectCard({ project: p, onAsk }: { project: ProjectListItem; onAsk: (
         style={stageStyle(lastStage() === p.id)}
         className="pane pointer-events-none relative z-[2] aspect-[1.7] overflow-hidden transition-[box-shadow] duration-surface group-hover:shadow-[inset_0_0_0_1.5px_var(--border-strong)]"
       >
-        <ProjectMap projectId={p.id} services={p.preview ?? []} connections={p.connections} />
+        <ProjectMap projectId={p.id} services={(p.preview ?? []).filter((s) => !s.elsewhere)} connections={p.connections} />
       </div>
       <div className="pointer-events-none relative z-[2] flex h-11 items-center gap-2.5 px-1 pt-1.5">
         {p.logo && <ProjectLogo logo={p.logo} />}

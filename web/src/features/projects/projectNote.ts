@@ -22,11 +22,13 @@ const BUSY = ['queued', 'building', 'deploying', 'waiting', 'moving']
 export function projectNote(p: Pick<ProjectListItem, 'environments' | 'preview'>): ProjectNote {
   // A pull request's preview is listed, never counted for its project.
   const envs = (p.environments ?? []).filter((e) => !e.preview)
-  const services = p.preview ?? []
+  const services = (p.preview ?? []).filter((s) => !s.elsewhere)
+  // As the server has it: a project opens with production, else with its oldest environment.
+  const opening = envs.find((e) => e.name.toLowerCase() === 'production') ?? envs[0]
   const worst = [...envs].sort((a, b) => b.failing - a.failing || b.deploying - a.deploying)[0]
-  const at = worst && (worst.failing || worst.deploying) ? worst : envs[0]
+  const at = worst && (worst.failing || worst.deploying) ? worst : opening
   if (!at || at.services === 0) return { tone: 'neutral', label: 'Empty', whole: 'Empty' }
-  const drawn = at === envs[0]
+  const drawn = at === opening
   const where = drawn ? '' : ` in ${at.name}`
   /** "api is down", or how many are, when it is not one that the card shows. */
   const which = (n: number, states: string[], does: string) => {

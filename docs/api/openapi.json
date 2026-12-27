@@ -33821,6 +33821,10 @@
             "format": "double",
             "type": "number"
           },
+          "elsewhere": {
+            "description": "It is only in environments other than the one the project opens with, so the project's card does not draw it.",
+            "type": "boolean"
+          },
           "icon": {
             "type": "string"
           },

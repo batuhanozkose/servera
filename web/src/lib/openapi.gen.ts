@@ -9920,6 +9920,8 @@ export interface components {
             canvasX: number;
             /** Format: double */
             canvasY: number;
+            /** @description It is only in environments other than the one the project opens with, so the project's card does not draw it. */
+            elsewhere?: boolean;
             icon: string;
             /** Format: uuid */
             id: string;

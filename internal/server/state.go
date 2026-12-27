@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -230,7 +231,8 @@ func (s *Store) openingEnvironments(ctx context.Context) map[uuid.UUID]uuid.UUID
 }
 
 // withStates says how each service and each environment of the projects page is. A service shows how
-// it is in the environment its project opens with, or in the oldest one that has it.
+// it is in the environment its project opens with, or in the oldest one that has it, and then the card, which
+// draws the project as it opens, leaves it out.
 func withStates(services map[uuid.UUID][]ServicePreview, envs map[uuid.UUID][]EnvironmentSummary, states []instanceState, opening map[uuid.UUID]uuid.UUID) {
 	shown := map[uuid.UUID]instanceState{}
 	byEnv := map[uuid.UUID]*EnvironmentSummary{}
@@ -259,9 +261,13 @@ func withStates(services map[uuid.UUID][]ServicePreview, envs map[uuid.UUID][]En
 			e.LastFailed++
 		}
 	}
-	for _, list := range services {
+	for project, list := range services {
 		for i := range list {
 			n, ok := shown[list[i].ID]
+			list[i].Elsewhere = !ok || n.EnvironmentID != opening[project]
+			if !list[i].Elsewhere {
+				list[i].Volume = slices.ContainsFunc(list[i].Volumes, func(v VolumePreview) bool { return v.EnvironmentID == n.EnvironmentID })
+			}
 			if !ok {
 				list[i].State = ServiceState{Is: isNone}
 				continue
