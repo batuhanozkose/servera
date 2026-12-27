@@ -31,7 +31,10 @@ success was only a line in a log.
    apps (optional), copy every database once more, apply each domain's Cloudflare plan (as reviewed:
    the plans' hashes must match), wait for the certificates, turn Cloudflare's proxy back on where it
    was. It runs on the server, so closing the browser does not stop it, and every step is recorded
-   for the panel and the audit log.
+   for the panel and the audit log. One press starts the job of every environment that is still on
+   Railway (since 2026-12-27): people think of a project as moved or not, and one that was moved with
+   an environment left behind looked finished. The jobs stay separate, so one that fails puts back
+   only its own environment, and the move is not offered as finished while one is left.
 5. **Pausing is the default.** Stopping the Railway apps (`deploymentStop`, the deployments kept to
    `deploymentRedeploy` later) means nothing written on Railway after the last copy is lost, for a
    minute or two of downtime. It is a choice in the confirmation, and not preselected when some

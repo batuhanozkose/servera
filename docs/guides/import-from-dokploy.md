@@ -98,6 +98,9 @@ It starts off when a domain has to be changed by hand, as the site would be down
   written on Dokploy since the last copy stays there.
 - Turn off automatic deploys on Dokploy: a push would start the app there again.
 
+With several environments, each is switched by itself, as each needs a command of its own. The steps on the map lead
+to the ones that are left.
+
 A project without a domain of its own has no switch: copy its data instead.
 
 ### Copy the data

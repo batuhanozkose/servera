@@ -20,6 +20,7 @@ SEED = {
     "rec-2": {"id": "rec-2", "type": "TXT", "name": "api.example.com", "content": "railway-verify=abc123", "proxied": False, "ttl": 1},
     "rec-3": {"id": "rec-3", "type": "A", "name": "www.example.com", "content": "66.33.22.11", "proxied": False, "ttl": 1},
     "rec-4": {"id": "rec-4", "type": "MX", "name": "example.com", "content": "mail.example.com", "proxied": False, "ttl": 1},
+    "rec-5": {"id": "rec-5", "type": "CNAME", "name": "staging.example.com", "content": "def456.up.railway.app", "proxied": True, "ttl": 1},
 }
 state = {"records": copy.deepcopy(SEED), "next": 100}
 ADDRESS = {"A", "AAAA", "CNAME"}

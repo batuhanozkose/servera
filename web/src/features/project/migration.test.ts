@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CanvasService, Cutover, CutoverPlan, MigrationCopy, MigrationEnv, ServiceState } from '@/lib/types'
-import { about, canMoveBack, copyingNow, health, lastCopyTook, leftByHand, missing, pausesAtFirst, puttingBack, readMove, replaced, reviewed, startedEmpty, switchSteps, withoutProxy } from './migration'
+import type { CanvasService, Cutover, CutoverPlan, Migration, MigrationCopy, MigrationEnv, ServiceState } from '@/lib/types'
+import { about, canMoveBack, canSwitch, copyingNow, health, lastCopyTook, leftByHand, missing, othersLeft, pausesAtFirst, puttingBack, readMove, replaced, reviewed, startedEmpty, stepsOfAll, switchSteps, together, withOthers, withoutProxy } from './migration'
 
 const service = (id: string, is: ServiceState['is'] = 'online', o: { doing?: ServiceState['doing']; lastFailed?: boolean; domains?: Array<[string, string]>; volumes?: string[] } = {}) =>
   ({
@@ -295,6 +295,49 @@ describe('the steps of a move', () => {
   })
 })
 
+describe('a move of several environments', () => {
+  const copies = [copy('db')]
+  const domain = (state: string): Array<[string, string]> => [['dev.example.test', state]]
+  const dev = (o: Partial<MigrationEnv> = {}) => env({ environmentId: 'dev', name: 'development', copies, ...o })
+  const move = (...environments: MigrationEnv[]) => ({ source: 'railway', environments }) as unknown as Migration
+  const prod = env({ copies, cutover: cutover('switched') })
+  const here = (web: Array<[string, string]>, is: ServiceState['is'] = 'online') => [{ id: 'env', name: 'production', services: [service('web', 'online', { domains: HERE }), service('db')] }, { id: 'dev', name: 'dev', services: [service('web', is, { domains: web }), service('db')] }]
+  const left = (o: Partial<MigrationEnv> = {}, web = domain('elsewhere')) => othersLeft(move(prod, dev(o)), 'env', here(web))
+  const steps = (others: ReturnType<typeof left>, e = prod) => {
+    const m = withOthers(readMove(e, here([])[0].services)!, others)
+    return `${m.now.title} ${m.done}/${m.steps.length}${m.tone ? ` ${m.tone}` : ''}`
+  }
+
+  it('is not at its end while another environment still leads away', () => {
+    expect(steps(left())).toBe('Switch dev 4/6')
+    expect(steps([...left(), ...left()])).toBe('Switch the other environments 4/6')
+    expect(steps(left({ cutover: cutover('running') }))).toBe('Switch dev 4/6 warning')
+    expect(steps(left({ cutover: cutover('failed') }))).toBe('Switch dev 4/6 danger')
+    expect(steps(left({ cutover: cutover('switched') }, domain('live')))).toBe('Finish the move 4/5')
+    // Before that, the one in view has its own steps.
+    expect(steps(left(), env({ copies: [] }))).toBe('Copy the data 1/5')
+  })
+
+  it('leaves out what is here already, however that came about, and what is gone', () => {
+    expect(left({}, domain('live'))).toEqual([])
+    expect(othersLeft(move(prod, dev()), 'env', here([]).slice(0, 1))).toEqual([])
+    expect(left()[0]).toMatchObject({ name: 'dev', state: 'left', leads: true, elsewhere: ['dev.example.test'], unwell: [] })
+    expect(othersLeft(move(prod, dev()), 'env', here(domain('elsewhere'), 'down'))[0].unwell).toEqual(['web'])
+  })
+
+  it('waits for records that a person changes', () => {
+    const byHand = cutover('switched', { domains: [{ domainId: 'dev.example.test', hostname: 'dev.example.test', mode: 'manual', proxy: false, switched: false }] })
+    expect(left({ cutover: byHand })[0].state).toBe('records')
+    expect(left({ cutover: byHand }, domain('live'))).toEqual([])
+  })
+
+  it('switches only what does not run, is done or left something behind', () => {
+    const can = (co?: Cutover) => canSwitch(env({ cutover: co }))
+    expect([can(), can(cutover('moved-back')), can(cutover('failed'))]).toEqual([true, true, true])
+    expect([can(cutover('running')), can(cutover('switched')), can(cutover('moving-back')), can(cutover('failed', { stopped: ['d'] }))]).toEqual([false, false, false, false])
+  })
+})
+
 describe('the command that is out', () => {
   const made = { madeAt: '2026-12-22T10:20:00.5Z' }
   const out = (madeAt?: string) => ({ command: madeAt && { madeAt, expiresAt: '2026-12-22T11:45:00Z' } }) as MigrationEnv
@@ -361,6 +404,25 @@ describe('the plan of a switch', () => {
   it('has nothing to pause without apps, and nothing to say of domains that are here', () => {
     expect(steps(plan({ apps: [], domains: [domain('d', 'here')] }))).toEqual([['copy', 'db, with a backup of what is here first']])
     expect(steps(plan({ apps: [], databases: [], domains: [domain('c', 'manual')] }))).toEqual([['hand', 'c']])
+  })
+
+  it('is one plan for several environments', () => {
+    const both = together([plan(), plan({ environment: 'development', apps: ['web', 'worker'], domains: [domain('dev.a', 'cloudflare', true)] })])!
+    expect(steps(both).map(([id]) => id)).toEqual(['pause', 'copy', 'dns', 'certificate', 'proxy'])
+    expect(both.apps).toEqual(['web', 'worker'])
+    expect(steps(both)[2]).toEqual(['dns', 'a,dev.a'])
+    expect(together([])).toBeUndefined()
+  })
+
+  it('says which of several environments it pauses', () => {
+    const note = (...parts: Parameters<typeof stepsOfAll>[0]) => stepsOfAll(parts, undefined).find((s) => s.id === 'pause')?.note
+    const [production, staging] = [plan(), plan({ databases: [] })]
+    expect(note({ name: 'production', plan: production, pause: true }, { name: 'staging', plan: production, pause: true })).toBe('Down for about 2 minutes, so that nothing written there is lost')
+    expect(note({ name: 'production', plan: production, pause: true }, { name: 'staging', plan: staging, pause: false })).toBe('Only production: down for about 2 minutes, so that nothing written there is lost')
+    expect(note({ name: 'production', plan: production, pause: true }, { name: 'staging', plan: plan({ domains: [domain('c', 'manual')] }), pause: false })).toBe(
+      'Only production: down for about 2 minutes, so that nothing written there is lost. What is written in staging meanwhile is left behind',
+    )
+    expect(stepsOfAll([], undefined)).toEqual([])
   })
 
   it('sends back the records that were reviewed', () => {

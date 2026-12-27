@@ -11,7 +11,8 @@
 #   5. once switched, copying again and a second cutover are refused
 #   6. Move Back restores the proxied record and starts the app on Railway again
 #   7. a cutover whose last copy fails puts everything back: the app runs on Railway again, DNS untouched
-#   8. a stale plan is refused; finishing drops the token
+#   8. both environments switch side by side, as one press of Switch in the dashboard starts them
+#   9. a stale plan is refused; finishing drops the token
 #
 # Usage: scripts/migration-test.sh
 set -euo pipefail
@@ -30,7 +31,7 @@ fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 api() { curl -sS --fail-with-body -b "$JAR" -c "$JAR" -X "$1" "$URL/api/v1$2" -H "Content-Type: application/json" -H "Origin: $URL" ${3:+-d "$3"}; }
 status() { curl -s -o "$WORK/body" -w '%{http_code}' -b "$JAR" -X "$1" "$URL/api/v1$2" -H "Content-Type: application/json" -H "Origin: $URL" ${3:+-d "$3"}; }
-json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+json() { python3 -c "import sys,json; d=json.load(sys.stdin); env=lambda n: next(e for e in d['environments'] if e['name']==n); print($1)"; }
 expect() { [ "$2" = "$3" ] && ok "$1" || fail "$1: got '$2', want '$3'"; }
 railway() { docker exec servera-test-railway wget -qO- http://127.0.0.1:8080/_state; }
 records() { # NAME → "TYPE content proxied" lines, sorted
@@ -85,14 +86,14 @@ sleep 2
 source_sql "CREATE TABLE orders(id int primary key, total int); INSERT INTO orders SELECT g, g * 10 FROM generate_series(1, 1234) g;"
 wait_server
 # Only the stand-in for Cloudflare knows the domain, and the cutover waits until the name leads here.
-docker exec -u 0 servera-server sh -c 'echo "203.0.113.10 api.example.com" >> /etc/hosts'
+docker exec -u 0 servera-server sh -c 'echo "203.0.113.10 api.example.com staging.example.com" >> /etc/hosts'
 api POST /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
 api PUT /settings/cloudflare '{"token":"good-token"}' >/dev/null
 ok "ready"
 
 step "Preview: the domains"
 PLAN=$(api POST /import/railway/plan '{"token":"fake","projectId":"proj-shop"}')
-expect "the custom domain is listed" "$(echo "$PLAN" | json '",".join(x["hostname"]+"@"+x["service"] for x in d["domains"])')" "api.example.com@shop"
+expect "the custom domains are listed" "$(echo "$PLAN" | json '",".join(x["hostname"]+"@"+x["service"] for x in d["domains"])')" "api.example.com@shop,staging.example.com@shop"
 expect "Cloudflare can switch it" "$(echo "$PLAN" | json 'd["domains"][0]["cloudflare"]')" "True"
 
 step "Import, copy and verify"
@@ -100,9 +101,9 @@ RES=$(api POST /import/railway '{"token":"fake","projectId":"proj-shop","copyDat
 P=$(echo "$RES" | json 'd["project"]["id"]')
 ENV=$(echo "$RES" | json 'd["environment"]["id"]')
 expect "the move is kept, with the token" "$(migration | json 'd["hasToken"] and d["railwayProjectName"]')" "Shop"
-wait_for "the copy did not finish" '[c["state"] for e in d["environments"] for c in e["copies"]] == ["done"]' 300
-expect "verified: the same rows on both sides" "$(migration | json '[(c["name"],c["source"],c["target"]) for c in d["environments"][0]["copies"][0]["counts"]]')" "[('public.orders', 1234, 1234)]"
-expect "the temporary TCP proxy was opened and closed" "$(railway | json '(d["patches"], d["proxy"])')" "(2, False)"
+wait_for "the copy did not finish" '[c["state"] for e in d["environments"] for c in e["copies"]] == ["done", "done"]' 300
+expect "verified: the same rows on both sides" "$(migration | json '[(c["name"],c["source"],c["target"]) for c in env("production")["copies"][0]["counts"]]')" "[('public.orders', 1234, 1234)]"
+expect "a temporary TCP proxy was opened and closed for each environment" "$(railway | json '(d["patches"], d["proxy"])')" "(4, [])"
 
 step "Cutover plan"
 CP=$(api GET "/projects/$P/migration/cutover?environment=$ENV")
@@ -116,11 +117,11 @@ expect "and nothing was paused" "$(railway | json 'd["stopped"]')" "[]"
 step "Cutover"
 source_sql "INSERT INTO orders SELECT g, g * 10 FROM generate_series(1235, 1300) g;" # written on Railway since the first copy
 api POST "/projects/$P/migration/cutover?environment=$ENV" "{\"pause\":true,\"hashes\":{\"$DOM\":\"$HASH\"}}" >/dev/null
-wait_for "the cutover did not finish" 'd["environments"][0]["cutover"]["state"] in ("switched", "failed")' 300
-expect "switched" "$(migration | json 'd["environments"][0]["cutover"]["state"]')" "switched"
-expect "every step done" "$(migration | json '",".join(s["id"]+":"+s["state"] for s in d["environments"][0]["cutover"]["steps"])')" "pause:done,copy:done,dns:done,certificate:done,proxy:done"
+wait_for "the cutover did not finish" 'env("production")["cutover"]["state"] in ("switched", "failed")' 300
+expect "switched" "$(migration | json 'env("production")["cutover"]["state"]')" "switched"
+expect "every step done" "$(migration | json '",".join(s["id"]+":"+s["state"] for s in env("production")["cutover"]["steps"])')" "pause:done,copy:done,dns:done,certificate:done,proxy:done"
 expect "the app was paused on Railway" "$(railway | json 'd["stopped"]')" "['dep-web']"
-expect "the rows written since came along" "$(migration | json 'd["environments"][0]["copies"][0]["counts"][0]["target"]')" "1300"
+expect "the rows written since came along" "$(migration | json 'env("production")["copies"][0]["counts"][0]["target"]')" "1300"
 expect "DNS points here, proxied again, TXT kept" "$(records api.example.com)" "A 203.0.113.10 proxied|TXT railway-verify=abc123 dns-only"
 
 step "Once switched"
@@ -129,8 +130,8 @@ expect "a second cutover is refused" "$(api GET "/projects/$P/migration/cutover?
 
 step "Move Back"
 api POST "/projects/$P/migration/move-back?environment=$ENV" '{}' >/dev/null
-wait_for "Move Back did not finish" 'd["environments"][0]["cutover"]["state"] in ("moved-back", "failed")' 120
-expect "moved back" "$(migration | json 'd["environments"][0]["cutover"]["state"]')" "moved-back"
+wait_for "Move Back did not finish" 'env("production")["cutover"]["state"] in ("moved-back", "failed")' 120
+expect "moved back" "$(migration | json 'env("production")["cutover"]["state"]')" "moved-back"
 expect "the proxied CNAME to Railway is back" "$(records api.example.com)" "CNAME abc123.up.railway.app proxied|TXT railway-verify=abc123 dns-only"
 expect "the app runs on Railway again" "$(railway | json '(d["stopped"], d["redeployed"])')" "([], ['dep-web'])"
 expect "copying is allowed again" "$(api GET "/projects/$P/migration/cutover?environment=$ENV" | json 'd.get("blocker", "")')" ""
@@ -139,11 +140,25 @@ step "A cutover that fails"
 source_sql "ALTER USER postgres PASSWORD 'changed-on-railway'" # the last copy cannot log in
 HASH=$(api GET "/projects/$P/migration/cutover?environment=$ENV" | json 'd["domains"][0]["plan"]["hash"]')
 api POST "/projects/$P/migration/cutover?environment=$ENV" "{\"pause\":true,\"hashes\":{\"$DOM\":\"$HASH\"}}" >/dev/null
-wait_for "the cutover did not end" 'd["environments"][0]["cutover"]["state"] in ("switched", "failed")' 300
-expect "failed at the copy, later steps skipped" "$(migration | json '",".join(s["id"]+":"+s["state"] for s in d["environments"][0]["cutover"]["steps"])')" "pause:done,copy:failed,dns:skipped,certificate:skipped,proxy:skipped"
-expect "it says everything was put back" "$(migration | json 'd["environments"][0]["cutover"]["error"].startswith("Everything was put back")')" "True"
+wait_for "the cutover did not end" 'env("production")["cutover"]["state"] in ("switched", "failed")' 300
+expect "failed at the copy, later steps skipped" "$(migration | json '",".join(s["id"]+":"+s["state"] for s in env("production")["cutover"]["steps"])')" "pause:done,copy:failed,dns:skipped,certificate:skipped,proxy:skipped"
+expect "it says everything was put back" "$(migration | json 'env("production")["cutover"]["error"].startswith("Everything was put back")')" "True"
 expect "the app runs on Railway again" "$(railway | json '(d["stopped"], d["redeployed"])')" "([], ['dep-web', 'dep-web'])"
 expect "DNS was not touched" "$(records api.example.com)" "CNAME abc123.up.railway.app proxied|TXT railway-verify=abc123 dns-only"
+
+step "Both environments at once"
+source_sql "ALTER USER postgres PASSWORD 'shop-secret'"
+STAGING=$(migration | json 'env("staging")["environmentId"]')
+for E in "$ENV" "$STAGING"; do
+  HASHES=$(api GET "/projects/$P/migration/cutover?environment=$E" | json 'json.dumps({x["domainId"]: x["plan"]["hash"] for x in d["domains"]})')
+  api POST "/projects/$P/migration/cutover?environment=$E" "{\"pause\":true,\"hashes\":$HASHES}" >/dev/null
+done
+wait_for "the cutovers did not end" 'all(e["cutover"]["state"] in ("switched", "failed") for e in d["environments"])' 300
+expect "both switched" "$(migration | json '[env(n)["cutover"]["state"] for n in ("production", "staging")]')" "['switched', 'switched']"
+expect "each paused its own app" "$(railway | json 'sorted(d["stopped"])')" "['dep-web', 'dep-web-staging']"
+expect "each copied its own data" "$(migration | json '[e["copies"][0]["counts"][0]["target"] for e in d["environments"]]')" "[1300, 1300]"
+expect "production points here, proxied" "$(records api.example.com)" "A 203.0.113.10 proxied|TXT railway-verify=abc123 dns-only"
+expect "and staging" "$(records staging.example.com)" "A 203.0.113.10 proxied"
 
 step "Finish"
 api POST "/projects/$P/migration/finish" >/dev/null

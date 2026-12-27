@@ -9,7 +9,7 @@ import type { CanvasService, Cutover, CutoverPlan, Migration, MigrationCopy, Mig
  * from how things are, none is ticked by hand.
  */
 
-type StepId = 'import' | 'data' | 'services' | 'switch' | 'finish'
+type StepId = 'import' | 'data' | 'services' | 'switch' | 'others' | 'finish'
 
 export interface Step {
   id: StepId
@@ -29,6 +29,8 @@ export interface Moving {
   data: Copying[]
   /** A command for Dokploy's server is out, and more is to come of it. */
   waiting: boolean
+  /** Nothing of this environment is left to lead here. */
+  over: boolean
 }
 
 /** Where the panel remembers, per project, whether it is open. */
@@ -201,9 +203,61 @@ export function readMove(env: MigrationEnv, services: CanvasService[], now = Dat
     data: dbs.some((d) => d.state === 'failed') ? 'danger' : waiting || dbs.some((d) => d.state === 'running') ? 'warning' : undefined,
     services: well.broken ? 'danger' : well.busy ? 'warning' : undefined,
     switch: failed && !co.cancelled ? 'danger' : acting ? 'warning' : undefined,
+    others: undefined,
     finish: undefined,
   } as const
-  return { steps, now: current, done: at, tone: tone[current.id], data: dbs, waiting }
+  return { steps, now: current, done: at, tone: tone[current.id], data: dbs, waiting, over: list.find((s) => s.id === 'switch')?.done ?? true }
+}
+
+/** Another environment of the same move, where something still leads to where it comes from. */
+export interface Other {
+  id: string
+  name: string
+  env: MigrationEnv
+  state: 'left' | 'acting' | 'failed' | 'records'
+  /** Its own domains whose visitors still go there. */
+  elsewhere: string[]
+  /** It has domains of its own: without any there is nobody to lead. */
+  leads: boolean
+  /** Services that do not answer here yet. */
+  unwell: string[]
+}
+
+/** The environments beside the one in view that are not switched yet, each read with its own services. One that is deleted here is left out. */
+export function othersLeft(m: Migration, inView: string, all: Array<{ id: string; name: string; services?: CanvasService[] }>, now = Date.now()): Other[] {
+  return m.environments.flatMap((env): Other[] => {
+    const here = all.find((e) => e.id === env.environmentId)
+    if (!here?.services || here.id === inView) return []
+    const move = readMove(env, here.services, now, m.source)
+    if (!move || move.over) return []
+    const co = env.cutover
+    const domains = customDomains(env, here.services)
+    return [
+      {
+        id: here.id,
+        name: here.name,
+        env,
+        state: co?.state === 'running' || co?.state === 'moving-back' ? 'acting' : co?.state === 'switched' ? 'records' : co?.state === 'failed' && !co.cancelled ? 'failed' : 'left',
+        elsewhere: domains.flatMap((d) => (d.here ? [] : [d.hostname])),
+        leads: domains.length > 0,
+        unwell: moved(env, here.services).flatMap((s) => (isWell(s) ? [] : [s.service.name])),
+      },
+    ]
+  })
+}
+
+/** A switch may begin: none runs or is done, and none that failed left something to move back. */
+export const canSwitch = (env: MigrationEnv) => {
+  const co = env.cutover
+  return !co || co.state === 'moved-back' || (co.state === 'failed' && !canMoveBack(co))
+}
+
+/** The move is not over with the environment in view: before it is finished, the others are switched too. */
+export function withOthers(move: Moving, others: Other[]): Moving {
+  if (move.now.id !== 'finish' || others.length === 0) return move
+  const now: Step = { id: 'others', title: others.length > 1 ? 'Switch the other environments' : `Switch ${others[0].name}`, state: 'now' }
+  const tone = others.some((o) => o.state === 'failed') ? 'danger' : others.some((o) => o.state === 'acting') ? 'warning' : undefined
+  return { ...move, now, tone, steps: move.steps.flatMap((s): Step[] => (s.id === 'finish' ? [now, { ...s, state: 'later' }] : [s])) }
 }
 
 const ITEMS = { postgres: ['row', 'table'], mysql: ['row', 'table'], mongo: ['document', 'collection'], redis: ['key'] }
@@ -305,6 +359,28 @@ export function switchSteps(plan: CutoverPlan, pause: boolean, copyTook: number 
   }
   if (byHand.length > 0) steps.push({ id: 'hand', title: steps.length > 0 ? 'Then change these records yourself' : 'Change these records yourself', domains: byHand })
   return steps
+}
+
+/** What a switch of several environments does: the same steps, for all of them at once. */
+export function together(plans: CutoverPlan[]): CutoverPlan | undefined {
+  if (plans.length < 2) return plans[0]
+  const all = (of: (p: CutoverPlan) => string[] | undefined) => [...new Set(plans.flatMap((p) => of(p) ?? []))]
+  return { ...plans[0], apps: all((p) => p.apps), databases: all((p) => p.databases), global: all((p) => p.global), domains: plans.flatMap((p) => p.domains), copied: plans.every((p) => p.copied) }
+}
+
+/** The steps of a switch of several environments. Each pauses its own apps, or does not. */
+export function stepsOfAll(parts: { name: string; plan: CutoverPlan; pause: boolean }[], copyTook: number | undefined, copy = true): SwitchStep[] {
+  const plan = together(parts.map((p) => p.plan))
+  if (!plan) return []
+  const paused = parts.filter((p) => p.pause)
+  const steps = switchSteps(plan, paused.length > 0, copyTook, copy)
+  const others = parts.filter((p) => !p.pause && p.plan.apps.length > 0)
+  if (paused.length === 0 || others.length === 0) return steps
+  // Only some: then it is said which, and what that means for the rest.
+  const note = switchSteps(together(paused.map((p) => p.plan))!, true, copyTook, copy).find((s) => s.id === 'pause')!.note!
+  const losing = others.filter((p) => copy && p.plan.databases.length > 0).map((p) => p.name)
+  const left = losing.length > 0 ? `. What is written in ${names(losing)} meanwhile is left behind` : ''
+  return steps.map((s) => (s.id === 'pause' ? { ...s, note: `Only ${names(paused.map((p) => p.name))}: ${note[0].toLowerCase()}${note.slice(1)}${left}` } : s))
 }
 
 /** The records a person reviewed, by domain: the server refuses when Cloudflare has others by now. */

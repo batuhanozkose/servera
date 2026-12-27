@@ -176,7 +176,8 @@ A dot is green, red (something is broken now, or an agent waits for an answer), 
 ### Projects
 
 The page is its projects, and nothing else. Each is a grey pane that shows its **map**: the project
-seen from afar, its services where they stand and the lines between them. A project is recognised by
+seen from afar, as it opens: its services where they stand and the lines between them, without those that
+are only in another environment. A project is recognised by
 its shape before its name is read. Under the pane stands one line: the name and the one dot that
 carries colour, with a word only when there is something to say ("Down", "Deploying", "2 of 6
 online"); the dot is green only when everything runs. The name has the room, and the word leaves first.
@@ -460,7 +461,9 @@ data has a row of its own, with **Put Back…** and **Finish…**.
 
 Until the move is finished, a pill at the map's top left says how far it is ("Moving from Railway 3 of
 5") and opens into the steps, each read from the real state and never ticked by hand. **Switch…** shows
-everything that will happen before anything does, and **Move Back…** undoes it. From Dokploy it waits for one
+everything that will happen before anything does, and **Move Back…** undoes it. One switch moves every
+environment, each with a toggle to leave it for later, and while one is left the steps lead there, not to
+the end. From Dokploy it waits for one
 command, which can be shown again until it runs; **Cancel** is no error and is not shown as one.
 ([Railway](../guides/import-from-railway.md#moving-from-railway-step-by-step),
 [Dokploy](../guides/import-from-dokploy.md#switch))

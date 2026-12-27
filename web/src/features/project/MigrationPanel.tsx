@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftRight, ArrowUpRight, Check, ChevronDown, ChevronRight, DatabaseZap, Ellipsis, ExternalLink, SquareTerminal } from 'lucide-react'
 import { Fragment, useId, useRef, useState, type ReactNode } from 'react'
@@ -14,13 +14,13 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { domainHref, domainState } from '@/lib/domainState'
 import { duration, relativeTime } from '@/lib/format'
-import { keys, useMigration } from '@/lib/queries'
+import { canvasQuery, keys, useMigration, useProject } from '@/lib/queries'
 import type { CanvasService, Environment, Migration, MigrationEnv, UUID } from '@/lib/types'
 import { useNow } from '@/lib/useNow'
 import { CommandDialog, Others, SwitchCommandDialog } from './CommandDialog'
-import { canMoveBack, copyingNow, customDomains, envOf, health, leftByHand, missing, puttingBack, readMove, rememberStepsOpen, startedEmpty, stepsOpen, withoutProxy, type Moving, type Step } from './migration'
+import { canMoveBack, canSwitch, copyingNow, customDomains, envOf, health, leftByHand, missing, othersLeft, puttingBack, readMove, rememberStepsOpen, startedEmpty, stepsOpen, withOthers, withoutProxy, type Moving, type Other, type Step } from './migration'
 import { CopyQuestion, FinishQuestion, MoveBackQuestion } from './MoveQuestions'
-import { SwitchDialog } from './SwitchDialog'
+import { SwitchDialog, type Target } from './SwitchDialog'
 import { useCopyData, useMoveChange, useMoveRights } from './useMove'
 
 interface Props {
@@ -38,14 +38,27 @@ export function MigrationPanel(props: Props) {
   const m = useMigration(props.projectId).data
   const env = envOf(m, props.environment.id)
   useNow(env?.command ? 30_000 : null) // a command is waited for only so long
+  const others = useOthers(m, props.environment)
   const move = env && readMove(env, props.services, undefined, m?.source)
   if (!m || m.finishedAt || !env || !move) return null
-  return <Steps key={props.projectId} {...props} m={m} env={env} move={move} />
+  // "Finish the move" is not said before the others are known.
+  if (!others && move.now.id === 'finish') return null
+  return <Steps key={props.projectId} {...props} m={m} env={env} move={withOthers(move, others ?? [])} others={others ?? []} />
 }
 
-type Asking = 'switch' | 'run' | 'copy' | 'again' | 'back' | 'finish'
+/** The other environments of the move that still have to be switched; undefined until they are read. */
+function useOthers(m: Migration | null | undefined, inView: Environment): Other[] | undefined {
+  const several = !!m && !m.finishedAt && m.environments.length > 1
+  const project = useProject(several ? inView.projectId : '')
+  const all = several ? (project.data?.environments ?? []).filter((e) => e.id !== inView.id && envOf(m, e.id)) : []
+  const read = useQueries({ queries: all.map((e) => ({ ...canvasQuery(e.projectId, e.id), refetchInterval: 10_000 })) })
+  if (project.isLoading || read.some((r) => r.isLoading)) return undefined
+  return several ? othersLeft(m, inView.id, all.map((e, i) => ({ id: e.id, name: e.name, services: read[i].data?.services }))) : []
+}
 
-function Steps({ projectId, environment, services, onSelect, m, env, move }: Props & { m: Migration; env: MigrationEnv; move: Moving }) {
+type Asking = 'switch' | 'others' | 'run' | 'copy' | 'again' | 'back' | 'finish'
+
+function Steps({ projectId, environment, services, onSelect, m, env, move, others }: Props & { m: Migration; env: MigrationEnv; move: Moving; others: Other[] }) {
   const [open, setOpen] = useState(() => stepsOpen(projectId))
   const [asking, setAsking] = useState<Asking>()
   const list = useId()
@@ -94,6 +107,13 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
   const empty = dokploy ? startedEmpty(env, services) : []
   const there = m.source === 'railway' ? `https://railway.com/project/${encodeURIComponent(m.sourceProjectId)}/settings` : m.sourceUrl!
 
+  // One switch moves every environment that is not here yet. From Dokploy each needs a command of its own on the server.
+  const along: Target[] = dokploy ? [] : others.filter((o) => canSwitch(o.env))
+  const inView: Target = { id: environment.id, name: environment.name, env, leads: domains.length > 0 }
+  const free = asking === 'others' ? along : [...(canSwitch(env) ? [inView] : []), ...(inView.leads ? along : [])]
+  // With none left, the plan of the one in view says what stands in the way.
+  const targets = free.length > 0 ? free : [inView]
+
   const details: Record<Step['id'], ReactNode> = {
     import: null,
     data: <Data projectId={projectId} m={m} env={env} move={move} onSelect={onSelect} onAsk={ask('copy')} onStarted={started} />,
@@ -125,6 +145,26 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
         onCancelled={started}
       />
     ),
+    others: (
+      <>
+        <ProxyOff env={env} environment={environment} services={services} />
+        <OthersLeft projectId={projectId} others={others} />
+        {rights.switches && (along.length > 0 || canMoveBack(co)) && (
+          <Actions>
+            {along.length > 0 && (
+              <Button size="sm" variant="primary" onClick={ask('others')}>
+                {along.some((o) => o.leads) ? 'Switch…' : 'Copy…'}
+              </Button>
+            )}
+            {canMoveBack(co) && (
+              <Button size="sm" onClick={ask('back')}>
+                Move Back…
+              </Button>
+            )}
+          </Actions>
+        )}
+      </>
+    ),
     finish: (
       <>
         <ProxyOff env={env} environment={environment} services={services} />
@@ -152,8 +192,8 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
 
   // What else can be done with the move, whichever step it is at.
   const menu = [
-    // Past a service that will not run, or data that will not copy.
-    rights.switches && domains.length > 0 && empty.length === 0 && steps.some((s) => s.id === 'switch' && s.state === 'later') && (
+    // Past a service that will not run, or data that will not copy. One that did not end well is moved back first.
+    rights.switches && canSwitch(env) && domains.length > 0 && empty.length === 0 && steps.some((s) => s.id === 'switch' && s.state === 'later') && (
       <MenuItem key="switch" icon={<ArrowLeftRight />} onSelect={ask('switch')}>
         Switch Now…
       </MenuItem>
@@ -247,7 +287,15 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
         </ol>
       </Unfold>
 
-      <SwitchDialog {...about} {...question('switch')} environment={environment} several={m.environments.length > 1} leads={domains.length > 0} onCommand={showCommand} />
+      <SwitchDialog
+        open={asking === 'switch' || asking === 'others'}
+        onOpenChange={(o) => !o && setAsking(undefined)}
+        projectId={projectId}
+        targets={targets}
+        several={m.environments.length > 1}
+        onDone={started}
+        onCommand={showCommand}
+      />
       <SwitchCommandDialog open={asking === 'run'} onOpenChange={(o) => !o && started()} env={env} command={command} />
       {dokploy ? (
         <>
@@ -258,7 +306,7 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
         <CopyQuestion {...about} {...question('copy')} />
       )}
       <MoveBackQuestion {...about} {...question('back')} />
-      <FinishQuestion {...about} {...question('finish')} elsewhere={domains.flatMap((d) => (d.here ? [] : [d.hostname]))} />
+      <FinishQuestion {...about} {...question('finish')} elsewhere={[...domains.flatMap((d) => (d.here ? [] : [d.hostname])), ...others.flatMap((o) => o.elsewhere)]} />
     </section>
   )
 }
@@ -572,6 +620,30 @@ function SwitchStep({ env, environment, services, from, projectId, empty, newCom
       )}
       {manages && !switches && empty.length === 0 && <p className="mt-2">An administrator of this Servera can switch</p>}
     </>
+  )
+}
+
+const standing = { left: 'Not switched', acting: 'Switching', failed: 'Failed', records: 'Records to change' }
+
+/** The other environments that are not here yet, each a way to its own steps. */
+function OthersLeft({ projectId, others }: { projectId: UUID; others: Other[] }) {
+  return (
+    <ul>
+      {others.map((o) => (
+        <li key={o.id}>
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId }}
+            search={{ env: o.id }}
+            className="-mx-1.5 flex min-h-7 items-center gap-3 rounded-xs px-1.5 transition-colors hover:bg-surface-2 pointer-coarse:min-h-10"
+          >
+            <span className="min-w-0 flex-1 truncate text-fg">{o.name}</span>
+            <span className={cn(o.state === 'failed' && 'text-danger')}>{o.env.cutover?.state === 'moving-back' ? 'Moving back' : standing[o.state]}</span>
+            <ChevronRight className="-ml-1.5 size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 

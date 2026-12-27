@@ -13,6 +13,20 @@ How to write an entry:
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
+## Unreleased
+
+### Fixed
+
+- **Switch moves every environment of an imported project.** It moved only the one in view, and nothing said that
+  the others still led to Railway. The dialog now lists them, so you can also leave one for later, and the steps on the
+  map lead to what is left before they offer to finish the move. From Dokploy, where each environment needs a command
+  of its own, they lead to the next one.
+- **A project's card shows the project as it opens.** Services that are only in another environment were drawn on it too.
+
+### Upgrade notes
+
+Nothing to do.
+
 ## v0.1.0-rc.58 (2026-12-27)
 
 ### Security

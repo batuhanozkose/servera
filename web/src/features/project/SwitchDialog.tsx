@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { DialogCancel, DialogContent, DialogFooter, DialogRoot } from '@/components/ui/Dialog'
@@ -14,19 +15,29 @@ import { TokenField } from '@/features/railway/TokenField'
 import { api, errorMessage, isApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { cloudflareQuery, keys } from '@/lib/queries'
-import type { CloudflareRecord, CutoverPlan, Environment, MigrationEnv, UUID } from '@/lib/types'
-import { lastCopyTook, pausesAtFirst, reviewed, switchSteps, type SwitchStep } from './migration'
+import { names } from '@/features/railway/whatComes'
+import type { CloudflareRecord, CutoverPlan, Migration, MigrationEnv, UUID } from '@/lib/types'
+import { lastCopyTook, pausesAtFirst, reviewed, stepsOfAll, together, type SwitchStep } from './migration'
+
+/** An environment that a switch can move. */
+export interface Target {
+  id: UUID
+  name: string
+  env: MigrationEnv
+  /** It leads visitors here. Without a domain there are none, and it brings the data once more. */
+  leads: boolean
+  /** Services that do not answer here yet: it is left out at first. */
+  unwell?: string[]
+}
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: UUID
-  environment: Environment
-  env: MigrationEnv
-  /** The move has other environments, each with a switch of its own. */
+  /** The environments it can move, the one in view first. */
+  targets: Target[]
+  /** The move has several environments, so one alone is named. */
   several: boolean
-  /** It leads visitors here. Without a domain there are none, and it brings the data once more. */
-  leads: boolean
   /** It runs from now on. */
   onDone: () => void
   /** It runs, and waits for the command of the copy. */
@@ -34,40 +45,83 @@ interface Props {
 }
 
 /**
- * The switch of one environment before it happens (ADR 0025): what will be done, in order, with every
- * record it changes. It runs on the server; the panel follows it.
+ * The switch before it happens (ADR 0025): what will be done, in order, with every record it changes, for
+ * all environments of the move that are not here yet. It runs on the server; the panel follows it.
  */
-export function SwitchDialog({ open, onOpenChange, several, ...rest }: Props) {
-  const where = several ? ` ${rest.environment.name}` : ''
+export function SwitchDialog({ open, onOpenChange, several, targets: now, ...rest }: Props) {
+  // What it has started is no longer among them, so they stand still while it works and while it leaves.
+  const [targets, setTargets] = useState(now)
+  const [working, setWorking] = useState(false)
+  if (open && !working && targets !== now) setTargets(now)
+  if (!open && working) setWorking(false)
+  const closed = useRef(!open)
+  useEffect(() => {
+    closed.current = !open
+  }, [open])
+  const where = several && targets.length === 1 ? ` ${targets[0].name}` : ''
+  const leads = targets.some((t) => t.leads)
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" title={rest.leads ? `Switch${where} to Servera` : `Copy${where ? `${where}’s` : ' the'} Data a Last Time`}>
-        <Plan {...rest} onCancel={() => onOpenChange(false)} />
+      <DialogContent size="lg" title={leads ? `Switch${where} to Servera` : `Copy${where ? `${where}’s` : ' the'} Data a Last Time`}>
+        <Plan {...rest} targets={targets} leads={leads} closed={closed} onWorking={setWorking} onCancel={() => onOpenChange(false)} />
       </DialogContent>
     </DialogRoot>
   )
 }
 
+type PlanProps = Omit<Props, 'open' | 'onOpenChange' | 'several'> & {
+  leads: boolean
+  /** The dialog was left: nothing new is started. */
+  closed: RefObject<boolean>
+  onWorking: (working: boolean) => void
+  onCancel: () => void
+}
+
 /** Mounted with each opening, so what was typed and chosen starts afresh. */
-function Plan({ projectId, environment, env, leads, onDone, onCommand, onCancel }: Omit<Props, 'open' | 'onOpenChange' | 'several'> & { onCancel: () => void }) {
+function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand, onCancel }: PlanProps) {
   const qc = useQueryClient()
-  const plan = useQuery({
-    queryKey: keys.cutoverPlan(projectId, environment.id),
-    queryFn: () => api.cutoverPlan(projectId, environment.id),
-    staleTime: 0,
-    gcTime: 0,
-    // What stands in the way ends by itself.
-    refetchInterval: (q) => (q.state.data?.blocker ? 3000 : false),
+  const read = useQueries({
+    queries: targets.map((t) => ({
+      queryKey: keys.cutoverPlan(projectId, t.id),
+      queryFn: () => api.cutoverPlan(projectId, t.id),
+      staleTime: 0,
+      gcTime: 0,
+      // What stands in the way ends by itself.
+      refetchInterval: (q: { state: { data?: CutoverPlan } }) => (q.state.data?.blocker ? 3000 : (false as const)),
+    })),
   })
-  const p = plan.data
+  const again = () => read.forEach((q) => void q.refetch())
+  const wrong = read.find((q) => q.isError)
+  const pending = read.some((q) => q.isPending)
+  // Which ones go is settled as each comes into the list: after that only a person turns one on, so nothing moves
+  // that was not looked at.
+  const [picked, setPicked] = useState<Record<UUID, boolean>>({})
+  const alone = targets.length === 1
+  const free = !pending && read.some((q) => !q.data?.blocker)
+  const settled = targets.flatMap((t, i): [UUID, boolean][] => {
+    if (!(t.id in picked)) return [[t.id, !t.unwell?.length]]
+    return !alone && free && picked[t.id] && read[i].data?.blocker ? [[t.id, false]] : []
+  })
+  if (settled.length > 0) setPicked({ ...picked, ...Object.fromEntries(settled) })
+  const going = targets.flatMap((t, i) => {
+    const plan = read[i].data
+    return plan && !plan.blocker && (alone || picked[t.id]) ? [{ ...t, plan }] : []
+  })
+  // Nothing can go while each of them has something in its way.
+  const blocker = !pending && read.every((q) => q.data?.blocker) ? read[0]?.data?.blocker : undefined
+  const p = pending ? undefined : together(going.map((g) => g.plan))
   const [chosen, setChosen] = useState<boolean>()
   const [token, setToken] = useState('')
   const [copy, setCopy] = useState(true)
+  const source = read[0]?.data?.source
   const dokploy = p?.source === 'dokploy'
-  const pause = !!p && p.apps.length > 0 && (chosen ?? pausesAtFirst(p, copy))
-  const steps = p ? switchSteps(p, pause, lastCopyTook(env, p.source), copy) : []
+  // Each environment starts with what is best for it.
+  const parts = going.map((g) => ({ ...g, pause: g.plan.apps.length > 0 && (chosen ?? pausesAtFirst(g.plan, copy)) }))
+  const pause = parts.some((g) => g.pause)
+  const took = going.flatMap((g) => lastCopyTook(g.env, g.plan.source) ?? [])
+  const steps = stepsOfAll(parts, took.length > 0 ? Math.max(...took) : undefined, copy)
   // What an earlier try could not start again needs the key too.
-  const needsToken = !!p && !p.hasToken && (pause || (dokploy ? !!env.cutover?.stopped.length : p.databases.length > 0))
+  const needsToken = !!p && !p.hasToken && (pause || (dokploy ? going.some((g) => g.env.cutover?.stopped.length) : p.databases.length > 0))
   const chooseCopy = (on: boolean) => {
     setCopy(on)
     // Without a copy a pause saves nothing, so it goes off too; it can still be turned on.
@@ -75,58 +129,102 @@ function Plan({ projectId, environment, env, leads, onDone, onCommand, onCancel 
   }
   const toggles = { pause: setChosen, ...(dokploy && p.copied && { copy: chooseCopy }) } as Partial<Record<SwitchStep['id'], (on: boolean) => void>>
 
+  // Each environment is a switch of its own. One that does not start leaves those before it running, and is named.
+  const [refused, setRefused] = useState<string>()
   const start = useMutation({
-    mutationFn: () => api.startCutover(projectId, environment.id, { pause, skipCopy: !copy || undefined, hashes: reviewed(p!), token: token.trim() || undefined }),
+    mutationFn: async () => {
+      let m: Migration | undefined
+      onWorking(true)
+      try {
+        for (const { id, name, plan, pause } of parts) {
+          if (closed.current) break
+          setRefused(targets.length > 1 ? name : undefined)
+          m = await api.startCutover(projectId, id, { pause, skipCopy: !copy || undefined, hashes: reviewed(plan), token: token.trim() || undefined })
+        }
+      } finally {
+        if (m) qc.setQueryData(keys.migration(projectId), m)
+      }
+    },
     // The dialog says a failure itself.
     meta: { silent: true },
-    onSuccess: (m) => {
-      qc.setQueryData(keys.migration(projectId), m)
+    onSuccess: () => {
+      if (closed.current) return
       if (steps.some((s) => s.id === 'command')) onCommand()
       else onDone()
     },
     onError: (e) => {
-      if (isApiError(e) && e.status === 409) void plan.refetch()
+      if (closed.current) return void toast.error(errorMessage(e))
+      onWorking(false)
+      if (isApiError(e) && e.status === 409) again()
     },
   })
+  // Under the records of several environments nobody would see it.
+  const alert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (start.error) alert.current?.scrollIntoView({ block: 'end' })
+  }, [start.error])
 
   return (
     <Form onSend={() => start.mutate()}>
-      {plan.isPending ? (
+      {wrong ? (
+        <ErrorState message={errorMessage(wrong.error)} onRetry={again} />
+      ) : pending ? (
         <SkeletonRows rows={4} />
-      ) : plan.isError ? (
-        <ErrorState message={errorMessage(plan.error)} onRetry={() => void plan.refetch()} />
-      ) : p?.blocker ? (
+      ) : blocker ? (
         <p role="status" className="text-body text-fg-muted">
-          {p.blocker}
+          {blocker}
         </p>
       ) : (
         <>
+          {targets.length > 1 && (
+            <ul className="pane mb-4 divide-y divide-border overflow-hidden">
+              {targets.map((t, i) => {
+                const blocked = read[i].data?.blocker
+                const why = blocked ?? note(t)
+                return (
+                  <li key={t.id} className="flex items-center gap-4 px-5 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-body font-medium">{t.name}</p>
+                      {why && <p className="mt-0.5 text-caption text-pretty text-fg-muted">{why}</p>}
+                    </div>
+                    <Switch checked={going.some((g) => g.id === t.id)} disabled={!!blocked} onChange={(on) => setPicked({ ...picked, [t.id]: on })} label={t.name} />
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {alone && note(targets[0]) && <p className="mb-4 text-body text-fg-muted">{note(targets[0])}</p>}
           {needsToken && (
             <div className="mb-6">
               <TokenField {...SOURCES[p.source].field} value={token} onChange={setToken} note={keyNote(p.source)} />
             </div>
           )}
-          <ol className="pane divide-y divide-border overflow-hidden">
-            {steps.map((s, i) => (
-              <StepRow key={s.id} n={i + 1} step={s} skipped={(s.id === 'pause' && !pause) || (s.id === 'copy' && !copy)} onToggle={toggles[s.id]} />
-            ))}
-          </ol>
+          {steps.length > 0 && (
+            <ol className="pane divide-y divide-border overflow-hidden">
+              {steps.map((s, i) => (
+                <StepRow key={s.id} n={i + 1} step={s} skipped={(s.id === 'pause' && !pause) || (s.id === 'copy' && !copy)} onToggle={toggles[s.id]} />
+              ))}
+            </ol>
+          )}
         </>
       )}
       {start.error && (
-        <p role="alert" className="mt-4 text-body text-danger">
+        <p ref={alert} role="alert" className="scroll-mb-32 mt-4 text-body text-danger">
+          {refused && `${refused}: `}
           {errorMessage(start.error)}
         </p>
       )}
-      <DialogFooter aside={steps.length > 0 && !p?.blocker && <p className="text-caption text-fg-muted">If it fails, {SOURCES[p!.source].name} goes on as before</p>}>
+      <DialogFooter aside={steps.length > 0 && !blocker && source && <p className="text-caption text-fg-muted">If it fails, {SOURCES[source].name} goes on as before</p>}>
         <DialogCancel onClick={onCancel} />
-        <Button type="submit" variant="primary" loading={start.isPending} disabled={!p || !!p.blocker}>
+        <Button type="submit" variant="primary" loading={start.isPending} disabled={going.length === 0 || !!wrong || pending}>
           {leads ? 'Switch' : pause ? 'Pause and Copy' : 'Copy'}
         </Button>
       </DialogFooter>
     </Form>
   )
 }
+
+const note = (t: Target) => (t.unwell?.length ? `${names(t.unwell)} ${t.unwell.length > 1 ? 'are' : 'is'} not online here` : undefined)
 
 function StepRow({ n, step, skipped, onToggle }: { n: number; step: SwitchStep; skipped: boolean; onToggle?: (on: boolean) => void }) {
   return (

@@ -36,9 +36,10 @@ changes DNS: Railway keeps serving the domains until you switch. After it:
 1. **Copy volume files** of apps by hand (see [What is not imported](#what-is-not-imported-the-plan-tells-you)).
 2. **Check** each service on its generated `*.<your base domain>` address.
 3. **Switch** in **Moving from Railway** on the project's map (below): the last copy and the DNS change
-   in one confirmed step, with Move Back.
+   of every environment in one confirmed step, with Move Back.
 4. Keep the Railway project until you have verified everything, then remove it on Railway and
-   **Finish** the move.
+   **Finish** the move. Do not push to its repositories in between: Railway's apps are only stopped and
+   stay connected to GitHub, so a push can start them there again.
 
 Over the API:
 
@@ -69,7 +70,9 @@ is to do:
    and copies once more, so nothing written there since the first copy is lost. With no database
    either, it is left out. Domains whose record you change yourself are listed here until they point
    to Servera.
-5. **Finish the move**: once everything works here, remove the project on Railway (the step links to
+5. **Switch the other environments**, only while one of them still leads to Railway: how each stands
+   (press it to open it), and **Switch…** for all of them.
+6. **Finish the move**: once everything works here, remove the project on Railway (the step links to
    it; Servera never deletes anything there) and **Finish…**, which drops the Railway token and
    takes the steps off the map.
 
@@ -78,6 +81,11 @@ replaces the data here, after a backup; not once the switch was made, as it woul
 written on Servera since), **Open on Railway**, and **Finish…** at any time.
 
 ### The switch
+
+One switch moves every environment that still leads to Railway. With several, **Switch…** starts with a
+list of them: turn one off to leave it on Railway for now, for example to try the switch with staging
+first. One whose services are not all online here starts off. Each is a switch of its own: when one
+fails, only that one goes back to Railway.
 
 **Switch…** shows what will happen before anything does, in order:
 
@@ -101,7 +109,7 @@ Each step is in the Activity Log.
 **Move Back…** after a switch restores the records Servera replaced and starts the Railway apps again.
 What was written on Servera since stays here; it is not copied back to Railway.
 
-Over the API: `GET /api/v1/projects/{id}/migration`, `GET|POST …/migration/cutover?environment=`
+Over the API, where each environment is asked for by itself: `GET /api/v1/projects/{id}/migration`, `GET|POST …/migration/cutover?environment=`
 (`{pause, hashes, token?}`), `POST …/migration/move-back?environment=`, `POST
 …/migration/copy?environment=` (`{serviceId?, token?}`), `POST …/migration/finish`, `DELETE
 …/migration/token`.

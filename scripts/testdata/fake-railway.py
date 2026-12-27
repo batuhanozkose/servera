@@ -4,8 +4,8 @@
 It answers the queries the importer makes (projects, project, environment config) with a project
 shaped like a real one: two environments that share one app (on different branches) and otherwise
 have services of their own. A second project, "Shop", is for the move: one app with a custom domain
-and a Postgres whose TCP proxy leads to SHOP_PG (host:port, a real database), with the calls the
-cutover makes (TCP proxies, a service's active deployments, stopping and redeploying them).
+and a Postgres whose TCP proxy leads to SHOP_PG (host:port, a real database), in production and in
+staging, with the calls the cutover makes (TCP proxies, a service's active deployments, stopping and redeploying them).
 GET /_state says what was called. All values are made up.
 
 Usage: fake-railway.py PORT
@@ -74,38 +74,46 @@ CONFIG = {
 }
 
 
-SHOP, SHOP_ENV = "proj-shop", "env-shop"
+SHOP, SHOP_ENV, SHOP_STAGING = "proj-shop", "env-shop", "env-shop-staging"
 SHOP_SERVICES = {"svc-shop-web": "shop", "svc-shop-pg": "Postgres"}
-SHOP_CONFIG = {
-    "sharedVariables": {},
-    "services": {
-        "svc-shop-web": {
-            "source": {"image": "traefik/whoami:v1.10"},
-            "networking": {
-                "customDomains": {"api.example.com": {"port": 80}},
-                "serviceDomains": {"shop-production.up.railway.app": {"port": 80}},
+
+
+def shop_config(domain, address):
+    return {
+        "sharedVariables": {},
+        "services": {
+            "svc-shop-web": {
+                "source": {"image": "traefik/whoami:v1.10"},
+                "networking": {"customDomains": {domain: {"port": 80}}, "serviceDomains": {address: {"port": 80}}},
+                "variables": {"DATABASE_URL": {"value": "${{Postgres.DATABASE_URL}}"}},
             },
-            "variables": {"DATABASE_URL": {"value": "${{Postgres.DATABASE_URL}}"}},
+            "svc-shop-pg": pg("shop-secret"),
         },
-        "svc-shop-pg": pg("shop-secret"),
-    },
+    }
+
+
+SHOP_CONFIG = {
+    SHOP_ENV: shop_config("api.example.com", "shop-production.up.railway.app"),
+    SHOP_STAGING: shop_config("staging.example.com", "shop-staging.up.railway.app"),
 }
-STATE = {"proxy": False, "patches": 0, "stopped": [], "redeployed": []}
+DEPLOYMENTS = {SHOP_ENV: "dep-web", SHOP_STAGING: "dep-web-staging"}
+STATE = {"proxy": [], "patches": 0, "stopped": [], "redeployed": []}  # proxy: the environments with one
 
 
 def shop(q, var):
+    env = var.get("e")
     if "tcpProxies" in q:
         host, port = os.environ.get("SHOP_PG", "host.docker.internal:55432").split(":")
-        on = STATE["proxy"] and var.get("s") == "svc-shop-pg"
+        on = env in STATE["proxy"] and var.get("s") == "svc-shop-pg"
         return {"tcpProxies": [{"applicationPort": 5432, "domain": host, "proxyPort": int(port), "deletedAt": None}] if on else []}
     if "environmentPatchCommit" in q:
         STATE["patches"] += 1
         proxies = var["p"]["services"]["svc-shop-pg"]["networking"]["tcpProxies"]
-        STATE["proxy"] = proxies["5432"] is not None
+        STATE["proxy"] = [e for e in STATE["proxy"] if e != env] + ([env] if proxies["5432"] is not None else [])
         return {"environmentPatchCommit": "commit"}
     if "serviceInstance(" in q:
-        running = var["s"] == "svc-shop-web" and "dep-web" not in STATE["stopped"]
-        return {"serviceInstance": {"activeDeployments": [{"id": "dep-web", "status": "SUCCESS"}] if running else []}}
+        running = var["s"] == "svc-shop-web" and DEPLOYMENTS[env] not in STATE["stopped"]
+        return {"serviceInstance": {"activeDeployments": [{"id": DEPLOYMENTS[env], "status": "SUCCESS"}] if running else []}}
     if "deploymentStop" in q:
         STATE["stopped"].append(var["id"])
         return {"deploymentStop": True}
@@ -133,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         q, var = body["query"], body.get("variables") or {}
         envs = {"edges": [{"node": {"id": DEV, "name": "development"}}, {"node": {"id": PROD, "name": "production"}}]}
         svcs = {"edges": [{"node": {"id": k, "name": v, "icon": ""}} for k, v in SERVICES.items()]}
-        shop_envs = {"edges": [{"node": {"id": SHOP_ENV, "name": "production"}}]}
+        shop_envs = {"edges": [{"node": {"id": SHOP_STAGING, "name": "staging"}}, {"node": {"id": SHOP_ENV, "name": "production"}}]}
         shop_svcs = {"edges": [{"node": {"id": k, "name": v, "icon": ""}} for k, v in SHOP_SERVICES.items()]}
         if "projects" in q:
             data = {"projects": {"edges": [
@@ -144,8 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             data = {"project": {"id": SHOP, "name": "Shop", "description": "", "environments": shop_envs, "services": shop_svcs}}
         elif "project(" in q:
             data = {"project": {"id": PROJECT, "name": "Webapp", "description": "", "environments": envs, "services": svcs}}
-        elif "environment(" in q and var.get("id") == SHOP_ENV:
-            data = {"environment": {"config": SHOP_CONFIG}}
+        elif "environment(" in q and var.get("id") in SHOP_CONFIG:
+            data = {"environment": {"config": SHOP_CONFIG[var["id"]]}}
         elif "environment(" in q:
             data = {"environment": {"config": CONFIG[var["id"]]}}
         else:
