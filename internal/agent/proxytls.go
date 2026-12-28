@@ -330,7 +330,7 @@ func (p *tlsProxy) mysql(ctx context.Context, c net.Conn) error {
 	if _, err := c.Write(greet); err != nil {
 		return err
 	}
-	if !mysqlGreetingSSL(payload) || !p.canTLS() {
+	if !mysqlGreetingSSL(payload) {
 		// No TLS to offer (an error packet, or a server without TLS): pass through.
 		_ = c.SetDeadline(time.Time{})
 		_ = up.SetDeadline(time.Time{})
@@ -350,6 +350,12 @@ func (p *tlsProxy) mysql(ctx context.Context, c net.Conn) error {
 		// connection; its certificate is its own self-signed one, on the node's network.
 		if _, err := up.Write(pkt); err != nil {
 			return err
+		}
+		if !p.canTLS() { // no certificate yet: the client's TLS is with the database itself
+			_ = c.SetDeadline(time.Time{})
+			_ = up.SetDeadline(time.Time{})
+			pipeBoth(bufferedConn{c, br}, up)
+			return nil
 		}
 		tu := tls.Client(up, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint:gosec // the database's own certificate, on the node's network
 		if err := tu.Handshake(); err != nil {
