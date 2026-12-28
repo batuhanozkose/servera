@@ -74,7 +74,7 @@ export function ServerView({ node: n, servers, told, onAdd }: { node: ClusterNod
   const leads = names?.names.filter((v) => v.type !== 'AAAA').length
   // Visitors come in through it until the address has moved.
   const through = home?.address?.throughId === n.id
-  const space = useFreeSpace(n)
+  const space = useFreeSpace(n, contents.data?.disk?.freeable)
   const choose = (m: Measure | null) => {
     setChosen(m)
     setBy(m)
@@ -118,6 +118,7 @@ export function ServerView({ node: n, servers, told, onAdd }: { node: ClusterNod
             behind={behind}
             move={move}
             remove={remove}
+            space={space}
             onFreeSpace={free}
             onAdd={many ? undefined : onAdd}
             onRemoved={() => navigate({ to: '/servers' })}
@@ -214,9 +215,9 @@ function Wrong({
   if (!away && found.length === 0 && !paused) return null
   const mend = (t: Trouble): ReactNode => {
     if (t.id === 'disk' || t.id === 'disk-soon')
-      return (
+      return space.offer && (
         <Button size="sm" loading={space.pending} onClick={onFree}>
-          Free Up Space
+          {space.offer}
         </Button>
       )
     if (t.id === 'version')
@@ -262,6 +263,8 @@ function Wrong({
 }
 
 interface FreeSpace {
+  /** The button's words, with how much there is to free where the server says it; none when there is nothing. */
+  offer: string | undefined
   free: () => void
   pending: boolean
   /** What it just freed, in bytes: said for a moment. */
@@ -269,7 +272,7 @@ interface FreeSpace {
 }
 
 /** Removes at once what Servera removes by itself in time: old images, and volumes nobody can put back. */
-function useFreeSpace(n: ClusterNode): FreeSpace {
+function useFreeSpace(n: ClusterNode, freeable: number | undefined): FreeSpace {
   const qc = useQueryClient()
   const [said, say] = useFlash(8000)
   const run = useMutation({
@@ -285,7 +288,9 @@ function useFreeSpace(n: ClusterNode): FreeSpace {
       void qc.invalidateQueries({ queryKey: keys.nodeContents(n.id) })
     },
   })
-  return { free: () => run.mutate(), pending: run.isPending, freed: said ? run.data : undefined }
+  // It stands until it is done, also when the figure changes meanwhile.
+  const offer = freeable == null ? 'Free Up Space' : freeable > 0 ? `Free Up ${bytes(freeable)}` : run.isPending ? 'Free Up Space' : undefined
+  return { offer, free: () => run.mutate(), pending: run.isPending, freed: said ? run.data : undefined }
 }
 
 // ---- how full it is ---------------------------------------------------------------------------
@@ -441,10 +446,11 @@ const Named = ({ name, of }: { name: string; of?: string }) => (
 /** One of them; with `onFree` its space can be freed at once. */
 function TakerRow({ taker: t, space, onFree }: { taker: Taker; space?: FreeSpace; onFree?: () => void }) {
   const freed = space?.freed
+  const free = space?.offer ? onFree : undefined
   return (
     <Row
       to={t.to}
-      className={t.to || onFree ? undefined : inLine}
+      className={t.to || free ? undefined : inLine}
       lead={t.service ? <Mark of={t.service} /> : <Glyph other={t.other ?? 'volume'} />}
       title={<Named name={t.name} of={t.of} />}
       note={t.trouble?.text}
@@ -452,9 +458,9 @@ function TakerRow({ taker: t, space, onFree }: { taker: Taker; space?: FreeSpace
       value={freed != null ? <Done>{freed > 0 ? `${bytes(freed)} freed` : 'Nothing to free'}</Done> : <Figure taker={t} />}
     >
       {/* The answer takes its place while it stands: on a phone there is no room for both. */}
-      {onFree && freed == null && (
-        <Button size="sm" loading={space?.pending} onClick={onFree}>
-          Free Up Space
+      {free && freed == null && (
+        <Button size="sm" loading={space?.pending} onClick={free}>
+          {space?.offer}
         </Button>
       )}
     </Row>

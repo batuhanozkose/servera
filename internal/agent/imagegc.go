@@ -14,8 +14,8 @@ import (
 
 // Image garbage collection (ADR 0031). Every deploy of a built service leaves an image
 // (servera/<service>:<deployment>), and with several nodes a copy too; nothing removed them. The
-// control plane says which built images to keep; the rest go once they are old enough. Only images
-// Servera built are touched: registry images, Servera's own, and anything else on the node stay.
+// control plane says which built images to keep; the rest go once they are old enough. What was fetched
+// from a registry, and Servera's own images, are in imagesunused.go.
 
 // builtTag reports whether a tag is an image Servera built: servera/<uuid>:<uuid>.
 func builtTag(tag string) bool {
@@ -33,8 +33,9 @@ func builtTag(tag string) bool {
 }
 
 type gcCandidate struct {
-	tag  string
-	size int64
+	id, tag string
+	size    int64
+	own     int64 // what no other image has too
 }
 
 // removableImages picks the built tags not kept and older than minAge.
@@ -48,35 +49,74 @@ func removableImages(images []image.Summary, keep map[string]bool, minAge time.D
 				kept++
 				continue
 			}
-			out = append(out, gcCandidate{tag: tag, size: im.Size})
+			out = append(out, gcCandidate{id: im.ID, tag: tag, size: im.Size, own: im.Size - max(im.SharedSize, 0)})
 		}
 	}
 	return out, kept
 }
 
-// ImageGC removes the built images the control plane does not keep. An image a container uses,
-// running or stopped, is refused by Docker and stays.
+// ImageGC removes the built images the control plane does not keep, and the unused ones Servera fetched or
+// released (imagesunused.go). An image a container uses, running or stopped, is refused by Docker and stays.
+// A dry run removes nothing and says what would go.
 func (r *Runtime) ImageGC(ctx context.Context, req protocol.ImageGCRequest) (*protocol.ImageGCResult, error) {
-	list, err := r.docker.ImageList(ctx, client.ImageListOptions{Filters: client.Filters{}.Add("reference", "servera/*")})
+	opts := client.ImageListOptions{SharedSize: req.DryRun}
+	if req.Fetched == nil {
+		opts.Filters = client.Filters{}.Add("reference", "servera/*")
+	}
+	list, err := r.docker.ImageList(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Keep) == 0 {
-		// A control plane that keeps nothing more likely lost track than means it: never empty a
-		// node on that word. Images stay until a list names what to keep.
-		return &protocol.ImageGCResult{Removed: []string{}}, nil
+	used, err := r.usedImages(ctx)
+	if err != nil {
+		return nil, err
 	}
-	keep := map[string]bool{}
-	for _, k := range req.Keep {
-		keep[k] = true
+	var built []gcCandidate
+	res := &protocol.ImageGCResult{Removed: []string{}}
+	// A control plane that keeps nothing more likely lost track than means it: never empty a node on that
+	// word. Built images stay until a list names what to keep.
+	if len(req.Keep) > 0 {
+		keep := map[string]bool{}
+		for _, k := range req.Keep {
+			keep[k] = true
+		}
+		minAge := time.Duration(req.MinAgeSeconds) * time.Second
+		if minAge <= 0 {
+			minAge = time.Hour
+		}
+		built, res.Kept = removableImages(list.Items, keep, minAge, time.Now())
 	}
-	minAge := time.Duration(req.MinAgeSeconds) * time.Second
-	if minAge <= 0 {
-		minAge = time.Hour
+	var unused []unusedImage
+	if req.Fetched != nil {
+		unused = unusedImages(list.Items, used, req.Fetched, r.agentImage)
 	}
-	candidates, kept := removableImages(list.Items, keep, minAge, time.Now())
-	res := &protocol.ImageGCResult{Removed: []string{}, Kept: kept}
-	for _, c := range candidates {
+	if req.DryRun {
+		for _, c := range built {
+			if !used[c.id] {
+				res.Bytes += c.own
+			}
+		}
+		for _, im := range unused {
+			if r.images.justWanted(im.refs) {
+				continue
+			}
+			if im.ask != "" {
+				if r.images.isRefused(im.ask) {
+					continue
+				}
+				res.Ask = append(res.Ask, im.ask)
+			}
+			res.Bytes += im.size
+		}
+		return res, nil
+	}
+	if len(built)+len(unused) == 0 {
+		return res, nil
+	}
+
+	before := r.imagesSize(ctx)
+	var sum int64
+	for _, c := range built {
 		if ctx.Err() != nil {
 			break
 		}
@@ -87,11 +127,27 @@ func (r *Runtime) ImageGC(ctx context.Context, req protocol.ImageGCRequest) (*pr
 			continue
 		}
 		res.Removed = append(res.Removed, c.tag)
-		res.Bytes += c.size
+		sum += c.size
 	}
+	removed, kept := r.removeUnused(ctx, unused, req.Fetched.Auths())
+	res.Removed, res.Kept = append(res.Removed, removed...), res.Kept+kept
 	if len(res.Removed) > 0 {
+		// What the disk has more of: images share layers, and their sizes together say more than that.
+		res.Bytes = sum
+		if after := r.imagesSize(ctx); before >= 0 && after >= 0 {
+			res.Bytes = max(before-after, 0)
+		}
 		r.measureSoon()
 		r.log.Info("removed unused images", "count", len(res.Removed), "bytes", res.Bytes)
 	}
 	return res, nil
+}
+
+// imagesSize is what all images take on the disk, or -1 when Docker does not say.
+func (r *Runtime) imagesSize(ctx context.Context) int64 {
+	du, err := r.diskUsage(ctx, client.DiskUsageOptions{Images: true})
+	if err != nil {
+		return -1
+	}
+	return du.Images.TotalSize
 }

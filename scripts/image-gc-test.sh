@@ -8,6 +8,8 @@
 #   3. the last three, a cron service's image (no container runs it between runs) and images that are
 #      not Servera's builds stay
 #   4. the app still answers, and still moves to node 2 without a build
+#   5. of a service from a registry the image of its oldest deployment goes, and what somebody else pulled
+#      stays; going back to that deployment fetches it again (ADR 0140)
 set -euo pipefail
 
 URL=${SERVERA_URL:-http://servera.localhost}
@@ -40,7 +42,7 @@ api() {
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 step() { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 ok() { printf '\033[32m✔ %s\033[0m\n' "$*"; }
-fail() { printf '\033[31m✖ %s\033[0m\n' "$*"; exit 1; }
+fail() { printf '\033[31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
 dexec() { local n=$1; shift; if [ "$n" = node2 ]; then docker exec servera-node2 docker "$@"; else docker "$@"; fi; }
 has_image() { dexec "$1" image inspect "$2" >/dev/null 2>&1; }
 psql_cp() { docker exec servera-db psql -U servera -d servera -Atc "$1"; }
@@ -123,6 +125,8 @@ ok "a cron service whose image no container uses"
 
 step "2. Collecting removes the two oldest, on both nodes"
 sleep 2 # older than the minimum age
+# The deployment before may still be closing its container, and a container keeps its image.
+for _ in $(seq 1 60); do [ -z "$(docker ps -aq --filter "ancestor=${IMAGES[0]}" --filter "ancestor=${IMAGES[1]}")" ] && break; sleep 1; done
 OUT=$(api POST /system/image-gc)
 echo "$OUT" | python3 -c "import sys,json; [print('  %s: removed %d (%d MB), kept %d %s' % (o['node'], o['removed'], o['bytes']>>20, o['kept'], o.get('error',''))) for o in json.load(sys.stdin)]"
 for i in 0 1; do
@@ -151,5 +155,36 @@ api POST "/services/$APP/move?environment=$ENV" "{\"nodeId\":\"$N2\"}" >/dev/nul
 M=$(wait_active "$APP" "$ENV" "$PREV")
 api GET "/deployments/$M/logs?format=json" | json '"\n".join(l["line"] for l in d["lines"])' | grep "nothing to build" >/dev/null || fail "the move rebuilt the app"
 ok "answers with its last build; moved to node 2 from its kept copy"
+
+step "5. Images from a registry"
+docker pull -q traefik/whoami:v1.10.2 >/dev/null # somebody's own
+# A deleted project keeps its images while it can be put back: those of earlier runs are to be gone for good.
+psql_cp "update deletions set gone_at=now() where name like 'image gc %' and gone_at is null" >/dev/null
+WHO=$(api POST "/projects/$PID/services" '{"name":"who","variables":{"PORT":"8080","WHOAMI_PORT_NUMBER":"8080"},"source":{"type":"image","image":"traefik/whoami:v1.8.7"}}' | json 'd["id"]')
+api POST "/services/$WHO/move?environment=$ENV" "{\"nodeId\":\"$N1\"}" >/dev/null
+DEPS=(); PREV=""
+for v in v1.8.7 v1.9.0 v1.10.0 v1.10.4 v1.11.0; do
+  api GET "/services/$WHO/config?environment=$ENV" | python3 -c "
+import sys,json; c=json.load(sys.stdin); c=c.get('config',c); c['source']={'type':'image','image':'traefik/whoami:$v'}; print(json.dumps(c))" >"$WORK/cfg.json"
+  api PUT "/services/$WHO/config?environment=$ENV" "$(cat "$WORK/cfg.json")" >/dev/null
+  [ "$(latest "$WHO" "$ENV" | json 'd[0]["id"] if d else ""')" != "$PREV" ] || api POST "/services/$WHO/deployments?environment=$ENV" '{}' >/dev/null
+  PREV=$(wait_active "$WHO" "$ENV" "$PREV")
+  DEPS+=("$PREV")
+done
+FIRST=$(image_of "${DEPS[0]}")
+has_image local traefik/whoami:v1.8.7 || fail "node 1 lacks $FIRST"
+# What was asked for lately stays; only the agent's restart forgets that.
+"${COMPOSE[@]}" restart servera-agent >/dev/null 2>&1
+for _ in $(seq 1 60); do [ "$(api GET /nodes | json "sum(1 for n in d if n['name']=='local' and n['online'])")" = 1 ] && break; sleep 1; done
+api POST /system/image-gc | python3 -c "import sys,json; [print('  %s: removed %d (%d MB), kept %d %s' % (o['node'], o['removed'], o['bytes']>>20, o['kept'], o.get('error',''))) for o in json.load(sys.stdin)]"
+for v in v1.8.7 v1.9.0; do ! has_image local "traefik/whoami:$v" || fail "node 1 still has whoami $v"; done
+for v in v1.10.0 v1.10.4 v1.11.0; do has_image local "traefik/whoami:$v" || fail "node 1 lost whoami $v"; done
+has_image local traefik/whoami:v1.10.2 || fail "an image Servera never deployed was removed"
+ok "the two oldest went; the last three and somebody else's image are there"
+api POST "/deployments/${DEPS[0]}/redeploy" '{}' >/dev/null
+BACK=$(wait_active "$WHO" "$ENV" "$PREV")
+[ "$(image_of "$BACK")" = "$FIRST" ] || fail "going back runs $(image_of "$BACK"), not $FIRST"
+ok "going back to the first deployment fetched its image again"
+docker image rm traefik/whoami:v1.10.2 >/dev/null 2>&1 || true
 
 printf '\n\033[1;32mImage garbage collection works.\033[0m\n'

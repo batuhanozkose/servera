@@ -1449,13 +1449,36 @@ type ImageReceiveRequest struct {
 type ImageGCRequest struct {
 	Keep          []string `json:"keep"`
 	MinAgeSeconds int      `json:"minAgeSeconds"`
+	// Fetched has the unused images go too that Servera did not build (ADR 0140), and DryRun removes
+	// nothing and only says what would go. Both need FeatureUnusedImages.
+	Fetched *FetchedImages `json:"fetched,omitempty"`
+	DryRun  bool           `json:"dryRun,omitempty"`
+}
+
+// FetchedImages is what the control plane knows of the images its deployments ran and did not build.
+type FetchedImages struct {
+	Known []string `json:"known"` // the digests: only an image with one of them was brought by Servera
+	Keep  []string `json:"keep"`  // the references still needed
+	// Auth are the X-Registry-Auths to ask registries with (ImageGCResult.Ask), by "repository@digest".
+	// Never logged.
+	Auth map[string]string `json:"auth,omitempty"`
+}
+
+// Auths is f.Auth, also of a nil f.
+func (f *FetchedImages) Auths() map[string]string {
+	if f == nil {
+		return nil
+	}
+	return f.Auth
 }
 
 // ImageGCResult lists what was removed and how much space it held.
 type ImageGCResult struct {
 	Removed []string `json:"removed"`
-	Bytes   int64    `json:"bytes"`
+	Bytes   int64    `json:"bytes"` // freed; in a dry run, what would be at least
 	Kept    int      `json:"kept"`
+	// Ask are the images ("repository@digest") a dry run would ask their registries about before they go.
+	Ask []string `json:"ask,omitempty"`
 }
 
 // VolumeGCRequest names the Docker volumes (servera-vol-<id>) a node must remove. Only the names
@@ -1555,6 +1578,10 @@ const FeatureNetworkPrune = "network-prune"
 
 // FeatureImageGC: the agent removes built images the control plane no longer keeps (ADR 0031).
 const FeatureImageGC = "image-gc"
+
+// FeatureUnusedImages: the agent also removes unused images Servera fetched or released, and says beforehand
+// what would go (ImageGCRequest.Fetched and DryRun, ADR 0140).
+const FeatureUnusedImages = "unused-images"
 
 // FeatureVolumeGC: the agent removes the Docker volumes the control plane names (volume_gc).
 const FeatureVolumeGC = "volume-gc"

@@ -61,6 +61,8 @@ type Runtime struct {
 	rules map[string]appliedRules
 	// agentImage runs the address holders.
 	agentImage string
+	// images is what was asked for lately, so that no unused image goes that is just being used.
+	images imageUse
 	// upgradeRegistry is Config.UpgradeRegistry.
 	upgradeRegistry string
 	// supervised are the workloads Docker must not restart on its own (ADR 0032): the agent starts
@@ -776,6 +778,7 @@ func (r *Runtime) ensureImage(ctx context.Context, ref string) error {
 
 // ensureImageAuth is ensureImage with the credentials of a private registry (ADR 0050).
 func (r *Runtime) ensureImageAuth(ctx context.Context, ref, auth string) error {
+	r.images.want(ctx, ref) // before the look: one that is just being removed is then fetched
 	if _, err := r.docker.ImageInspect(ctx, ref); err == nil {
 		return nil
 	}
@@ -815,11 +818,13 @@ func (r *Runtime) pullOwnImage(ctx context.Context, ref string) error {
 }
 
 func (r *Runtime) pullImageRetrying(ctx context.Context, ref, auth string, note func(string), transient func(error) bool) error {
+	r.images.want(ctx, ref)
 	for attempt := 0; ; attempt++ {
 		resp, err := r.docker.ImagePull(ctx, ref, client.ImagePullOptions{RegistryAuth: auth})
 		if err == nil {
 			err = resp.Wait(ctx)
 		}
+		r.images.want(ctx, ref)
 		if err == nil || ctx.Err() != nil || !transient(err) || attempt >= len(pullBackoff) {
 			return err
 		}

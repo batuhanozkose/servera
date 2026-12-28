@@ -142,7 +142,7 @@ list; each row says how much it takes and how much of the whole server that is.
   from 1 MB), **Images**, **Build cache**, **Servera's own data** and **Volumes of other software**.
   **Everything else** is logs, backups and the system.
 
-The disk is measured every five minutes and after **Free Up Space**, the rest every few seconds. A
+The disk is measured every five minutes and after **Free Up**, the rest every few seconds. A
 container that does not answer keeps the figures it had. A server whose agent is older than the
 dashboard lists its services and volumes only, until it is updated.
 
@@ -159,14 +159,24 @@ used, as without a limit. This needs cgroup v2, which current Linux systems have
 
 ## Disk: old images
 
-Every deploy of a service Servera builds leaves an image, and with several servers a copy on a
-second one. Every 6 hours each server removes the built images no longer needed: it keeps those of
-deployments that run or are on their way, anything younger than 24 hours
-(`SERVERA_IMAGE_GC_MIN_AGE`), and the last three deployments of each service that went live. An
-image a container uses, even a stopped one, is never removed; images pulled from registries and
-Servera's own images are not touched. **Free Up Space**, in a server's menu and beside its images, does it now, together with
-the [volumes nobody can put back](volumes.md#deleting-a-volume), and says how much came free
-(`POST /api/v1/system/image-gc` does it on every server; installation owner).
+Every 6 hours each server removes the images nothing needs any more:
+
+- **Images Servera built.** Every deploy leaves one, and with several servers a copy on a second one. It keeps those of
+  deployments that run or are on their way, anything younger than 24 hours (`SERVERA_IMAGE_GC_MIN_AGE`), and the last
+  three deployments of each service that went live.
+- **Images Servera fetched from a registry.** It keeps those of deployments that run or are on their way, of the last
+  three of each service that went live, and of what ran in the last three days.
+- **Servera's own images of earlier versions.** It keeps the version that runs and the one before it.
+
+What came from a registry goes only if the registry still gives it: going back to an older deployment then fetches its
+image again, and a server without internet keeps everything.
+
+An image a container uses, even a stopped one, is never removed. What you built, loaded or pulled on the server
+yourself stays, unless a service there ran the very same image ([ADR 0140](../adr/0140-unused-images.md)).
+
+**Free Up**, in a server's menu and beside its images, says how much there is to free and does it now, also with what
+ran in the last three days. The [volumes nobody can put back](volumes.md#deleting-a-volume) go with it. When there is
+nothing to free, it is not there (`POST /api/v1/system/image-gc` does it on every server; installation owner).
 
 ## Moving a service
 
@@ -342,7 +352,7 @@ scripts/image-copy-test.sh    # image copies, moves and drains without rebuildin
 scripts/build-server-test.sh  # built on one server, running on another; waiting, and a build server that is off
 scripts/replica-spread-test.sh  # replicas on both servers, by domain and private name, restart, drain
 scripts/node-loss-test.sh     # the second server loses power under load; what keeps answering, what moves
-scripts/image-gc-test.sh      # old built images removed on both servers; what must stay, stays
+scripts/image-gc-test.sh      # images nothing needs removed on both servers; what must stay, stays
 scripts/volume-gc-test.sh     # deleted volumes and moved copies removed a day later; live ones stay
 scripts/dev-node.sh down      # removes it
 NODE_NAME=node3 scripts/dev-node.sh up   # a third server, for automatic takeover (ADR 0033)

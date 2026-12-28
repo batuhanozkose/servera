@@ -60,6 +60,8 @@ type NodeDisk struct {
 	// System is Servera's own data; OtherVolumes the volumes Servera did not make.
 	System       int64 `json:"system"`
 	OtherVolumes int64 `json:"otherVolumes"`
+	// Freeable is missing from an agent that cannot say.
+	Freeable *int64 `json:"freeable,omitempty" description:"What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything."`
 }
 
 // NodeVolume is a volume kept on the server: it holds the server until it is moved away.
@@ -155,7 +157,7 @@ func (s *Server) nodeContents(ctx context.Context, nodeID uuid.UUID) (NodeConten
 		}
 		out.Services, out.Others, out.Containers = services, others, otherContainers(others, st)
 		if d := st.Disk; d != nil {
-			out.Disk = &NodeDisk{Images: d.Images, BuildCache: d.BuildCache, System: d.System, OtherVolumes: d.OtherVolumes}
+			out.Disk = &NodeDisk{Images: d.Images, BuildCache: d.BuildCache, System: d.System, OtherVolumes: d.OtherVolumes, Freeable: s.freeableOn(nodeID)}
 		}
 	}
 	vols, err := s.nodeVolumes(ctx, nodeID)

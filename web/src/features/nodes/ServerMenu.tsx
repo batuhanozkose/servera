@@ -30,6 +30,7 @@ export function ServerMenu({
   move,
   remove,
   servers,
+  space,
   onFreeSpace,
   onMoveHome,
   onAdd,
@@ -47,6 +48,7 @@ export function ServerMenu({
   move: DialogState<void>
   remove: DialogState<void>
   servers: ClusterNode[]
+  space: { offer: string | undefined; pending: boolean }
   onFreeSpace: () => void
   /** Offered on a server that Servera itself can move to. */
   onMoveHome?: () => void
@@ -82,9 +84,11 @@ export function ServerMenu({
               <MenuItem icon={<Info />} onSelect={details.show}>
                 Details
               </MenuItem>
-              <MenuItem icon={<BrushCleaning />} disabled={!n.online} onSelect={onFreeSpace}>
-                Free Up Space
-              </MenuItem>
+              {space.offer && (
+                <MenuItem icon={<BrushCleaning />} disabled={!n.online || space.pending} onSelect={onFreeSpace}>
+                  {space.offer}
+                </MenuItem>
+              )}
               {behind && (
                 <MenuItem icon={<CircleArrowUp />} onSelect={() => void navigate({ to: '/settings/$pane', params: { pane: 'updates' } })}>
                   Update…

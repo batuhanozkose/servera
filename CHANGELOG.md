@@ -19,6 +19,13 @@ How to write an entry:
 
 - **Settings → You says "Connect a Phone or Mac".** The code connects the Android app as well, which is on its way to
   Google Play, and Android phones and tablets have their own icons in the list.
+- **Servers clean up after updates and old images by themselves.** Every version of Servera that was replaced stayed on
+  the disk, and so did every image a service once ran from a registry: on a server with many updates that can be more
+  than half of its images. They now go every six hours with the images Servera built. The version before stays, and so
+  do each service's last three deployments and whatever you brought to the server yourself
+  ([guide](docs/guides/servers.md#disk-old-images)).
+- **Free Up Space says how much.** The button beside a server's images reads "Free Up 13 GB", and is there only when
+  there is something to free.
 
 ### Fixed
 

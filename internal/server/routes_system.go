@@ -24,7 +24,7 @@ var systemRoutes = []route{
 		Description: "Sets when Servera may update itself to patch releases of the series it runs, or turns that off. Requires a dashboard session or a paired app's token, and with a window the administrator's password.",
 		Request:     autoUpgradeRequest{}, Status: http.StatusNoContent, Handler: (*Server).putAutoUpgrade},
 	{Method: http.MethodPost, Path: "/system/image-gc", Access: accessInstanceAdmin, NoAsk: runsSchedule,
-		Description: "Removes unused built images from every node.",
+		Description: "Removes unused images from every node: those Servera built, those it fetched from registries that still give them, and its own of earlier versions.",
 		Response:    []ImageGCOutcome{}, Handler: (*Server).imageGCNow},
 	{Method: http.MethodPost, Path: "/system/volume-gc", Access: accessInstanceAdmin, NoAsk: runsSchedule,
 		Description: "Purges deleted volumes past the grace period.",

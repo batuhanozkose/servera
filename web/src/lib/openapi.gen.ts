@@ -4489,7 +4489,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Removes unused built images from every node. */
+        /** @description Removes unused images from every node: those Servera built, those it fetched from registries that still give them, and its own of earlier versions. */
         post: operations["imageGCNow"];
         delete?: never;
         options?: never;
@@ -8390,6 +8390,8 @@ export interface components {
         NodeDisk: {
             /** Format: int64 */
             buildCache: number;
+            /** @description What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything. */
+            freeable?: number;
             /** Format: int64 */
             images: number;
             /** Format: int64 */

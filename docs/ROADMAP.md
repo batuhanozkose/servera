@@ -402,7 +402,8 @@ Adding servers should mean a lost server does not take the apps down, not only m
   (`scripts/image-copy-test.sh`); ✅ replicas spread across nodes (`scripts/replica-spread-test.sh`);
   ✅ a silent node unrouted after 15 s and dropped after 45 s; ✅ a lost node's stateless services run
   again elsewhere from their image copy (`scripts/node-loss-test.sh`); ✅ image garbage collection
-  every 6 hours (`scripts/image-gc-test.sh`); ✅ where each replica runs, in the service panel;
+  every 6 hours (`scripts/image-gc-test.sh`), also of images from registries and Servera's
+  earlier versions ([ADR 0140](adr/0140-unused-images.md)); ✅ where each replica runs, in the service panel;
   ✅ deleted volumes and the copies moves leave removed a day later
   ([ADR 0039](adr/0039-removing-deleted-volumes.md), `scripts/volume-gc-test.sh`)
 - 🚧 **Step 2: highly available Postgres** ([ADR 0032](adr/0032-postgres-high-availability.md),

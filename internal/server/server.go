@@ -145,6 +145,7 @@ type Server struct {
 	hub            *Hub
 	live           liveFeed     // changes the dashboard follows (livechanges.go)
 	extensions     extensionHub // what waits for the extensions (extension_hub.go)
+	freeable       sync.Map     // of node ids, to what each could free (*freeableNow, imagegc.go)
 	telling        sync.Map     // people whose phones are being told of a question (approvals.go)
 	dnsTurns       sync.Map     // of domain ids, to the *sync.Mutex of its records in Cloudflare (cloudflare_api.go)
 	logFeed        logFeed
