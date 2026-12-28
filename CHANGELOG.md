@@ -13,12 +13,14 @@ How to write an entry:
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
-## Unreleased
+## v0.1.0-rc.59 (2026-12-28)
 
 ### Security
 
 - **BuildKit 0.35.2.** It fixes nine published vulnerabilities, among them ones that let a build step stop the builder
   (CVE-2026-147364) and a crafted request write files outside its directory (CVE-2026-147367, CVE-2026-147368).
+  Builds that run during the upgrade start over. A server without internet access needs the image
+  `moby/buildkit:v0.35.2` first ([how](docs/guides/installation.md#servers-without-internet-access-or-a-public-address)).
   Thanks to @EminCimen.
 
 ### Changed
@@ -42,12 +44,16 @@ How to write an entry:
 - **Set Up with Cloudflare turns the proxy back on.** Records that were behind Cloudflare's proxy were left as DNS only,
   and an app that answers only what comes through Cloudflare then refused its visitors. The proxy now goes back on by
   itself once the domain is live, as in a switch. This is also so from the CLI and MCP. If Cloudflare refuses, the
-  domain says why. A domain set up before this version stays as it is: **Turn On Cloudflare Proxy…** is in its menu.
+  domain says why. Servera looks at once whether visitors arrive through it, and turns it off again if they do not, as
+  with an SSL/TLS mode of Flexible. A domain set up before this version stays as it is: **Turn On Cloudflare Proxy…** is in its menu.
 - **A project's card shows the project as it opens.** Services that are only in another environment were drawn on it too.
+- **An upgrade fetches every image before it changes anything.** One that could not be fetched stopped it half way, and
+  Servera went back to the version before.
 
 ### Upgrade notes
 
-Nothing to do.
+- Nothing to do on a server with internet access. Without it, also load `moby/buildkit:v0.35.2` before the upgrade, which
+  names what is missing before it changes anything.
 
 ## v0.1.0-rc.58 (2026-12-27)
 
