@@ -4,7 +4,7 @@ our relay, sealed. It has no analytics and no ads. We do not track you, and we s
 <section>
 <h2>What this covers</h2>
 <div>
-<p>The Servera app for iPhone, iPad and Mac, the push relay at <code>relay.servera.build</code>, the free names from
+<p>The Servera app for iPhone, iPad, Mac and Android, the push relay at <code>relay.servera.build</code>, the free names from
 <code>names.servera.build</code> and this website.
 “We” are the maintainers of the open-source Servera project,
 <a href="https://github.com/servera-build">github.com/servera-build</a>.</p>
@@ -18,18 +18,18 @@ our relay, sealed. It has no analytics and no ads. We do not track you, and we s
 projects, services, logs, metrics and members travel between that installation and your device. We never
 receive them.</p>
 <p><b>What it keeps.</b> Each installation’s name and address, and the token that signs your device in, in the
-Keychain. The app’s own widgets share them, to show your installation’s status. Removing an installation in
+Keychain, on Android sealed with a key in the Android Keystore. The app’s own widgets share them, to show your installation’s status. Removing an installation in
 the app deletes them, and the installation can revoke the device at any time.</p>
-<p><b>Camera.</b> On iPhone and iPad, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent
+<p><b>Camera.</b> On a phone or tablet, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent
 anywhere.</p>
-<p><b>Face ID and Touch ID.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app
+<p><b>Face ID, Touch ID and your screen lock.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app
 only whether it matched.</p>
 <p><b>On a Mac.</b> Once a day the app asks GitHub whether there is a new version. If you choose Use This Mac, it
 downloads Ubuntu from its publisher and Servera from GitHub, and runs them on your Mac.</p>
 <p><b>The demo.</b> It runs on your device, from sample data that ships with the app, and makes no network
 requests.</p>
 <p><b>Crash reports.</b> The app contains no analytics, advertising or tracking code. If you choose in
-your device’s settings to share analytics with app developers, Apple may pass us anonymous crash reports.</p>
+your device’s settings to share analytics with app developers, Apple or Google may pass us anonymous crash reports.</p>
 </div>
 </section>
 
@@ -37,13 +37,17 @@ your device’s settings to share analytics with app developers, Apple may pass 
 <h2>Notifications</h2>
 <div>
 <p>They are off until you turn them on.</p>
-<p><b>What the relay keeps.</b> The app gets a push token from Apple and registers it with
-<code>relay.servera.build</code>. The relay stores that token, whether it belongs to a development or a released
+<p><b>What the relay keeps.</b> The app gets a push token from Apple, or on Android an
+installation id from Google’s Firebase, and registers it with
+<code>relay.servera.build</code>. The relay stores that token or id, whether it belongs to a development or a released
 build, and a fingerprint (a SHA-256 hash) of a random key it gives the app. That is all it keeps about you.</p>
 <p><b>What it can read.</b> Not the notifications: each is sealed on your installation with a key that only your
 device holds. The relay hands it to Apple’s push service, which delivers it under
-<a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>.</p>
-<p><b>Live Activities.</b> They follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot
+<a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>, or to Firebase Cloud Messaging, under
+<a href="https://policies.google.com/privacy">Google’s</a>.</p>
+<p><b>On Android.</b> The app asks Google for that id only when you turn notifications on, and gives it up when you turn
+the last ones off. It uses no other part of Firebase, and no Analytics.</p>
+<p><b>Live Activities.</b> On an iPhone they follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot
 be sealed. For these the relay passes on only the deploy’s stage (“Deploying” or “Failed”, for example) and when it
 started. The app puts the service’s name on them, on your device.</p>
 <p><b>When it forgets.</b> The relay does not keep the notifications it passes on. Turning notifications off, or

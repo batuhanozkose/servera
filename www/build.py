@@ -209,7 +209,7 @@ PUBLIC.mkdir(exist_ok=True)
 # The day the policy last said something else, by hand: a comma is no new policy.
 write("privacy/index.html", frame("privacy", "Privacy Policy · Servera", "What the Servera app, its push relay and this website do with your data.", f"""
 <main class="policy"><div class="head"><h1>Privacy.</h1></div>
-{fill((SRC / "privacy.html").read_text(), UPDATED="22 December 2026")}
+{fill((SRC / "privacy.html").read_text(), UPDATED="28 December 2026")}
 </main>"""))
 
 write("support/index.html", frame("support", "Support · Servera", "Help with Servera and the Servera app: the docs, the discussions, and where to report a problem.", f"""
