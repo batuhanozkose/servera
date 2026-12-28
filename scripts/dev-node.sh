@@ -106,7 +106,7 @@ up() {
   for _ in $(seq 1 60); do inner info >/dev/null 2>&1 && break; sleep 1; done
 
   echo "Loading images into $NODE_NAME"
-  for img in servera/agent:dev servera/edge:dev moby/buildkit:v0.35.1; do
+  for img in servera/agent:dev servera/edge:dev moby/buildkit:v0.35.2; do
     docker save "$img" | docker exec -i "$NODE" docker load -q >/dev/null
   done
   # Servera's PostgreSQL images (make pg-images): a database may be placed on node 2. Only the ones
@@ -139,7 +139,7 @@ up() {
   inner volume create servera-agent-data >/dev/null 2>&1 || true
   inner run -d --name servera-buildkit --network servera-build --restart unless-stopped --privileged \
     -v servera-buildkit-run:/run/buildkit \
-    moby/buildkit:v0.35.1 --addr unix:///run/buildkit/buildkitd.sock >/dev/null
+    moby/buildkit:v0.35.2 --addr unix:///run/buildkit/buildkitd.sock >/dev/null
   inner run -d --name servera-edge --network servera-system --restart unless-stopped -p "$EDGE_PORT" \
     -v /etc/servera-caddy.json:/etc/servera/caddy.json:ro -v servera-edge-admin:/run/servera-edge \
     servera/edge:dev caddy run --config /etc/servera/caddy.json --resume >/dev/null

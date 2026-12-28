@@ -134,7 +134,7 @@ services:
     networks: [servera-system]
 
   servera-buildkit:
-    image: moby/buildkit:v0.35.1
+    image: moby/buildkit:v0.35.2
     container_name: servera-buildkit
     restart: unless-stopped
     privileged: true

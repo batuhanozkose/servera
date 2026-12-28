@@ -56,7 +56,7 @@ func TestDockerSaysWhyItDidNotTakeTheImage(t *testing.T) {
 // The same with a real Docker whose disk is a few megabytes, and with a build that fills BuildKit's:
 //
 //	docker run -d --privileged --tmpfs /var/lib/docker:size=24m -p 127.0.0.1::2375 -e DOCKER_TLS_CERTDIR= docker:29-dind
-//	docker run -d --privileged -p 127.0.0.1::1234 moby/buildkit:v0.35.1 --addr tcp://0.0.0.0:1234
+//	docker run -d --privileged -p 127.0.0.1::1234 moby/buildkit:v0.35.2 --addr tcp://0.0.0.0:1234
 //	SERVERA_TEST_SMALL_DOCKER=tcp://127.0.0.1:… SERVERA_TEST_BUILDKIT=tcp://127.0.0.1:… go test -run FullDisk ./internal/agent
 func TestABuildOnAFullDisk(t *testing.T) {
 	small, buildkit := os.Getenv("SERVERA_TEST_SMALL_DOCKER"), os.Getenv("SERVERA_TEST_BUILDKIT")

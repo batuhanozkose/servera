@@ -62,7 +62,7 @@ services:
 
   servera-buildkit:
     <<: [*restart, *logging]
-    image: moby/buildkit:v0.35.1
+    image: moby/buildkit:v0.35.2
     container_name: servera-buildkit
     privileged: true
     # Reachable only through a unix socket shared with the agent, and on its own network: build
