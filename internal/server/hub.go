@@ -34,6 +34,8 @@ type Hub struct {
 	mu     sync.RWMutex
 	agents map[uuid.UUID]*agentConn
 	status map[uuid.UUID]protocol.NodeStatus // last status per node
+	// accepted are the deployments each node's last report was heard for (ownReport); a map is replaced, never changed.
+	accepted map[uuid.UUID]map[string]bool
 	// started is when this control plane started: workload addresses are only known once each
 	// node has reported since then.
 	started time.Time
@@ -185,7 +187,7 @@ type pendingRequest struct {
 }
 
 func newHub(s *Server) *Hub {
-	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, started: time.Now(),
+	return &Hub{srv: s, agents: map[uuid.UUID]*agentConn{}, status: map[uuid.UUID]protocol.NodeStatus{}, accepted: map[uuid.UUID]map[string]bool{}, started: time.Now(),
 		orphans: map[uuid.UUID]map[string]*orphanEntry{}, disconnectedAt: map[uuid.UUID]time.Time{}, lastHeard: map[uuid.UUID]time.Time{}}
 }
 
@@ -597,7 +599,6 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 			// Routes are built from these addresses: only ones of the node's own range count. Which
 			// deployments a report may change the state of is decided below, from their placement.
 			ownAddresses(st.Workloads, meshIndex)
-			before := h.reported(node.ID)
 			h.mu.Lock()
 			prev := addressSignature(h.status[node.ID])
 			h.status[node.ID] = st
@@ -609,7 +610,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 			capRaw, _ := json.Marshal(st.Capacity)
 			_ = h.srv.store.NodeSeen(ctx, node.ID, "online", "", "", capRaw)
 			mine := st
-			mine.Workloads = h.srv.ownWorkloads(ctx, node.ID, st.Workloads, before)
+			mine.Workloads = h.ownReport(ctx, node.ID, st.Workloads)
 			h.srv.onNodeStatus(node.ID, mine)
 		case protocol.TypeProgress:
 			var lines []protocol.LogLine
@@ -996,15 +997,25 @@ type placement struct {
 // reported is the deployments the node's last accepted report had. A replica moved to another
 // node keeps running, and serving, where it was until its replacement is up: the node goes on
 // reporting it, and must be heard, or its address leaves the routes too early. What a node may
-// report is what is placed on it now, or what it already ran.
+// report is what is placed on it now, or what it already ran. Never the report as it came: naming a
+// deployment twice would make it the node's.
 func (h *Hub) reported(node uuid.UUID) map[string]bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	out := map[string]bool{}
-	for _, w := range h.status[node].Workloads {
-		out[w.DeploymentID] = true
+	return h.accepted[node]
+}
+
+// ownReport keeps the workloads a node may report on, and remembers them for its next report.
+func (h *Hub) ownReport(ctx context.Context, node uuid.UUID, ws []protocol.WorkloadStatus) []protocol.WorkloadStatus {
+	own := h.srv.ownWorkloads(ctx, node, ws, h.reported(node))
+	accepted := make(map[string]bool, len(own))
+	for _, w := range own {
+		accepted[w.DeploymentID] = true
 	}
-	return out
+	h.mu.Lock()
+	h.accepted[node] = accepted
+	h.mu.Unlock()
+	return own
 }
 
 // placedOn returns the deployments named that exist, with their service and environment, and
@@ -1031,9 +1042,8 @@ func (s *Store) placedOn(ctx context.Context, node uuid.UUID, ids []uuid.UUID) (
 	return out, rows.Err()
 }
 
-// reportedPlacements looks up the deployments a report names; nil when the lookup failed, and the
-// report is then taken as it is rather than dropped, so a database hiccup does not blind the
-// control plane to its workloads.
+// reportedPlacements looks up the deployments a report names; nil when the lookup failed. The node is
+// then heard for what it was heard for before, and for the rest with its next report.
 func (s *Server) reportedPlacements(ctx context.Context, node uuid.UUID, deps []string) map[uuid.UUID]placement {
 	var ids []uuid.UUID
 	seen := map[string]bool{}
@@ -1064,13 +1074,10 @@ func (s *Server) ownWorkloads(ctx context.Context, node uuid.UUID, ws []protocol
 		deps = append(deps, w.DeploymentID)
 	}
 	placed := s.reportedPlacements(ctx, node, deps)
-	if placed == nil {
-		return ws
-	}
 	out := ws[:0:0]
 	for _, w := range ws {
 		if id, err := uuid.Parse(w.DeploymentID); err == nil {
-			if p, ok := placed[id]; ok && (p.here || before[w.DeploymentID]) {
+			if p, ok := placed[id]; ok && p.here || (ok || placed == nil) && before[w.DeploymentID] {
 				out = append(out, w)
 				continue
 			}

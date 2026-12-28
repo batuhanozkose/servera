@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -64,6 +65,42 @@ func TestNodeReportsOnlyItsOwn(t *testing.T) {
 	}
 	if got := srv.ownLogs(ctx, c.ID, []protocol.ShippedLog{{DeploymentID: d.ID.String(), Line: "x"}}, nil); len(got) != 0 {
 		t.Fatalf("a node wrote logs for a deployment it does not run: %+v", got)
+	}
+
+	// Saying it again does not make it the node's, for its state or its logs.
+	srv.hub = newHub(srv)
+	for i := range 3 {
+		if got := srv.hub.ownReport(ctx, c.ID, ws); len(got) != 0 {
+			t.Fatalf("report %d of a deployment the node does not run was heard: %+v", i+1, got)
+		}
+		if got := srv.ownLogs(ctx, c.ID, []protocol.ShippedLog{{DeploymentID: d.ID.String(), Line: "x"}}, srv.hub.reported(c.ID)); len(got) != 0 {
+			t.Fatalf("its logs were kept after report %d: %+v", i+1, got)
+		}
+	}
+	// One that did run here is heard until it is gone from the reports, wherever it is placed since.
+	if got := srv.hub.ownReport(ctx, a.ID, ws); len(got) != 1 {
+		t.Fatalf("the node's own deployment: %+v", got)
+	}
+	if err := store.SetDeploymentNode(ctx, d.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetDeploymentReplicaNodes(ctx, d.ID, []uuid.UUID{b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := srv.hub.ownReport(ctx, a.ID, ws); len(got) != 1 {
+			t.Fatalf("a replica that moved away and still runs here: %+v", got)
+		}
+	}
+	// The database does not answer: what was heard before still is, and nothing new.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if got := srv.hub.ownReport(gone, a.ID, append(ws, protocol.WorkloadStatus{DeploymentID: uuid.NewString()})); len(got) != 1 {
+		t.Fatalf("without the database: %+v", got)
+	}
+	srv.hub.ownReport(ctx, a.ID, nil)
+	if got := srv.hub.ownReport(ctx, a.ID, ws); len(got) != 0 {
+		t.Fatalf("a replica that had stopped here came back: %+v", got)
 	}
 }
 
