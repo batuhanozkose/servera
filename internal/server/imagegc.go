@@ -62,6 +62,8 @@ const fetchedImageAge = 3 * 24 * time.Hour
 type freeableNow struct {
 	mu      sync.Mutex
 	bytes   int64
+	known   bool // it said it once
+	failed  bool // it was asked, and did not say
 	asked   time.Time
 	running bool
 }
@@ -200,7 +202,7 @@ func (s *Server) collectImagesOn(ctx context.Context, node uuid.UUID, wait time.
 }
 
 // imageAuths are the registry accounts to ask about images ("repository@digest") with: of a workspace that
-// ran the image, by that name, on this very server, which was given the account then too.
+// ran the image, by that name, on this very server, as every deployment of it there is given.
 func (s *Server) imageAuths(ctx context.Context, node uuid.UUID, refs []string) (map[string]string, error) {
 	digests, names := map[string]string{}, map[string]string{}
 	for _, ref := range refs {
@@ -236,8 +238,8 @@ func (s *Server) imageAuths(ctx context.Context, node uuid.UUID, refs []string) 
 }
 
 // freeableOn is what Free Up Space would free on a server, at least, in bytes: 0 when it is not worth the
-// press, and nil from an agent that cannot say. A server is asked in the background, at most every few
-// minutes, and its last word holds until the next.
+// press, and nil when it cannot say: an earlier agent, or one that failed. A server is asked in the
+// background, at most every few minutes, and its last word holds until the next.
 func (s *Server) freeableOn(node uuid.UUID) *int64 {
 	if !s.hub.hasFeature(node, protocol.FeatureUnusedImages) {
 		return nil
@@ -265,13 +267,16 @@ func (s *Server) freeableOn(node uuid.UUID) *int64 {
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			f.running = false
+			f.running, f.failed = false, err != nil
 			if err != nil {
 				s.log.Warn("what a server could free", "node", node, "err", err)
 				return
 			}
-			f.bytes = res.Bytes + volumes
+			f.bytes, f.known = res.Bytes+volumes, true
 		}()
+	}
+	if f.failed && !f.known {
+		return nil
 	}
 	bytes := f.bytes
 	if bytes < leastFreed {

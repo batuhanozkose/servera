@@ -115,6 +115,16 @@ func TestUnusedFetchedImages(t *testing.T) {
 	if v := f.s.freeableOn(node); v == nil || *v != 0 {
 		t.Errorf("freeable before the server said it: %v", v)
 	}
+	// It was asked and could not say: the button stands without a figure.
+	f.s.freeable.Store(node, &freeableNow{failed: true, asked: time.Now()})
+	if v := f.s.freeableOn(node); v != nil {
+		t.Errorf("freeable after a failure: %d", *v)
+	}
+	f.s.freeable.Store(node, &freeableNow{failed: true, known: true, bytes: 1 << 30, asked: time.Now()})
+	if v := f.s.freeableOn(node); v == nil || *v != 1<<30 {
+		t.Errorf("its last word after a failure: %v", v)
+	}
+	f.s.freeable.Delete(node)
 	for i := 0; *f.s.freeableOn(node) != 7<<30; i++ {
 		if i == 100 {
 			t.Fatal("what the server could free never came")

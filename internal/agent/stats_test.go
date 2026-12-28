@@ -342,6 +342,8 @@ func TestFreedSpaceIsMeasuredAtOnce(t *testing.T) {
 			_, _ = w.Write([]byte(`[]`))
 		case strings.HasSuffix(r.URL.Path, "/images/json"):
 			_, _ = w.Write([]byte(`[{"Id":"old","RepoTags":["servera/6f1c1a0e-8a55-4f0b-9b6e-0d4f7a3c2b11:0b7f2f0a-3f3c-4b1e-8d55-5a1c9e6d7f22"],"Created":1,"Size":40}]`))
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			_, _ = w.Write([]byte(`[]`))
 		case r.URL.Query().Get("type") == "volume":
 			_, _ = w.Write([]byte(`{}`))
 		default:

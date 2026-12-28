@@ -74,7 +74,7 @@ export function ServerView({ node: n, servers, told, onAdd }: { node: ClusterNod
   const leads = names?.names.filter((v) => v.type !== 'AAAA').length
   // Visitors come in through it until the address has moved.
   const through = home?.address?.throughId === n.id
-  const space = useFreeSpace(n, contents.data?.disk?.freeable)
+  const space = useFreeSpace(n, contents.data)
   const choose = (m: Measure | null) => {
     setChosen(m)
     setBy(m)
@@ -272,7 +272,7 @@ interface FreeSpace {
 }
 
 /** Removes at once what Servera removes by itself in time: old images, and volumes nobody can put back. */
-function useFreeSpace(n: ClusterNode, freeable: number | undefined): FreeSpace {
+function useFreeSpace(n: ClusterNode, contents: NodeContents | undefined): FreeSpace {
   const qc = useQueryClient()
   const [said, say] = useFlash(8000)
   const run = useMutation({
@@ -288,8 +288,9 @@ function useFreeSpace(n: ClusterNode, freeable: number | undefined): FreeSpace {
       void qc.invalidateQueries({ queryKey: keys.nodeContents(n.id) })
     },
   })
-  // It stands until it is done, also when the figure changes meanwhile.
-  const offer = freeable == null ? 'Free Up Space' : freeable > 0 ? `Free Up ${bytes(freeable)}` : run.isPending ? 'Free Up Space' : undefined
+  // Nothing is offered before it is known, and it stands until it is done, also when the figure changes meanwhile.
+  const freeable = contents && (contents.disk?.freeable ?? null)
+  const offer = freeable ? `Free Up ${bytes(freeable)}` : freeable === null || run.isPending ? 'Free Up Space' : undefined
   return { offer, free: () => run.mutate(), pending: run.isPending, freed: said ? run.data : undefined }
 }
 

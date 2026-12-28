@@ -61,7 +61,7 @@ type NodeDisk struct {
 	System       int64 `json:"system"`
 	OtherVolumes int64 `json:"otherVolumes"`
 	// Freeable is missing from an agent that cannot say.
-	Freeable *int64 `json:"freeable,omitempty" description:"What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything."`
+	Freeable *int64 `json:"freeable,omitempty" description:"What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything; left out when the server cannot say."`
 }
 
 // NodeVolume is a volume kept on the server: it holds the server until it is moved away.

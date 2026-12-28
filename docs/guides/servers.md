@@ -175,8 +175,8 @@ An image a container uses, even a stopped one, is never removed. What you built,
 yourself stays, unless a service there ran the very same image ([ADR 0140](../adr/0140-unused-images.md)).
 
 **Free Up**, in a server's menu and beside its images, says how much there is to free and does it now, also with what
-ran in the last three days. The [volumes nobody can put back](volumes.md#deleting-a-volume) go with it. When there is
-nothing to free, it is not there (`POST /api/v1/system/image-gc` does it on every server; installation owner).
+ran in the last three days. The [volumes nobody can put back](volumes.md#deleting-a-volume) go with it. With less
+than 50 MB to free, it is not there (`POST /api/v1/system/image-gc` does it on every server; installation owner).
 
 ## Moving a service
 

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -151,5 +152,33 @@ func TestImageUse(t *testing.T) {
 	}
 	if len(u.going) != 0 {
 		t.Errorf("still going: %v", u.going)
+	}
+}
+
+// What a dry run says could be freed is what a run would remove.
+func TestRemovable(t *testing.T) {
+	r := &Runtime{}
+	var unused []unusedImage
+	for i := range askedPerRun + 5 {
+		ref := fmt.Sprintf("app%d@sha256:%064d", i, i)
+		unused = append(unused, unusedImage{refs: []string{ref}, ask: ref, size: 1})
+	}
+	theirs := "registry.example.com/app@sha256:" + strings.Repeat("a", 64)
+	unused = append(unused, unusedImage{refs: []string{theirs}, ask: theirs, size: 1}, unusedImage{refs: []string{"servera/agent:1"}, size: 1})
+	if got := len(r.removable(unused)); got != askedPerRun+2 {
+		t.Errorf("%d of %d, want Docker Hub's %d and both others", got, len(unused), askedPerRun)
+	}
+	r.images.hush("registry.example.com", true)
+	if got := len(r.removable(unused)); got != askedPerRun+1 {
+		t.Errorf("%d while a registry is quiet", got)
+	}
+	r.images.quiet["registry.example.com"] = time.Now().Add(-time.Second)
+	if r.images.isQuiet("registry.example.com") {
+		t.Error("still quiet after its time")
+	}
+	r.images.hush("registry.example.com", false)
+	r.images.refuse(unused[0].ask, time.Hour)
+	if got := r.removable(unused); len(got) != askedPerRun+2 || got[0].ask == unused[0].ask {
+		t.Errorf("%d with one refused", len(got))
 	}
 }

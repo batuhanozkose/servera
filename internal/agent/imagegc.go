@@ -91,21 +91,23 @@ func (r *Runtime) ImageGC(ctx context.Context, req protocol.ImageGCRequest) (*pr
 		unused = unusedImages(list.Items, used, req.Fetched, r.agentImage)
 	}
 	if req.DryRun {
+		// A build that changed nothing gives an image one more tag: it goes with its last one.
+		tags := map[string]int{}
+		for _, im := range list.Items {
+			tags[im.ID] = len(im.RepoTags)
+		}
 		for _, c := range built {
-			if !used[c.id] {
+			if tags[c.id]--; tags[c.id] == 0 && !used[c.id] {
 				res.Bytes += c.own
 			}
 		}
 		for _, im := range unused {
-			if r.images.justWanted(im.refs) {
-				continue
-			}
-			if im.ask != "" {
-				if r.images.isRefused(im.ask) {
-					continue
-				}
+			// Also one of a registry that is quiet now: the run asks again.
+			if im.ask != "" && !r.images.isRefused(im.ask) {
 				res.Ask = append(res.Ask, im.ask)
 			}
+		}
+		for _, im := range r.removable(unused) {
 			res.Bytes += im.size
 		}
 		return res, nil

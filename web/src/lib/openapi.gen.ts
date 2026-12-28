@@ -6776,7 +6776,14 @@ export interface components {
             previous: components["schemas"]["CfRecord"][] | null;
             /** @description Cloudflare's proxy was on before, and goes back on by itself once the domain is live. */
             proxy?: boolean;
-            /** @description Why the proxy is not back on yet although the domain is live. Every check tries again. */
+            /** @description With the proxy on, visitors were not served, so it is off again. It does not go back on by itself. */
+            proxyHeld?: boolean;
+            /**
+             * Format: date-time
+             * @description When the proxy went on, until it is seen to work. It goes off again if it does not.
+             */
+            proxyTrial?: string;
+            /** @description Why the proxy is not back on yet although the domain is live. Every check tries again, unless proxyHeld. */
             proxyTrouble?: string;
             zone: string;
             zoneId: string;
@@ -8390,7 +8397,7 @@ export interface components {
         NodeDisk: {
             /** Format: int64 */
             buildCache: number;
-            /** @description What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything. */
+            /** @description What removing the unused images (POST /system/image-gc) and the volumes nobody can put back (POST /system/volume-gc) would free now, at least. 0 while that is not known yet, and when it is hardly anything; left out when the server cannot say. */
             freeable?: number;
             /** Format: int64 */
             images: number;

@@ -40,6 +40,7 @@ type imageUse struct {
 	mu      sync.Mutex
 	asked   map[string]time.Time     // by imageKeys
 	refused map[string]time.Time     // by "repository@digest", until when it is not asked about
+	quiet   map[string]time.Time     // until when a registry is left alone that did not answer, or wanted that
 	going   map[string]chan struct{} // by imageKeys, closed once the image is gone
 }
 
@@ -126,6 +127,28 @@ func (u *imageUse) isRefused(ref string) bool {
 		return false
 	}
 	return ok
+}
+
+// quietTime is how long the promised figure leaves out a registry that did not answer: nothing asks it again before
+// somebody presses the button, which is only there when there is something to free.
+const quietTime = time.Hour
+
+// hush notes whether a registry answers.
+func (u *imageUse) hush(host string, quiet bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.quiet == nil {
+		u.quiet = map[string]time.Time{}
+	}
+	if delete(u.quiet, host); quiet {
+		u.quiet[host] = time.Now().Add(quietTime)
+	}
+}
+
+func (u *imageUse) isQuiet(host string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return time.Now().Before(u.quiet[host])
 }
 
 // imageKey is what two references to one image have in common: the digest, or else the full name.
@@ -276,10 +299,31 @@ func (r *Runtime) usedImages(ctx context.Context) (map[string]bool, error) {
 	return used, nil
 }
 
+// removable is the part of the unused images a run would remove now: not those something asked for lately,
+// nor those whose registry does not give them, does not answer, or is asked about no more in one run.
+func (r *Runtime) removable(unused []unusedImage) (out []unusedImage) {
+	hub := 0
+	for _, im := range unused {
+		if im.ask != "" {
+			host := registryOf(im.ask)
+			if r.images.isRefused(im.ask) || r.images.isQuiet(host) || host == "docker.io" && hub == askedPerRun {
+				continue
+			}
+			if host == "docker.io" {
+				hub++
+			}
+		}
+		if !r.images.justWanted(im.refs) {
+			out = append(out, im)
+		}
+	}
+	return out
+}
+
 // removeUnused removes the images nothing needs, and says how many stayed after all.
 func (r *Runtime) removeUnused(ctx context.Context, unused []unusedImage, auth map[string]string) (removed []string, kept int) {
 	hub, until := 0, time.Now().Add(askingTime)
-	quiet := map[string]bool{} // registries that do not answer, or want to be left alone
+	quiet := map[string]bool{} // for the rest of this run; the next asks again
 	for _, im := range unused {
 		if ctx.Err() != nil {
 			break
@@ -296,9 +340,11 @@ func (r *Runtime) removeUnused(ctx context.Context, unused []unusedImage, auth m
 			if err := r.registryHas(ctx, im.ask, auth[im.ask]); err != nil {
 				r.log.Info("image kept: its registry does not give it now", "image", im.ask, "reason", err)
 				kept++
-				quiet[host] = quiet[host] || limitedPull(err.Error()) || notAsked(err)
+				quiet[host] = limitedPull(err.Error()) || notAsked(err)
+				r.images.hush(host, quiet[host])
 				continue
 			}
+			r.images.hush(host, false)
 		}
 		if err := r.removeImage(ctx, im.refs); err != nil {
 			r.log.Info("image kept: in use", "image", im.refs[0], "reason", err)

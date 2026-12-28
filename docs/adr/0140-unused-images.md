@@ -39,10 +39,11 @@ plane, and keeps those a database or a function of a service still names.
 
 A server takes back nothing it was just asked for: what something wanted in the last two hours stays, and who asks for
 an image while it is being removed waits and then fetches it. A registry's account goes to a server only for an image
-of that name which that server ran with it.
+of that name which that server ran for the account's workspace.
 
 **The button says what it does.** A server says how much would come free (a dry run, every five minutes while somebody
-looks). The button carries that figure, and is not there when there is nothing to free.
+looks). It leaves out what a run would not get to: images of a registry that did not answer within the last hour, and those beyond
+one run's questions. The button carries that figure, and is not there below 50 MB.
 
 ## Alternatives considered
 
@@ -55,6 +56,9 @@ looks). The button carries that figure, and is not there when there is nothing t
 
 ## Consequences
 
+- "The one before" goes by the date an image was built. After an update that failed and was taken back, the next one
+  that works leaves the failed version there and removes the one that ran before. Going back to that by hand takes a
+  download; the update itself takes back within minutes, before any cleaning.
 - One run asks Docker Hub about 30 images at most, since it counts a question as a pull, and stops asking after four
   minutes. The rest follows in the next one.
 - An image a person pulled goes too if a service ran the very same one on that server and no longer needs it. Docker
