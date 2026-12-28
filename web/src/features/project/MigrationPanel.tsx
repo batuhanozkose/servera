@@ -52,7 +52,8 @@ function useOthers(m: Migration | null | undefined, inView: Environment): Other[
   const project = useProject(several ? inView.projectId : '')
   const all = several ? (project.data?.environments ?? []).filter((e) => e.id !== inView.id && envOf(m, e.id)) : []
   const read = useQueries({ queries: all.map((e) => ({ ...canvasQuery(e.projectId, e.id), refetchInterval: 10_000 })) })
-  if (project.isLoading || read.some((r) => r.isLoading)) return undefined
+  // One that could not be read is not one with nothing left.
+  if (several && (!project.data || read.some((r) => !r.data))) return undefined
   return several ? othersLeft(m, inView.id, all.map((e, i) => ({ id: e.id, name: e.name, services: read[i].data?.services }))) : []
 }
 

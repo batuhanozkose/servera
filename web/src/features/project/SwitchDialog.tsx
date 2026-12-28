@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
 import { CopyButton } from '@/components/ui/CopyButton'
@@ -54,31 +54,25 @@ export function SwitchDialog({ open, onOpenChange, several, targets: now, ...res
   const [working, setWorking] = useState(false)
   if (open && !working && targets !== now) setTargets(now)
   if (!open && working) setWorking(false)
-  const closed = useRef(!open)
-  useEffect(() => {
-    closed.current = !open
-  }, [open])
   const where = several && targets.length === 1 ? ` ${targets[0].name}` : ''
   const leads = targets.some((t) => t.leads)
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent size="lg" title={leads ? `Switch${where} to Servera` : `Copy${where ? `${where}’s` : ' the'} Data a Last Time`}>
-        <Plan {...rest} targets={targets} leads={leads} closed={closed} onWorking={setWorking} onCancel={() => onOpenChange(false)} />
+        <Plan {...rest} open={open} targets={targets} leads={leads} onWorking={setWorking} onCancel={() => onOpenChange(false)} />
       </DialogContent>
     </DialogRoot>
   )
 }
 
-type PlanProps = Omit<Props, 'open' | 'onOpenChange' | 'several'> & {
+type PlanProps = Omit<Props, 'onOpenChange' | 'several'> & {
   leads: boolean
-  /** The dialog was left: nothing new is started. */
-  closed: RefObject<boolean>
   onWorking: (working: boolean) => void
   onCancel: () => void
 }
 
 /** Mounted with each opening, so what was typed and chosen starts afresh. */
-function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand, onCancel }: PlanProps) {
+function Plan({ open, projectId, targets, leads, onWorking, onDone, onCommand, onCancel }: PlanProps) {
   const qc = useQueryClient()
   const read = useQueries({
     queries: targets.map((t) => ({
@@ -97,15 +91,18 @@ function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand,
   // that was not looked at.
   const [picked, setPicked] = useState<Record<UUID, boolean>>({})
   const alone = targets.length === 1
+  // Once there was a choice it stays one, also when the others are gone from it meanwhile.
+  const [choice, setChoice] = useState(!alone)
+  if (!alone && !choice) setChoice(true)
   const free = !pending && read.some((q) => !q.data?.blocker)
   const settled = targets.flatMap((t, i): [UUID, boolean][] => {
     if (!(t.id in picked)) return [[t.id, !t.unwell?.length]]
-    return !alone && free && picked[t.id] && read[i].data?.blocker ? [[t.id, false]] : []
+    return choice && free && picked[t.id] && read[i].data?.blocker ? [[t.id, false]] : []
   })
   if (settled.length > 0) setPicked({ ...picked, ...Object.fromEntries(settled) })
   const going = targets.flatMap((t, i) => {
     const plan = read[i].data
-    return plan && !plan.blocker && (alone || picked[t.id]) ? [{ ...t, plan }] : []
+    return plan && !plan.blocker && (!choice || picked[t.id]) ? [{ ...t, plan }] : []
   })
   // Nothing can go while each of them has something in its way.
   const blocker = !pending && read.every((q) => q.data?.blocker) ? read[0]?.data?.blocker : undefined
@@ -131,13 +128,21 @@ function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand,
 
   // Each environment is a switch of its own. One that does not start leaves those before it running, and is named.
   const [refused, setRefused] = useState<string>()
+  // Once the dialog is left, the run it was left with starts nothing new, also when it is opened again.
+  const run = useRef({ left: false })
+  useEffect(() => {
+    if (!open) return
+    return () => void (run.current.left = true)
+  }, [open])
   const start = useMutation({
     mutationFn: async () => {
       let m: Migration | undefined
+      const mine = { left: false }
+      run.current = mine
       onWorking(true)
       try {
         for (const { id, name, plan, pause } of parts) {
-          if (closed.current) break
+          if (mine.left) break
           setRefused(targets.length > 1 ? name : undefined)
           m = await api.startCutover(projectId, id, { pause, skipCopy: !copy || undefined, hashes: reviewed(plan), token: token.trim() || undefined })
         }
@@ -148,12 +153,12 @@ function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand,
     // The dialog says a failure itself.
     meta: { silent: true },
     onSuccess: () => {
-      if (closed.current) return
+      if (run.current.left) return
       if (steps.some((s) => s.id === 'command')) onCommand()
       else onDone()
     },
     onError: (e) => {
-      if (closed.current) return void toast.error(errorMessage(e))
+      if (run.current.left) return void toast.error(errorMessage(e))
       onWorking(false)
       if (isApiError(e) && e.status === 409) again()
     },
@@ -176,7 +181,7 @@ function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand,
         </p>
       ) : (
         <>
-          {targets.length > 1 && (
+          {choice && (
             <ul className="pane mb-4 divide-y divide-border overflow-hidden">
               {targets.map((t, i) => {
                 const blocked = read[i].data?.blocker
@@ -193,7 +198,7 @@ function Plan({ projectId, targets, leads, closed, onWorking, onDone, onCommand,
               })}
             </ul>
           )}
-          {alone && note(targets[0]) && <p className="mb-4 text-body text-fg-muted">{note(targets[0])}</p>}
+          {!choice && note(targets[0]) && <p className="mb-4 text-body text-fg-muted">{note(targets[0])}</p>}
           {needsToken && (
             <div className="mb-6">
               <TokenField {...SOURCES[p.source].field} value={token} onChange={setToken} note={keyNote(p.source)} />
