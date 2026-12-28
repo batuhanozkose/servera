@@ -316,19 +316,121 @@ func shortErr(err error) string {
 	return s
 }
 
+// errWithoutHTTPS: Cloudflare asks this server over plain HTTP, and the visitor goes round in circles.
+var errWithoutHTTPS = errors.New("Cloudflare asks this server without HTTPS, which redirects for ever")
+
+// errNoCertificate: Cloudflare's free certificate covers a zone and one level below it.
+var errNoCertificate = errors.New("the proxy has no certificate for this name")
+
+// unreachedOrigin is Cloudflare's own answer when it cannot reach this server, or does not take its certificate.
+type unreachedOrigin struct{ status string }
+
+func (e unreachedOrigin) Error() string { return "Cloudflare answers " + e.status }
+
+// throughTime is how long a proxy that just went on may fail: Cloudflare's servers hear of it one by one.
+const throughTime = 15 * time.Second
+
+// lookThroughProxy looks whether visitors are served through Cloudflare's proxy. Right after it went on, public DNS
+// does not show it yet, so Cloudflare's own nameservers are asked for the address; with public, public DNS is. known
+// is false when that could not be seen.
+func (s *Server) lookThroughProxy(ctx context.Context, host string, public bool) (known bool, err error) {
+	wildcard := strings.HasPrefix(host, "*.")
+	if wildcard { // as a check does: only a name under it can be asked for
+		host = "servera-check." + strings.TrimPrefix(host, "*.")
+	}
+	limit := throughTime
+	if public { // by now Cloudflare's own answer for a server that it does not reach (522) counts, which takes 20 s
+		limit = 2 * throughTime
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	knows := publicResolver(s.cfg.DNSResolvers)
+	if !public {
+		servers := cloudflareNameservers(ctx, knows, host)
+		if len(servers) == 0 {
+			return false, nil
+		}
+		knows = publicResolver(servers)
+	}
+	for {
+		var at []string
+		addrs, _ := knows.LookupIPAddr(ctx, host)
+		for _, a := range addrs {
+			if ip, ok := netip.AddrFromSlice(a.IP); ok && inCloudflare(ip.Unmap()) {
+				at = append(at, net.JoinHostPort(ip.Unmap().String(), "443"))
+			}
+		}
+		if len(at) > 0 {
+			d := net.Dialer{Timeout: 3 * time.Second}
+			failed := httpsThrough(ctx, host, func(ctx context.Context, network, _ string) (conn net.Conn, err error) {
+				for _, addr := range at { // a server can be without IPv4, or without IPv6
+					if conn, err = d.DialContext(ctx, network, addr); err == nil {
+						break
+					}
+				}
+				return conn, err
+			})
+			var unreached unreachedOrigin
+			switch {
+			case failed == nil:
+				return true, nil
+			case errors.Is(failed, errWithoutHTTPS), errors.Is(failed, errNoCertificate), errors.As(failed, &unreached) && !wildcard: // a wildcard's names have no certificate here yet
+				err = failed
+			case ctx.Err() == nil:
+				err = nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return err != nil, err
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// cloudflareNameservers are the addresses of the host's zone's nameservers, when they are Cloudflare's.
+func cloudflareNameservers(ctx context.Context, r resolver, host string) []string {
+	for name := host; strings.Contains(name, "."); name = name[strings.Index(name, ".")+1:] {
+		ns, err := r.LookupNS(ctx, name)
+		if err != nil || len(ns) == 0 {
+			continue
+		}
+		var out []string
+		for _, n := range ns {
+			if h := strings.TrimSuffix(strings.ToLower(n.Host), "."); strings.HasSuffix(h, ".ns.cloudflare.com") {
+				out = append(out, net.JoinHostPort(h, "53"))
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 // httpsThroughProxy requests the domain over HTTPS without following redirects. Cloudflare answers
 // 520-530 when it cannot reach or verify the origin; anything else came from this server. The app is
 // not asked: the edge answers this path itself.
 func httpsThroughProxy(ctx context.Context, host string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	return httpsThrough(ctx, host, nil)
+}
+
+// httpsThrough is httpsThroughProxy with a way of its own to Cloudflare.
+func httpsThrough(ctx context.Context, host string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+protocol.DomainCheckPath, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "Servera domain check")
 	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if dial != nil {
+		cl.Transport = &http.Transport{DialContext: dial, DisableKeepAlives: true}
+	}
 	resp, err := cl.Do(req)
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "remote error" { // a TLS alert: how Cloudflare answers for a name it has no certificate for
+		return errNoCertificate
+	}
 	if err != nil {
 		return err
 	}
@@ -338,12 +440,12 @@ func httpsThroughProxy(ctx context.Context, host string) error {
 		return errors.New("the free Cloudflare account's 100,000 requests for today are used up; it opens again at midnight UTC")
 	}
 	if resp.StatusCode >= 520 && resp.StatusCode <= 530 {
-		return fmt.Errorf("Cloudflare answers %s", resp.Status)
+		return unreachedOrigin{resp.Status}
 	}
 	// The edge answers this path over HTTPS and sends plain HTTP there: asked over HTTPS, only a proxy that
 	// comes without it is sent on, for ever.
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") == req.URL.String() {
-		return errors.New("Cloudflare asks this server without HTTPS, which redirects for ever")
+		return errWithoutHTTPS
 	}
 	return nil
 }

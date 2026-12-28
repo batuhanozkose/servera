@@ -218,6 +218,8 @@ type Server struct {
 	// refuse private destinations unless the installation allows them. gitHTTP fetches what a
 	// person names (a compose file's URL) and Servera's own releases, never on a private network.
 	outbound *http.Client
+	// lookThrough is lookThroughProxy; tests have an answer of their own.
+	lookThrough func(ctx context.Context, host string, public bool) (known bool, err error)
 	// registry asks container registries what tags name now (ADR 0029).
 	registry *registryClient
 	// reviewed are the extensions somebody at Servera has read; extensionUpdates the newer versions of
@@ -292,6 +294,7 @@ func New(cfg Config, pool *pgxpool.Pool, box *secretbox.Box, web http.Handler, l
 		s.cfg.ExtensionsUpstream = "servera-server:8082"
 	}
 	s.garage = &garageClient{url: s.cfg.StorageAdminURL, token: s.cfg.StorageAdminToken, http: &http.Client{Timeout: 30 * time.Second}}
+	s.lookThrough = s.lookThroughProxy
 	s.outbound = netguard.Client(10*time.Second, cfg.AllowPrivateDestinations, false)
 	// The setting reaches what it names (webhooks, notification channels, Git polling) and no more:
 	// a compose file's URL, which any member gives, or a registry, would otherwise reach the

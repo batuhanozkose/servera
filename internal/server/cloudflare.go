@@ -41,8 +41,13 @@ type cfRecord struct {
 }
 
 func (r cfRecord) same(o cfRecord) bool {
+	return r.leadsAs(o) && r.Proxied == o.Proxied
+}
+
+// leadsAs is same whatever their proxy.
+func (r cfRecord) leadsAs(o cfRecord) bool {
 	return r.Type == o.Type && strings.EqualFold(r.Name, o.Name) &&
-		strings.EqualFold(strings.TrimSuffix(r.Content, "."), strings.TrimSuffix(o.Content, ".")) && r.Proxied == o.Proxied
+		strings.EqualFold(strings.TrimSuffix(r.Content, "."), strings.TrimSuffix(o.Content, "."))
 }
 
 // DomainCloudflare is a domain's Cloudflare setup, stored with the domain.
@@ -57,7 +62,11 @@ type DomainCloudflare struct {
 	// the domain is live.
 	Proxy bool `json:"proxy,omitempty" description:"Cloudflare's proxy was on before, and goes back on by itself once the domain is live."`
 	// ProxyTrouble is why it is still off though the domain is live, as a sentence.
-	ProxyTrouble string `json:"proxyTrouble,omitempty" description:"Why the proxy is not back on yet although the domain is live. Every check tries again."`
+	ProxyTrouble string `json:"proxyTrouble,omitempty" description:"Why the proxy is not back on yet although the domain is live. Every check tries again, unless proxyHeld."`
+	// ProxyHeld: with it on nobody was served, so it is off again until a person turns it on.
+	ProxyHeld bool `json:"proxyHeld,omitempty" description:"With the proxy on, visitors were not served, so it is off again. It does not go back on by itself."`
+	// ProxyTrial is when it went on, until it is seen to serve.
+	ProxyTrial *time.Time `json:"proxyTrial,omitempty" description:"When the proxy went on, until it is seen to work. It goes off again if it does not."`
 }
 
 type cfZone struct {
@@ -87,6 +96,8 @@ type cfAPIError struct {
 
 func (e cfAPIError) Error() string { return "Cloudflare: " + e.msg }
 
+const badToken = "The token is not accepted any more. Replace it."
+
 // cfTrouble is what stops the saved token, for a place that is already named Cloudflare.
 func cfTrouble(err error) string {
 	var e cfAPIError
@@ -96,8 +107,12 @@ func cfTrouble(err error) string {
 	switch e.status {
 	case 0:
 		return "Servera cannot reach it: " + e.msg
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
-		return "The token is not accepted any more. Replace it."
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return badToken
+	case http.StatusBadRequest: // also what it says to a record it does not take
+		if strings.Contains(e.msg, "(6003)") || strings.Contains(e.msg, "(6111)") {
+			return badToken
+		}
 	}
 	return "It answered: " + e.msg
 }
@@ -377,12 +392,15 @@ func planCloudflare(zone string, current, targets []cfRecord) CloudflarePlan {
 	// Deletions first: Cloudflare refuses a CNAME next to an existing A record.
 	sort.SliceStable(p.Changes, func(i, j int) bool { return order(p.Changes[i].Action) < order(p.Changes[j].Action) })
 	p.Done = true
+	writes, proxied := false, false
 	for _, ch := range p.Changes {
 		if ch.Action != "keep" {
 			p.Done = false
-			p.Proxy = p.Proxy || ch.Before != nil && ch.Before.Proxied
+			writes = writes || ch.After != nil
+			proxied = proxied || ch.Before != nil && ch.Before.Proxied
 		}
 	}
+	p.Proxy = writes && proxied // a plan that only removes leaves nothing to put behind it
 	h := sha256.New()
 	for _, c := range current {
 		fmt.Fprintf(h, "%s|%s|%s|%s|%t\n", c.ID, c.Type, c.Name, c.Content, c.Proxied)

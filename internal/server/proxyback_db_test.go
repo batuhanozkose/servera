@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,6 +17,8 @@ func TestProxyGoesBackOn(t *testing.T) {
 	ctx := t.Context()
 	s := &Server{store: store, log: slog.New(slog.DiscardHandler), outbound: http.DefaultClient, cfg: Config{PublicIPs: []string{"203.0.113.10"}}}
 	s.hub = newHub(s)
+	seen, broken := true, error(nil) // what a look through the proxy finds
+	s.lookThrough = func(context.Context, string, bool) (bool, error) { return seen, broken }
 	if err := s.saveSealed(ctx, settingCloudflare, cloudflareSettings{Token: "good-token"}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,13 +104,136 @@ func TestProxyGoesBackOn(t *testing.T) {
 			d.ID, workspace.ID).Scan(&n); err != nil || n != 1 {
 			t.Errorf("%d lines in the activity log, %v", n, err)
 		}
+		// It is set up as it should be: neither a second Set Up nor a switch takes the proxy off again.
+		x, err := s.cloudflareDomainFor(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan, err := x.plan(ctx); err != nil || !plan.Done || plan.Proxy {
+			t.Errorf("the plan with the proxy on: %+v, %v", plan, err)
+		}
 		// Whoever turns it off afterwards keeps it off.
-		x := cfDomainCtx{d: now, c: &cfClient{base: s.cfg.CloudflareAPI, token: "good-token", http: http.DefaultClient}}
 		if err := s.setDomainProxy(ctx, &x, false); err != nil {
 			t.Fatal(err)
 		}
 		if checked(d, DNSLive); isOn(f, d.Hostname) {
 			t.Error("on again, though a person turned it off")
+		}
+	})
+
+	t.Run("off again when nobody is served through it", func(t *testing.T) {
+		defer func() { seen, broken = true, nil }()
+		broken = errWithoutHTTPS
+		f, d := setUp(t, "flexible.example.com", true)
+		now := checked(d, DNSLive)
+		if st := stored(t, d); isOn(f, d.Hostname) || !st.Proxy || !st.ProxyHeld || st.ProxyTrial != nil || !strings.Contains(st.ProxyTrouble, "Flexible") || st.Created[0].Proxied {
+			t.Fatalf("on %v, stored %+v", isOn(f, d.Hostname), st)
+		}
+		// Not every ten minutes anew: a person turns it on, once it is put right.
+		seen, broken = true, nil
+		if checked(now, DNSLive); isOn(f, d.Hostname) {
+			t.Error("tried again by itself")
+		}
+		x, err := s.cloudflareDomainFor(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		broken = unreachedOrigin{"526"}
+		if err := s.setDomainProxy(ctx, &x, true); err == nil || !strings.Contains(err.Error(), "526") || isOn(f, d.Hostname) {
+			t.Errorf("by hand, and still wrong: on %v, %v", isOn(f, d.Hostname), err)
+		}
+		if st := stored(t, d); !st.Proxy || !st.ProxyHeld || !strings.Contains(st.ProxyTrouble, "526") {
+			t.Errorf("the domain no longer says that its proxy is off: %+v", st)
+		}
+		broken = nil
+		if err := s.setDomainProxy(ctx, &x, true); err != nil || !isOn(f, d.Hostname) {
+			t.Errorf("by hand: on %v, %v", isOn(f, d.Hostname), err)
+		}
+		if st := stored(t, d); st.Proxy || st.ProxyHeld || st.ProxyTrouble != "" || st.ProxyTrial != nil {
+			t.Errorf("stored %+v", st)
+		}
+	})
+
+	// Nothing could be seen at once: public DNS shows it some minutes later.
+	t.Run("on trial until it is seen to serve", func(t *testing.T) {
+		defer func() { seen, broken = true, nil }()
+		for host, works := range map[string]bool{"good.example.com": true, "bad.example.com": false} {
+			seen, broken = false, nil
+			f, d := setUp(t, host, true)
+			now := checked(d, DNSLive)
+			if !isOn(f, host) || now.Cloudflare.ProxyTrial == nil {
+				t.Fatalf("%s: %+v", host, now.Cloudflare)
+			}
+			// The old address is still known: it says nothing about the proxy.
+			if now = checked(now, DNSLive); now.Cloudflare.ProxyTrial == nil {
+				t.Errorf("%s: the trial ended without a look", host)
+			}
+			state := DNSLive
+			if !works {
+				state, seen, broken = DNSProxied, true, unreachedOrigin{"525"}
+			}
+			now.DNS.Provider = "Cloudflare"
+			now = checked(now, state)
+			if st := stored(t, d); isOn(f, host) != works || st.ProxyTrial != nil || st.ProxyHeld == works || (st.ProxyTrouble == "") != works {
+				t.Errorf("%s: on %v, %+v", host, isOn(f, host), st)
+			}
+		}
+	})
+
+	// The hour ends a trial that no reason was found against, and one that never led to Cloudflare.
+	t.Run("a trial has an end", func(t *testing.T) {
+		defer func() { seen, broken = true, nil }()
+		for host, state := range map[string]string{"unclear.example.com": DNSProxied, "late.example.com": DNSProxied, "direct.example.com": DNSLive} {
+			seen, broken = false, nil
+			f, d := setUp(t, host, true)
+			now := checked(d, DNSLive)
+			if now = checked(now, state); now.Cloudflare.ProxyTrial == nil || !isOn(f, host) {
+				t.Fatalf("%s: over before its time: %+v", host, now.Cloudflare)
+			}
+			before := time.Now().Add(-2 * proxyTrial)
+			now.Cloudflare.ProxyTrial = &before
+			if err := store.SaveDomainCloudflare(ctx, d.ID, now.Cloudflare); err != nil {
+				t.Fatal(err)
+			}
+			off := host == "late.example.com"
+			if off {
+				seen, broken = true, errNoCertificate
+			}
+			checked(now, state)
+			if st := stored(t, d); st.ProxyTrial != nil || isOn(f, host) == off || st.ProxyHeld != off || off && !strings.Contains(st.ProxyTrouble, "no certificate") {
+				t.Errorf("%s: on %v, %+v", host, isOn(f, host), st)
+			}
+		}
+	})
+
+	t.Run("turned on in Cloudflare itself", func(t *testing.T) {
+		defer func() { broken = nil }()
+		broken = errWithoutHTTPS
+		f, d := setUp(t, "there.example.com", true)
+		now := checked(d, DNSLive)
+		now.DNS.Provider = "Cloudflare"
+		if now = checked(now, DNSLive); !now.Cloudflare.ProxyHeld {
+			t.Error("public DNS was behind, and the proxy counts as on")
+		}
+		id := now.Cloudflare.Created[0].ID
+		r := f.records[id]
+		r.Proxied = true
+		f.records[id] = r
+		checked(now, DNSLive)
+		if st := stored(t, d); st.Proxy || st.ProxyHeld || st.ProxyTrouble != "" || !st.Created[0].Proxied {
+			t.Errorf("stored %+v", st)
+		}
+	})
+
+	t.Run("not with certificates of its own", func(t *testing.T) {
+		s.cfg.TLSMode = "internal"
+		defer func() { s.cfg.TLSMode = "" }()
+		f, d := setUp(t, "own.example.com", true)
+		if now := checked(d, DNSLocal); isOn(f, d.Hostname) || !strings.Contains(now.Cloudflare.ProxyTrouble, "its own certificates") {
+			t.Errorf("on %v, %+v", isOn(f, d.Hostname), now.Cloudflare)
+		}
+		if why := s.uselessBecause(d.Hostname, errWithoutHTTPS).Error(); strings.Contains(why, "strict") {
+			t.Errorf("strict takes no certificate of its own: %s", why)
 		}
 	})
 
@@ -121,7 +247,7 @@ func TestProxyGoesBackOn(t *testing.T) {
 	t.Run("again after a refusal", func(t *testing.T) {
 		f, d := setUp(t, "later.example.com", true)
 		f.failOn = http.MethodPut
-		if now := checked(d, DNSLive); isOn(f, d.Hostname) || now.Cloudflare.ProxyTrouble == "" {
+		if now := checked(d, DNSLive); isOn(f, d.Hostname) || now.Cloudflare.ProxyTrouble == "" || strings.Contains(now.Cloudflare.ProxyTrouble, "token") {
 			t.Errorf("refused: on %v, %+v", isOn(f, d.Hostname), now.Cloudflare)
 		}
 		if st := stored(t, d); !st.Proxy || st.ProxyTrouble == "" {
@@ -228,6 +354,14 @@ func TestProxyGoesBackOn(t *testing.T) {
 		}
 		if due(waits) {
 			t.Error("still every minute after two hours")
+		}
+		now := time.Now()
+		st.ProxyTrial = &now
+		if err := store.SaveDomainCloudflare(ctx, waits.ID, &st); err != nil {
+			t.Fatal(err)
+		}
+		if !due(waits) {
+			t.Error("one on trial waits ten minutes")
 		}
 	})
 }

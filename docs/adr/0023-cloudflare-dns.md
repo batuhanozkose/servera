@@ -45,7 +45,13 @@ which would then be public. Railway users also report the flow failing and recor
    server's address was public, and an app that accepts only Cloudflare's requests refused everybody. The
    domain check does it once the domain is Live, and looks for that every minute in the first hour. It
    leaves records alone that were edited in Cloudflare since, and a person's later choice stands. What Cloudflare
-   refuses is shown with the domain and tried again. A wildcard's proxy comes back as soon as its record
+   refuses is shown with the domain and tried again. Right after it went on, by itself or by hand, Servera asks
+   Cloudflare's nameservers for the address and requests the domain there: public DNS would show a broken site only
+   minutes later. If for 15 seconds Cloudflare cannot reach the server (520 to 530), asks it without HTTPS (the
+   mode Flexible, which sends visitors in circles) or has no certificate for the name (its free one covers one level
+   below the zone), the proxy goes off again, and stays off until a person turns it on, here or in Cloudflare. Where
+   nothing can be seen at once, the checks of the first hour decide the same, over public DNS. A plan leaves a record that
+   Servera made as it is, however its proxy stands. A wildcard's proxy comes back as soon as its record
    leads here: its names get their certificates one by one, on their first visit, through the proxy. A change
    of one domain's records waits for another, so this cannot write over a Move Back.
 6. **One project at a time.** A project's domains that still point elsewhere can be set up from one

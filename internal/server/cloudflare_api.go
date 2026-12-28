@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -291,7 +292,24 @@ func (x cfDomainCtx) plan(ctx context.Context) (CloudflarePlan, error) {
 	if err != nil {
 		return CloudflarePlan{}, err
 	}
-	return planCloudflare(x.zone.Name, current, x.targets), nil
+	return planCloudflare(x.zone.Name, current, x.wanted(current)), nil
+}
+
+// wanted are the targets, each with the proxy as it is on the record Servera made for it: that one is in place
+// however its proxy stands, which went on once the domain was live.
+func (x cfDomainCtx) wanted(current []cfRecord) []cfRecord {
+	if x.d.Cloudflare == nil {
+		return x.targets
+	}
+	out := slices.Clone(x.targets)
+	for i, t := range out {
+		for _, r := range current {
+			if r.leadsAs(t) && slices.ContainsFunc(x.d.Cloudflare.Created, func(c cfRecord) bool { return c.ID == r.ID }) {
+				out[i].Proxied = r.Proxied
+			}
+		}
+	}
+	return out
 }
 
 // GET /domains/{domainID}/cloudflare: what Set Up with Cloudflare would change.
@@ -375,6 +393,13 @@ func (s *Server) applyDomainPlan(ctx context.Context, x *cfDomainCtx, p Cloudfla
 	if x.d.Cloudflare != nil && x.d.Cloudflare.Proxy {
 		st.Proxy = true // still to come back from the time before
 	}
+	if x.d.Cloudflare != nil {
+		for _, ch := range p.Changes { // made in an earlier turn, and still what is wanted
+			if ch.Action == "keep" && slices.ContainsFunc(x.d.Cloudflare.Created, func(c cfRecord) bool { return c.ID == ch.Before.ID }) {
+				st.Created = append(st.Created, *ch.Before)
+			}
+		}
+	}
 	if x.d.Cloudflare != nil && len(x.d.Cloudflare.Previous) > 0 {
 		st.Previous = x.d.Cloudflare.Previous // Move Back goes to how it was before Servera, not in between
 	}
@@ -447,7 +472,8 @@ func (s *Server) proxyDomainCloudflare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "set the domain up through Cloudflare first")
 		return
 	}
-	if in.Proxied && x.d.DNS.State != DNSLive {
+	// Local is as far as a domain comes whose certificate is not a public one.
+	if in.Proxied && x.d.DNS.State != DNSLive && x.d.DNS.State != DNSLocal {
 		writeError(w, http.StatusConflict, "turn the proxy on once the domain is Live, so the certificate is in place")
 		return
 	}
@@ -480,8 +506,14 @@ func (s *Server) cloudflareTurn(ctx context.Context, x *cfDomainCtx) (_ context.
 // is live: some apps answer only what comes through Cloudflare, and the server's address was not public. What
 // Cloudflare refuses is said with the domain, and tried again with the next check.
 func (s *Server) proxyBack(ctx context.Context, d Domain) Domain {
+	if d.Cloudflare != nil && d.Cloudflare.ProxyTrial != nil {
+		return s.proxyTried(ctx, d)
+	}
+	if d.Cloudflare != nil && d.Cloudflare.ProxyHeld && (d.DNS.State == DNSLive && d.DNS.Provider == "Cloudflare" || d.DNS.State == DNSLocal) {
+		return s.proxyFound(ctx, d)
+	}
 	// Local: something in front of the edge has the certificate, as in a switch (waitLive).
-	if d.Cloudflare == nil || !d.Cloudflare.Proxy || d.DNS.State != DNSLive && d.DNS.State != DNSLocal {
+	if d.Cloudflare == nil || !d.Cloudflare.Proxy || d.Cloudflare.ProxyHeld || d.DNS.State != DNSLive && d.DNS.State != DNSLocal {
 		return d
 	}
 	c, err := s.cloudflare(ctx)
@@ -496,15 +528,27 @@ func (s *Server) proxyBack(ctx context.Context, d Domain) Domain {
 		return d
 	}
 	defer done()
-	if x.d.Cloudflare == nil || !x.d.Cloudflare.Proxy {
+	if x.d.Cloudflare == nil || !x.d.Cloudflare.Proxy || x.d.Cloudflare.ProxyHeld {
 		return x.d // meanwhile moved back, or decided by a person
 	}
 	st := *x.d.Cloudflare
 	ours, err := s.recordsAsMade(ctx, c, st)
 	if err == nil && ours {
-		err = s.writeDomainProxy(ctx, &x, true)
+		if s.directTLS(d.Hostname) == "internal" {
+			err = proxyUseless("This installation makes its own certificates, which Cloudflare takes only while the zone’s SSL/TLS mode is Full. If it is, turn the proxy on.")
+		} else {
+			err = s.turnProxyOn(ctx, &x)
+		}
 	}
+	var useless proxyUseless
 	switch {
+	case errors.As(err, &useless):
+		s.log.Warn("Cloudflare's proxy stays off", "domain", d.Hostname, "err", err)
+		st = *x.d.Cloudflare
+		st.Proxy, st.ProxyHeld, st.ProxyTrouble = true, true, useless.Error()
+	case err != nil && x.d.Cloudflare.ProxyTrial != nil:
+		s.log.Warn("look after Cloudflare's proxy", "domain", d.Hostname, "err", err)
+		return x.d // it is on, and the next check looks at it
 	case err != nil:
 		why := strings.TrimSuffix(cfTrouble(err), ".") + "."
 		if why == st.ProxyTrouble {
@@ -527,6 +571,136 @@ func (s *Server) proxyBack(ctx context.Context, d Domain) Domain {
 		return x.d
 	}
 	x.d.Cloudflare = &st
+	return x.d
+}
+
+// proxyUseless is why nobody is served with the proxy on, in sentences.
+type proxyUseless string
+
+func (e proxyUseless) Error() string { return string(e) }
+
+func (s *Server) uselessBecause(host string, err error) proxyUseless {
+	mode := "Full (strict)"
+	if s.directTLS(host) == "internal" {
+		mode = "Full" // strict refuses a certificate of the installation's own
+	}
+	switch {
+	case errors.Is(err, errWithoutHTTPS):
+		return proxyUseless("With it on, Cloudflare sent visitors in circles: the zone’s SSL/TLS mode is Flexible. Set it to " + mode + ", then turn the proxy on.")
+	case errors.Is(err, errNoCertificate):
+		return "With it on, Cloudflare has no certificate for this name: the free one covers the domain and one level below it, and a new zone waits for its own up to a day. Once there is one, turn the proxy on."
+	}
+	return proxyUseless("With it on, " + err.Error() + ". Check that the zone’s SSL/TLS mode is " + mode + ", then turn the proxy on.")
+}
+
+// turnProxyOn turns the proxy on, in the domain's turn, and off again when nobody is served through it: an
+// SSL/TLS mode of the zone that does not fit takes a site down that answered before.
+func (s *Server) turnProxyOn(ctx context.Context, x *cfDomainCtx) error {
+	if err := s.writeDomainProxy(ctx, x, true); err != nil {
+		return err
+	}
+	known, err := s.lookThrough(ctx, x.d.Hostname, false)
+	if err != nil {
+		if off := s.writeDomainProxy(ctx, x, false); off != nil {
+			return off // it is still on trial: the next check tries again
+		}
+		return s.uselessBecause(x.d.Hostname, err)
+	}
+	if known {
+		return s.endTrial(ctx, x)
+	}
+	return nil
+}
+
+func (s *Server) endTrial(ctx context.Context, x *cfDomainCtx) error {
+	st := *x.d.Cloudflare
+	st.ProxyTrial = nil
+	if err := s.store.SaveDomainCloudflare(ctx, x.d.ID, &st); err != nil {
+		return err
+	}
+	x.d.Cloudflare = &st
+	return nil
+}
+
+// proxyTrial is how long a proxy that went on is looked after.
+const proxyTrial = time.Hour
+
+// proxyFound notes that a person turned a held proxy on in Cloudflare itself.
+func (s *Server) proxyFound(ctx context.Context, d Domain) Domain {
+	c, err := s.cloudflare(ctx)
+	if err != nil || c == nil {
+		return d
+	}
+	x := cfDomainCtx{d: d, c: c}
+	ctx, done, err := s.cloudflareTurn(ctx, &x)
+	if err != nil {
+		return d
+	}
+	defer done()
+	if x.d.Cloudflare == nil || !x.d.Cloudflare.ProxyHeld {
+		return x.d
+	}
+	st := *x.d.Cloudflare
+	st.Created = append([]cfRecord(nil), st.Created...)
+	for i, cr := range st.Created {
+		now, err := c.record(ctx, st.ZoneID, cr.ID)
+		if cr.Proxied = true; err != nil || !now.same(cr) {
+			return x.d // off as it was left, or edited: public DNS can be some minutes behind
+		}
+		st.Created[i] = cr
+	}
+	st.Proxy, st.ProxyHeld, st.ProxyTrouble = false, false, ""
+	if err := s.store.SaveDomainCloudflare(ctx, d.ID, &st); err != nil {
+		s.log.Warn("save the domain's Cloudflare setup", "domain", d.Hostname, "err", err)
+		return x.d
+	}
+	x.d.Cloudflare = &st
+	return x.d
+}
+
+// proxyTried looks whether a proxy that went on a while ago serves, now that public DNS knows of it. What
+// can be told by then decides; a look that finds no reason ends the trial after its time.
+func (s *Server) proxyTried(ctx context.Context, d Domain) Domain {
+	works, over := d.DNS.State == DNSLive && d.DNS.Provider == "Cloudflare", time.Since(*d.Cloudflare.ProxyTrial) > proxyTrial
+	if !works && !over && d.DNS.State != DNSProxied {
+		return d // the name still leads here directly
+	}
+	c, err := s.cloudflare(ctx)
+	if err != nil || c == nil {
+		return d
+	}
+	x := cfDomainCtx{d: d, c: c}
+	ctx, done, err := s.cloudflareTurn(ctx, &x)
+	if err != nil {
+		return d
+	}
+	defer done()
+	if x.d.Cloudflare == nil || x.d.Cloudflare.ProxyTrial == nil {
+		return x.d
+	}
+	var useless error
+	if !works && d.DNS.State == DNSProxied {
+		if works, useless = s.lookThrough(ctx, d.Hostname, true); useless == nil && !works && !over {
+			return x.d
+		}
+	}
+	if useless == nil {
+		err = s.endTrial(ctx, &x)
+	} else if ours, e := s.recordsAsMade(ctx, c, *x.d.Cloudflare); e != nil {
+		err = e
+	} else if !ours {
+		err = s.endTrial(ctx, &x)
+	} else if err = s.writeDomainProxy(ctx, &x, false); err == nil {
+		s.log.Warn("Cloudflare's proxy is off again: nobody was served through it", "domain", d.Hostname, "err", useless)
+		st := *x.d.Cloudflare
+		st.Proxy, st.ProxyHeld, st.ProxyTrouble = true, true, s.uselessBecause(d.Hostname, useless).Error()
+		if err = s.store.SaveDomainCloudflare(ctx, d.ID, &st); err == nil {
+			x.d.Cloudflare = &st
+		}
+	}
+	if err != nil {
+		s.log.Warn("look after Cloudflare's proxy", "domain", d.Hostname, "err", err)
+	}
 	return x.d
 }
 
@@ -561,13 +735,34 @@ func (s *Server) setDomainProxy(ctx context.Context, x *cfDomainCtx, on bool) er
 	if x.d.Cloudflare == nil {
 		return conflictError{errors.New("the domain was moved back in Cloudflare meanwhile")}
 	}
-	return s.writeDomainProxy(ctx, x, on)
+	if !on {
+		return s.writeDomainProxy(ctx, x, false)
+	}
+	wanted := x.d.Cloudflare.Proxy
+	err = s.turnProxyOn(ctx, x)
+	var useless proxyUseless
+	if errors.As(err, &useless) {
+		if wanted { // it was behind the proxy before Set Up, and still is not: the domain goes on saying so
+			st := *x.d.Cloudflare
+			st.Proxy, st.ProxyHeld, st.ProxyTrouble = true, true, useless.Error()
+			if err := s.store.SaveDomainCloudflare(ctx, x.d.ID, &st); err != nil {
+				return err
+			}
+			x.d.Cloudflare = &st
+		}
+		return conflictError{fmt.Errorf("it is off again. %w", err)}
+	}
+	return err
 }
 
 // writeDomainProxy is setDomainProxy in its turn.
 func (s *Server) writeDomainProxy(ctx context.Context, x *cfDomainCtx, on bool) error {
 	st := *x.d.Cloudflare
-	st.Proxy, st.ProxyTrouble = false, "" // it is decided now
+	st.Proxy, st.ProxyTrouble, st.ProxyHeld, st.ProxyTrial = false, "", false, nil // it is decided now
+	if on {
+		now := time.Now().UTC()
+		st.ProxyTrial = &now
+	}
 	st.Created = append([]cfRecord(nil), st.Created...)
 	for i, cr := range st.Created {
 		now, err := x.c.record(ctx, st.ZoneID, cr.ID)

@@ -517,3 +517,15 @@ func (f *fakeCloudflare) tunnelAPI(w http.ResponseWriter, r *http.Request, parts
 		fail(7000, "No route")
 	}
 }
+
+// A plan that only removes a record behind the proxy promises no proxy: nothing it makes could be put behind it.
+func TestPlanOnlyRemoves(t *testing.T) {
+	ours := cfRecord{Type: "A", Name: "app.example.com", Content: "203.0.113.10"}
+	old := cfRecord{ID: "r1", Type: "AAAA", Name: "app.example.com", Content: "2001:db8::1", Proxied: true}
+	if p := planCloudflare("example.com", []cfRecord{ours, old}, []cfRecord{ours}); p.Done || p.Proxy {
+		t.Errorf("%+v", p)
+	}
+	if p := planCloudflare("example.com", []cfRecord{old}, []cfRecord{ours}); !p.Proxy {
+		t.Errorf("one that is replaced: %+v", p)
+	}
+}

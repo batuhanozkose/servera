@@ -65,6 +65,8 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
   const under = !!facts && (off || unchecked || stuck || phone || d.hostname.length > 40)
   const done = () => setAsking(undefined)
   const proxied = d.cloudflare?.created?.some((r) => r.proxied)
+  // Local is as far as a domain comes whose certificate is not a public one.
+  const stands = d.dns.state === 'live' || d.dns.state === 'local'
   return (
     <Anchor id={d.hostname}>
       <Row
@@ -128,7 +130,7 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
                         Turn Off Cloudflare Proxy
                       </MenuItem>
                     ) : (
-                      <MenuItem icon={<Cloud />} disabled={d.dns.state !== 'live'} hint={d.dns.state === 'live' ? undefined : 'Once it is live'} onSelect={() => setAsking('proxy')}>
+                      <MenuItem icon={<Cloud />} disabled={!stands} hint={stands ? undefined : 'Once it is live'} onSelect={() => setAsking('proxy')}>
                         Turn On Cloudflare Proxy…
                       </MenuItem>
                     )}
@@ -186,7 +188,7 @@ function Details({ d }: { d: Domain }) {
   return (
     <>
       <p className="max-w-xl text-body text-pretty text-fg-muted">
-        {byServera ? 'Its record is in Cloudflare. Public DNS shows it within a few minutes, and Servera looks for it by itself.' : unknown ? 'Servera does not know this server’s public address.' : advice(d)}
+        {byServera && !(state === 'proxied' && proxied) ? 'Its record is in Cloudflare. Public DNS shows it within a few minutes, and Servera looks for it by itself.' : unknown ? 'Servera does not know this server’s public address.' : advice(d)}
         {unknown && installationAdmin && (
           <>
             {' '}
@@ -197,7 +199,7 @@ function Details({ d }: { d: Domain }) {
         )}
         {state === 'live' && certExpiresAt && ` It renews by itself before ${absoluteDate(certExpiresAt)}.`}
         {!make && d.cloudflare && ` Its record was set up through Cloudflare ${relativeTime(d.cloudflare.appliedAt)}${proxied ? ', proxied' : ''}.`}
-        {d.cloudflare?.proxy && (state === 'live' || state === 'local' ? ` Cloudflare’s proxy is not back on yet. ${d.cloudflare.proxyTrouble ?? ''}` : ' Cloudflare’s proxy goes back on once the domain is live.')}
+        {d.cloudflare?.proxy && (state === 'live' || state === 'local' || d.cloudflare.proxyHeld ? ` Cloudflare’s proxy is not back on yet. ${d.cloudflare.proxyTrouble ?? ''}` : ' Cloudflare’s proxy goes back on once the domain is live.')}
         {couldBe && cloudflare.data?.connected === false && (
           <>
             {' '}

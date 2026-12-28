@@ -100,14 +100,16 @@ When the domain's DNS is on Cloudflare, Servera can create the record itself
    goes back on by itself once the domain is Live, usually within a few minutes; the dialog says so. Until
    then visitors reach your server directly, which an app that accepts only Cloudflare's requests refuses.
    The zone's SSL/TLS mode has to be **Full (strict)**. If Cloudflare refuses, the domain says why, and
-   every check tries again.
+   every check tries again. If visitors do not arrive through the proxy, as with the mode **Flexible**, Servera
+   turns it off again and says so; put it right, then press **Turn On Cloudflare Proxy…**. An installation
+   with certificates of its own (`--tls internal`) leaves the proxy to you: it needs the mode **Full**.
 3. **Move Back…** in the domain's ⋯ menu removes what Servera created and restores the records it
    replaced, exactly. It refuses if the records were edited in Cloudflare since, and says what changed.
 4. **Turn On Cloudflare Proxy…**, in the same menu, turns it on where it does not come back by itself: for a
    domain that was not behind it before, or one that was set up before Servera did this. It becomes
    available once the domain is Live. Set the zone's SSL/TLS mode to **Full (strict)** in Cloudflare
    first; Servera then checks the domain through the proxy, and shows it as Live while Cloudflare reaches
-   this server.
+   this server. If it does not, the proxy goes off again.
 
 **From the CLI and AI agents.** `servera domain shop.example.com` and the MCP tool
 `generate-domain` set the records up in Cloudflare at once when the name has no address records
