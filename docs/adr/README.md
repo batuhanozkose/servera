@@ -144,6 +144,7 @@ record supersedes an earlier one.
 | [0137](0137-certificates-for-names-of-several-servers.md) | Certificates for a name that leads to several servers | Accepted |
 | [0139](0139-android-notifications-through-firebase.md) | Android notifications through Firebase | Accepted |
 | [0140](0140-unused-images.md) | Unused images go by themselves | Accepted |
+| [0141](0141-languages.md) | Languages: few, whole, and the site first | Accepted |
 
 ## Template
 

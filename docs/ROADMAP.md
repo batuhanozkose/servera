@@ -139,6 +139,8 @@ Wanted, not held to 1.0, and in none of the milestones below:
 - ○ After 1.0: a temporary link to show an app to somebody at once, without an account or a domain, through
   Cloudflare's quick tunnels. It ends by itself and never takes the place of **Publish**: the address changes
   each time, 200 requests at once, no server-sent events
+- Languages ([ADR 0141](adr/0141-languages.md)): ✅ servera.build in ten of them; ○ after 1.0: the dashboard and the
+  apps, Turkish first, then Spanish, Brazilian Portuguese and Chinese, each one released when it is whole
 - ○ After 1.0: limits for a workspace's CPU, memory and disk, set by an administrator ([ADR
   0134](adr/0134-limits-per-workspace.md))
 - ○ Certificates shared between servers; network and DNS logs
