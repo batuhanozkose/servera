@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -113,10 +114,29 @@ func TestEdgeHidesAccessCookie(t *testing.T) {
 	e := NewEdge("unix:///run/servera-edge/admin.sock", "", "")
 	raw, _ := json.Marshal(e.render([]protocol.Route{
 		{Host: "preview.example.com", Upstreams: []string{"srv-web-x-0:3000"}, TLS: "acme", AuthURL: "https://panel.example.com/api/edge/check"},
-		{Host: "open.example.com", Upstreams: []string{"srv-web-y-0:3000"}, TLS: "acme"},
+		{Host: "open.example.com", Upstreams: []string{"srv-web-y-0:3000"}, TLS: "acme", ServiceID: "s", EnvironmentID: "e"},
+		{Host: "panel.example.com", Upstreams: []string{"servera-server:8080"}, TLS: "acme"},
 	}))
-	if n := strings.Count(string(raw), `servera_access=[^;]*`); n != 1 {
-		t.Errorf("the access cookie is stripped on %d routes, want only the protected one", n)
+	if n := strings.Count(string(raw), `(^|;\\s*)servera_access=`); n != 2 {
+		t.Errorf("the access cookie is stripped on %d routes, want the services' two and not the dashboard's", n)
+	}
+	m := regexp.MustCompile(`"Cookie":\[\{"replace":"\$1","search_regexp":("[^"]*")`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("no Cookie replacement")
+	}
+	var expr string
+	if err := json.Unmarshal(m[1], &expr); err != nil {
+		t.Fatal(err)
+	}
+	// Two of them: a sibling name can set one for the whole domain, which must not hide the real one.
+	for in, want := range map[string]string{
+		"servera_access=a; servera_access=b":           "",
+		"x=1; servera_access=a; servera_access=b; y=2": "x=1; y=2",
+		"x=1; y=2": "x=1; y=2",
+	} {
+		if got := regexp.MustCompile(expr).ReplaceAllString(in, "$1"); got != want {
+			t.Errorf("%q became %q", in, got)
+		}
 	}
 }
 

@@ -404,11 +404,13 @@ func (e *Edge) renderWith(routes []protocol.Route, opts renderOpts, certs ...Cer
 			handle := route["handle"].([]obj)
 			handle[len(handle)-1]["stream_close_delay"] = streamCloseDelay
 		}
-		if r.AuthURL != "" {
-			// The access cookie is the edge's: the service never sees it, so its logs cannot leak it.
+		if r.ServiceID != "" || r.AuthURL != "" {
+			// The access cookie is the edge's: no service sees it, an open one neither, whose name may have
+			// been a protected one's and be it again. Servera's own routes keep it: other servers' edges
+			// ask the dashboard's about it.
 			proxy := route["handle"].([]obj)[len(route["handle"].([]obj))-1]
 			proxy["headers"].(obj)["request"].(obj)["replace"].(obj)["Cookie"] =
-				[]obj{{"search_regexp": `(^|;\s*)` + edgeAccessCookie + `=[^;]*;?\s*`, "replace": "$1"}}
+				[]obj{{"search_regexp": `(^|;\s*)` + edgeAccessCookie + `=[^;]*(?:;\s*` + edgeAccessCookie + `=[^;]*)*;?\s*`, "replace": "$1"}}
 		}
 		switch r.TLS {
 		case "acme":
