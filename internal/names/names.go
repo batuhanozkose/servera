@@ -125,6 +125,9 @@ CREATE TABLE IF NOT EXISTS name_challenges (
 	record_id   text,
 	created_at  timestamptz NOT NULL
 );
+-- Until 2026-12-29 a claim over IPv6 was kept with its whole address.
+UPDATE names SET claimed_from = network(set_masklen(claimed_from::inet, 64))::text
+	WHERE claimed_from LIKE '%:%' AND claimed_from NOT LIKE '%/%' AND claimed_from NOT LIKE '%\%%';
 CREATE INDEX IF NOT EXISTS name_challenges_name ON name_challenges (name, created_at);
 CREATE TABLE IF NOT EXISTS zone_records (
 	name       text PRIMARY KEY,
@@ -268,6 +271,16 @@ func (s *Service) usable(a netip.Addr) error {
 	return nil
 }
 
+// claimant is what claims are counted by: an IPv6 address by the /64 around it, the least that anybody
+// gets, or one server could claim from as many addresses as it likes.
+func claimant(a netip.Addr) string {
+	if a.Is4() {
+		return a.String()
+	}
+	network, _ := a.WithZone("").Prefix(64)
+	return network.String()
+}
+
 func family(a netip.Addr) int {
 	if a.Is4() {
 		return 4
@@ -368,9 +381,10 @@ func (s *Service) Claim(ctx context.Context, r *http.Request, held bool) (Claime
 	}
 	defer unlock()
 	now := s.now()
+	from := claimant(addr)
 	var recent, live int
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE claimed_at > $2), count(*) FILTER (WHERE released_at IS NULL)
-		FROM names WHERE claimed_from = $1 AND held = $3`, addr.String(), now.Add(-24*time.Hour), held).Scan(&recent, &live); err != nil {
+		FROM names WHERE claimed_from = $1 AND held = $3`, from, now.Add(-24*time.Hour), held).Scan(&recent, &live); err != nil {
 		return Claimed{}, err
 	}
 	perDay, most := ClaimsPerAddressPerDay, LiveNamesPerAddress
@@ -378,10 +392,10 @@ func (s *Service) Claim(ctx context.Context, r *http.Request, held bool) (Claime
 		perDay, most = HoldsPerAddressPerDay, HeldNamesPerAddress
 	}
 	if recent >= perDay {
-		return Claimed{}, fail(http.StatusTooManyRequests, "%s claimed %d names today: try again tomorrow, or renew the one you have", addr, recent)
+		return Claimed{}, fail(http.StatusTooManyRequests, "%s claimed %d names today: try again tomorrow, or renew the one you have", from, recent)
 	}
 	if live >= most {
-		return Claimed{}, fail(http.StatusTooManyRequests, "%s holds %d names already: release one first", addr, live)
+		return Claimed{}, fail(http.StatusTooManyRequests, "%s holds %d names already: release one first", from, live)
 	}
 	key := newKey()
 	var name string
@@ -391,7 +405,7 @@ func (s *Service) Claim(ctx context.Context, r *http.Request, held bool) (Claime
 			continue
 		}
 		tag, err := s.DB.Exec(ctx, `INSERT INTO names (name, key_hash, claimed_from, claimed_at, renewed_at, held, term) VALUES ($1, $2, $3, $4, $4, $5, $6)
-			ON CONFLICT (name) DO NOTHING`, n, hashKey(key), addr.String(), now, held, term)
+			ON CONFLICT (name) DO NOTHING`, n, hashKey(key), from, now, held, term)
 		if err != nil {
 			return Claimed{}, err
 		}
