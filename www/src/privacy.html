@@ -1,99 +1,99 @@
-<p class="lead">The Servera app talks to the installation you connect it to. Notifications, if you turn them on, pass through
-our relay, sealed. It has no analytics and no ads. We do not track you, and we sell nothing.</p>
+<p class="lead">[[The Servera app talks to the installation you connect it to. Notifications, if you turn them on, pass through
+our relay, sealed. It has no analytics and no ads. We do not track you, and we sell nothing.]]</p>
 
 <section>
-<h2>What this covers</h2>
+<h2>[[What this covers]]</h2>
 <div>
-<p>The Servera app for iPhone, iPad, Mac and Android, the push relay at <code>relay.servera.build</code>, the free names from
+<p>[[The Servera app for iPhone, iPad, Mac and Android, the push relay at <code>relay.servera.build</code>, the free names from
 <code>names.servera.build</code> and this website.
 “We” are the maintainers of the open-source Servera project,
-<a href="https://github.com/servera-build">github.com/servera-build</a>.</p>
+<a href="https://github.com/servera-build">github.com/servera-build</a>.]]</p>
 </div>
 </section>
 
 <section>
-<h2>The app</h2>
+<h2>[[The app]]</h2>
 <div>
-<p><b>What it connects to.</b> The Servera installation you pair it with, at the address you choose. Your
+<p>[[<b>What it connects to.</b> The Servera installation you pair it with, at the address you choose. Your
 projects, services, logs, metrics and members travel between that installation and your device. We never
-receive them.</p>
-<p><b>What it keeps.</b> Each installation’s name and address, and the token that signs your device in, in the
+receive them.]]</p>
+<p>[[<b>What it keeps.</b> Each installation’s name and address, and the token that signs your device in, in the
 Keychain, on Android sealed with a key in the Android Keystore. The app’s own widgets share them, to show your installation’s status. Removing an installation in
-the app deletes them, and the installation can revoke the device at any time.</p>
-<p><b>Camera.</b> On a phone or tablet, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent
-anywhere.</p>
-<p><b>Face ID, Touch ID and your screen lock.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app
-only whether it matched.</p>
-<p><b>On a Mac.</b> Once a day the app asks GitHub whether there is a new version. If you choose Use This Mac, it
-downloads Ubuntu from its publisher and Servera from GitHub, and runs them on your Mac.</p>
-<p><b>The demo.</b> It runs on your device, from sample data that ships with the app, and makes no network
-requests.</p>
-<p><b>Crash reports.</b> The app contains no analytics, advertising or tracking code. If you choose in
-your device’s settings to share analytics with app developers, Apple or Google may pass us anonymous crash reports.</p>
+the app deletes them, and the installation can revoke the device at any time.]]</p>
+<p>[[<b>Camera.</b> On a phone or tablet, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent
+anywhere.]]</p>
+<p>[[<b>Face ID, Touch ID and your screen lock.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app
+only whether it matched.]]</p>
+<p>[[<b>On a Mac.</b> Once a day the app asks GitHub whether there is a new version. If you choose Use This Mac, it
+downloads Ubuntu from its publisher and Servera from GitHub, and runs them on your Mac.]]</p>
+<p>[[<b>The demo.</b> It runs on your device, from sample data that ships with the app, and makes no network
+requests.]]</p>
+<p>[[<b>Crash reports.</b> The app contains no analytics, advertising or tracking code. If you choose in
+your device’s settings to share analytics with app developers, Apple or Google may pass us anonymous crash reports.]]</p>
 </div>
 </section>
 
 <section>
-<h2>Notifications</h2>
+<h2>[[Notifications]]</h2>
 <div>
-<p>They are off until you turn them on.</p>
-<p><b>What the relay keeps.</b> The app gets a push token from Apple, or on Android an
+<p>[[They are off until you turn them on.]]</p>
+<p>[[<b>What the relay keeps.</b> The app gets a push token from Apple, or on Android an
 installation id from Google’s Firebase, and registers it with
 <code>relay.servera.build</code>. The relay stores that token or id, whether it belongs to a development or a released
-build, and a fingerprint (a SHA-256 hash) of a random key it gives the app. That is all it keeps about you.</p>
-<p><b>What it can read.</b> Not the notifications: each is sealed on your installation with a key that only your
+build, and a fingerprint (a SHA-256 hash) of a random key it gives the app. That is all it keeps about you.]]</p>
+<p>[[<b>What it can read.</b> Not the notifications: each is sealed on your installation with a key that only your
 device holds. The relay hands it to Apple’s push service, which delivers it under
 <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>, or to Firebase Cloud Messaging, under
-<a href="https://policies.google.com/privacy">Google’s</a>.</p>
-<p><b>On Android.</b> The app asks Google for that id only when you turn notifications on, and gives it up when you turn
-the last ones off. It uses no other part of Firebase, and no Analytics.</p>
-<p><b>Live Activities.</b> On an iPhone they follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot
+<a href="https://policies.google.com/privacy">Google’s</a>.]]</p>
+<p>[[<b>On Android.</b> The app asks Google for that id only when you turn notifications on, and gives it up when you turn
+the last ones off. It uses no other part of Firebase, and no Analytics.]]</p>
+<p>[[<b>Live Activities.</b> On an iPhone they follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot
 be sealed. For these the relay passes on only the deploy’s stage (“Deploying” or “Failed”, for example) and when it
-started. The app puts the service’s name on them, on your device.</p>
-<p><b>When it forgets.</b> The relay does not keep the notifications it passes on. Turning notifications off, or
-removing the installation from the app, deletes its record. A record unused for 90 days is deleted on its own.</p>
+started. The app puts the service’s name on them, on your device.]]</p>
+<p>[[<b>When it forgets.</b> The relay does not keep the notifications it passes on. Turning notifications off, or
+removing the installation from the app, deletes its record. A record unused for 90 days is deleted on its own.]]</p>
 </div>
 </section>
 
 <section>
-<h2>This website</h2>
+<h2>[[This website]]</h2>
 <div>
-<p>This website and the documentation set no cookies. We count visits with <a href="https://umami.is">Umami</a>, on
+<p>[[This website and the documentation set no cookies. We count visits with <a href="https://umami.is">Umami</a>, on
 our own server at <code>stats.servera.build</code>. It records the page, the site that linked to it, the country, and
 the kind of browser and device, but no IP address and nothing else that identifies you. Browsers that send Do Not
 Track are not counted. We look at these counts only in total, to see what people read, and share them with no
-one.</p>
-<p>Like any web server, the one that runs this website and the relay records each request: the time, the IP address,
+one.]]</p>
+<p>[[Like any web server, the one that runs this website and the relay records each request: the time, the IP address,
 the page, the result and the browser’s user agent. This keeps the service running and stops abuse. These records are
-kept for at most 30 days and are not shared.</p>
+kept for at most 30 days and are not shared.]]</p>
 </div>
 </section>
 
 <section>
-<h2>Your own servers</h2>
+<h2>[[Your own servers]]</h2>
 <div>
-<p>The data on a Servera installation belongs to whoever runs it, and Servera does not send it to us. When an
-installation checks for updates it asks GitHub and the container registry, not us.</p>
-<p><b>A free name.</b> An installation without a domain gets a name from us, at <code>names.servera.build</code>. We
+<p>[[The data on a Servera installation belongs to whoever runs it, and Servera does not send it to us. When an
+installation checks for updates it asks GitHub and the container registry, not us.]]</p>
+<p>[[<b>A free name.</b> An installation without a domain gets a name from us, at <code>names.servera.build</code>. We
 keep the name, the address it points to, a hash of its key, and when it was claimed and last renewed. A name not
 renewed for 30 days is released; one held for a private installation, after a year. Your visitors do not pass
-through us.</p>
+through us.]]</p>
 </div>
 </section>
 
 <section>
-<h2>Children</h2>
+<h2>[[Children]]</h2>
 <div>
-<p>Servera is a tool for running software on servers and is not directed at children.</p>
+<p>[[Servera is a tool for running software on servers and is not directed at children.]]</p>
 </div>
 </section>
 
 <section>
-<h2>Questions</h2>
+<h2>[[Questions]]</h2>
 <div>
-<p>Ask in <a href="https://github.com/servera-build/servera/discussions">GitHub Discussions</a>, or report a security
+<p>[[Ask in <a href="https://github.com/servera-build/servera/discussions">GitHub Discussions</a>, or report a security
 problem privately through
-<a href="https://github.com/servera-build/servera/security/advisories/new">a security advisory</a>.</p>
-<p>If this policy changes, the new version is posted here with a new date. This one is of {{UPDATED}}.</p>
+<a href="https://github.com/servera-build/servera/security/advisories/new">a security advisory</a>.]]</p>
+<p>[[If this policy changes, the new version is posted here with a new date. This one is of {{UPDATED}}.]]</p>{{SOURCE}}
 </div>
 </section>

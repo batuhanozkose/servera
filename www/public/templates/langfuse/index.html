@@ -7,11 +7,16 @@
 <meta name="description" content="Self-host Langfuse on your own server with Servera: Langfuse, Worker, ClickHouse, Files, Postgres, Redis, set up in one step. LLM observability for the AI apps you run, with traces, evaluations, prompt management and costs, on ClickHouse, Postgres and Redis; wants 16 GB of memory, and its files live">
 <link rel="canonical" href="https://servera.build/templates/langfuse/">
 <link rel="alternate" type="text/markdown" href="/templates/langfuse/index.md">
+<link rel="alternate" hreflang="en" href="https://servera.build/templates/langfuse/">
+<link rel="alternate" hreflang="tr" href="https://servera.build/tr/templates/langfuse/">
+<link rel="alternate" hreflang="x-default" href="https://servera.build/templates/langfuse/">
 <meta name="apple-itunes-app" content="app-id=6848118140">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Servera">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="tr_TR">
 <meta property="og:title" content="Self-host Langfuse · Servera">
 <meta property="og:description" content="Self-host Langfuse on your own server with Servera: Langfuse, Worker, ClickHouse, Files, Postgres, Redis, set up in one step. LLM observability for the AI apps you run, with traces, evaluations, prompt management and costs, on ClickHouse, Postgres and Redis; wants 16 GB of memory, and its files live">
 <meta property="og:url" content="https://servera.build/templates/langfuse/">
@@ -66,7 +71,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 #nav a:not(.brand,.btn):hover{color:var(--fg)}
 /* where one is, after the mark */
 .brand:has(+.here){margin-inline-end:0}
-#nav .here{margin:0 auto 0 -16px}
+#nav .here{margin-inline:-16px auto}
 .here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
 
 /* round buttons: one that matters, the others quiet */
@@ -90,7 +95,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
 [dir=rtl] .tongues li a{text-align:right}
 .tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
-#nav .tongue{white-space:nowrap}
+#nav a{white-space:nowrap}
 #nav .tongue[hidden]{display:none}
 
 /* Letters that join, and those that stand in squares, keep their own distance. */
@@ -100,7 +105,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 
 /* The first words of a page, in the same place and size as at home, and under them one line. */
 .head{padding:min(5svh,56px) 20px 0;text-align:center}
-.head h1{font-size:min(9.2vw,17svh);line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
+.head h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
 .head h1 span{display:inline-block}
 .head p{margin:min(2svh,20px) auto 0;font-size:clamp(17px,1.5vw,28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
 
@@ -110,7 +115,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 
 /* an address that leads nowhere */
 .nowhere{min-height:calc(100svh - 56px - 108px);display:grid;place-items:center;padding:24px 20px;text-align:center}
-.nowhere h1{font-size:min(9.2vw,17svh);line-height:1.12;font-weight:600;letter-spacing:-.03em}
+.nowhere h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1.12;font-weight:600;letter-spacing:-.03em}
 .nowhere a{white-space:nowrap;text-decoration:underline;text-decoration-color:var(--border-strong);text-decoration-thickness:.045em;text-underline-offset:.13em;transition:text-decoration-color .2s}
 .nowhere a:hover{text-decoration-color:var(--fg)}
 
@@ -124,21 +129,21 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .policy .lead{max-width:34em;margin:min(2svh,20px) auto min(11svh,120px);padding:0 20px;font-size:clamp(19px,1.6vw,30px);line-height:1.45;letter-spacing:-.014em;text-align:center;text-wrap:balance}
 .policy section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);gap:8px 40px;max-width:960px;margin:0 auto;padding:0 28px 56px}
 .policy h2{font-size:17px;line-height:1.6;font-weight:600;letter-spacing:-.01em}
-.policy section p{color:var(--muted);text-wrap:pretty}
+.policy section p{color:var(--muted);text-wrap:pretty;overflow-wrap:break-word}
 .policy p+p{margin-top:16px}
 .policy b{color:var(--fg);font-weight:600}
 .policy code{font:.9em var(--mono);color:var(--fg);overflow-wrap:anywhere}
 
 /* An upright window: its words stand under each other, as at home. */
 @media (max-aspect-ratio:1/1){
-  .head h1{font-size:min(17.4vw,12.5svh)}
-  .nowhere h1{font-size:15.6vw}
+  .head h1{font-size:min(17.4vw,12.5svh,(100vw - 40px)/var(--word,1))}
+  .nowhere h1{font-size:min(15.6vw,(100vw - 40px)/var(--word,1))}
 }
 @media (max-width:600px){
   #nav .wrap{gap:18px;padding-inline:20px}
   .brand:has(+.here){gap:0}
   .brand:has(+.here) span{display:none}
-  #nav .here{margin-left:-8px}
+  #nav .here{margin-inline-start:-8px}
   footer .wrap{padding-inline:20px}
   footer .fl{margin-inline-start:0}
   /* wherever its name stands in the last line, the list opens at the edge of the page */
@@ -154,9 +159,12 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 @media (max-width:600px){
   html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
 }
-@media (max-width:430px){#nav .here~a[href*="github"]{display:none}}
-@media (max-width:385px){#nav a[href*="github"]{display:none}}
-@media (max-width:350px){#nav .wrap{gap:12px;padding-inline:16px}}
+@media (max-width:430px){#nav .here~a[href*="github"],html:not([lang=en]) #nav a[href$="#apps"],html:is([lang=ru],[lang=ja]) #nav .here~a[href*="docs."]{display:none}}
+@media (max-width:385px){#nav a[href*="github"],html:not([lang=en]) #nav .here~a:not(.btn,.tongue),html:is([lang=ru],[lang=ja]) #nav a[href*="docs."],[lang=ja] #nav .here~.tongue{display:none}}
+@media (max-width:350px){
+  #nav .wrap{gap:12px;padding-inline:16px}
+  html:not([lang=en]) .brand span{display:none}
+}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}
@@ -186,13 +194,17 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .field input{caret-color:transparent}
 .inside .field input{caret-color:var(--fg)}
 @keyframes blink{55%{opacity:0}}
+/* where one writes from the right, a name in our letters runs the other way: the browser's caret knows */
+[dir=rtl] .field::after{left:auto;right:-.035em}
+[dir=rtl] .typed .field::after{display:none}
+[dir=rtl] .typed .field input{caret-color:var(--fg)}
 .all .head p{height:1.45em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* the wall: what fits stands out, and nothing moves */
 .all ul{list-style:none;margin:min(5svh,52px) auto 0;padding:0 28px;max-width:58em;text-align:center;font:600 max(19px,min(1.84vw,2.9svh))/1.74 var(--display);letter-spacing:-.022em}
 .all li{display:inline-block;margin:0 .46em;transition:opacity .2s}
 .all li a{display:block;white-space:nowrap}
-.all li svg{width:.96em;height:.96em;margin-right:.36em;vertical-align:-.15em;filter:grayscale(1)}
+.all li svg{width:.96em;height:.96em;margin-inline-end:.36em;vertical-align:-.15em;filter:grayscale(1)}
 .all li:is(.in,:hover,:focus-within) svg{color:var(--mark);filter:none}
 .all li span{text-decoration:underline transparent;text-decoration-thickness:.07em;text-underline-offset:.2em;transition:text-decoration-color .2s}
 .all li:is(.best,:hover) span{text-decoration-color:currentColor}
@@ -254,6 +266,8 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
   .app h1{font-size:min(17.4vw,12.5svh,(100vw - 40px)/var(--word))}
   .all ul{font-size:max(19px,2.5vw)}
 }
+/* Longer sentences than the English ones need two lines sooner. */
+@media (max-width:1100px){html:not([lang=en]) .all .head p{height:2.9em;white-space:normal}}
 @media (max-width:760px){
   /* The wall is longer than the window: what fits comes up to the words. */
   .seek li{display:none}
@@ -261,6 +275,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
   .all ul{display:flex;flex-wrap:wrap;justify-content:center;padding:0 12px;line-height:1.9}
   .all li{margin:0 .4em;order:var(--at,0)}
   .all .head p{height:2.8em;white-space:normal}
+  html:not([lang=en]) .all .head p{height:auto;min-height:4.2em}
   .room{container-type:inline-size;min-height:0;margin:28px 20px}
   .map{--u:min(100cqw/var(--V),1.2px);width:calc(var(--u)*var(--V));height:calc(var(--u)*var(--K))}
   .map li{left:calc(var(--u)*var(--a));top:calc(var(--u)*var(--b));width:calc(var(--u)*var(--w))}
@@ -285,7 +300,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 }
 @media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]},{"@type":"WebSite","@id":"https://servera.build/#website","url":"https://servera.build","name":"Servera","publisher":{"@id":"https://servera.build/#org"}},{"@type":"WebPage","@id":"https://servera.build/templates/langfuse/","url":"https://servera.build/templates/langfuse/","name":"Langfuse on Servera","dateModified":"2026-12-22","about":{"@type":"SoftwareApplication","name":"Langfuse","applicationCategory":"AI","url":"https://langfuse.com","license":"MIT"},"isPartOf":{"@id":"https://servera.build/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Templates","item":"https://servera.build/templates/"},{"@type":"ListItem","position":2,"name":"Langfuse","item":"https://servera.build/templates/langfuse/"}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]},{"@type":"WebSite","@id":"https://servera.build/#website","url":"https://servera.build","name":"Servera","publisher":{"@id":"https://servera.build/#org"}},{"@type":"WebPage","@id":"https://servera.build/templates/langfuse/","url":"https://servera.build/templates/langfuse/","name":"Langfuse on Servera","inLanguage":"en","dateModified":"2026-12-22","about":{"@type":"SoftwareApplication","name":"Langfuse","applicationCategory":"AI","url":"https://langfuse.com","license":"MIT"},"isPartOf":{"@id":"https://servera.build/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Templates","item":"https://servera.build/templates/"},{"@type":"ListItem","position":2,"name":"Langfuse","item":"https://servera.build/templates/langfuse/"}]}]}</script>
 <script src="/site.js?a1eae08c" defer></script>
 <script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
 </head>
@@ -311,7 +326,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 </main>
 <footer><div class="wrap">
   <span>Open source, Apache 2.0. Public preview, <a href="https://github.com/servera-build/servera/blob/main/CHANGELOG.md">v0.1.0-rc.59</a></span>
-  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a></div>
+  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a><details class="tongues"><summary>English</summary><ul><li><a href="/templates/langfuse/" hreflang="en" lang="en" dir="ltr" aria-current="true">English</a></li><li><a href="/tr/templates/langfuse/" hreflang="tr" lang="tr" dir="ltr">Türkçe</a></li></ul></details></div>
 </div></footer>
 </body>
 </html>

@@ -23,13 +23,17 @@
 .field input{caret-color:transparent}
 .inside .field input{caret-color:var(--fg)}
 @keyframes blink{55%{opacity:0}}
+/* where one writes from the right, a name in our letters runs the other way: the browser's caret knows */
+[dir=rtl] .field::after{left:auto;right:-.035em}
+[dir=rtl] .typed .field::after{display:none}
+[dir=rtl] .typed .field input{caret-color:var(--fg)}
 .all .head p{height:1.45em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* the wall: what fits stands out, and nothing moves */
 .all ul{list-style:none;margin:min(5svh,52px) auto 0;padding:0 28px;max-width:58em;text-align:center;font:600 max(19px,min(1.84vw,2.9svh))/1.74 var(--display);letter-spacing:-.022em}
 .all li{display:inline-block;margin:0 .46em;transition:opacity .2s}
 .all li a{display:block;white-space:nowrap}
-.all li svg{width:.96em;height:.96em;margin-right:.36em;vertical-align:-.15em;filter:grayscale(1)}
+.all li svg{width:.96em;height:.96em;margin-inline-end:.36em;vertical-align:-.15em;filter:grayscale(1)}
 .all li:is(.in,:hover,:focus-within) svg{color:var(--mark);filter:none}
 .all li span{text-decoration:underline transparent;text-decoration-thickness:.07em;text-underline-offset:.2em;transition:text-decoration-color .2s}
 .all li:is(.best,:hover) span{text-decoration-color:currentColor}
@@ -91,6 +95,8 @@
   .app h1{font-size:min(17.4vw,12.5svh,(100vw - 40px)/var(--word))}
   .all ul{font-size:max(19px,2.5vw)}
 }
+/* Longer sentences than the English ones need two lines sooner. */
+@media (max-width:1100px){html:not([lang=en]) .all .head p{height:2.9em;white-space:normal}}
 @media (max-width:760px){
   /* The wall is longer than the window: what fits comes up to the words. */
   .seek li{display:none}
@@ -98,6 +104,7 @@
   .all ul{display:flex;flex-wrap:wrap;justify-content:center;padding:0 12px;line-height:1.9}
   .all li{margin:0 .4em;order:var(--at,0)}
   .all .head p{height:2.8em;white-space:normal}
+  html:not([lang=en]) .all .head p{height:auto;min-height:4.2em}
   .room{container-type:inline-size;min-height:0;margin:28px 20px}
   .map{--u:min(100cqw/var(--V),1.2px);width:calc(var(--u)*var(--V));height:calc(var(--u)*var(--K))}
   .map li{left:calc(var(--u)*var(--a));top:calc(var(--u)*var(--b));width:calc(var(--u)*var(--w))}

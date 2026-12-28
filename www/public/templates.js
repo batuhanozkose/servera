@@ -10,13 +10,24 @@
 
   // --- finding ----------------------------------------------------------------------------------
 
+  const LANG = document.documentElement.lang;
   const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const NOTHING = new Set('a an and app apps alternative any best for free good host hosted i in it like me my of on open or our own run self server software some something source the to tool with'.split(' '));
-  const entries = items.map((li) => ({ li, names: li.dataset.names.split('|'), kind: li.dataset.kind, about: li.dataset.about, kin: (li.dataset.kin || '').split(' ') }));
+  const NOTHING = new Set('a an and app apps alternative any best for free good host hosted i in it like me my of on open or our own run self server software some something source the to tool with'.split(' ').concat((wall.dataset.nothing || '').split(' ')));
+  // Arabic writes the article into its word: "الملاحظات" and "ملاحظات" are one.
+  const bare = (text) => (LANG === 'ar' ? text.replace(/(^| )(?:[وبفك]?ال|لل)(?=\p{L}{3})/gu, '$1') : text);
+  const entries = items.map((li) => ({ li, names: li.dataset.names.split('|'), kind: bare(li.dataset.kind), about: bare(li.dataset.about), kin: (li.dataset.kin || '').split(' ') }));
+  // Chinese and Japanese write no blanks between words: there a word is found anywhere in a text, and
+  // the browser tells where one ends in what is typed.
+  const dense = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+  const parts = (text) => text.split(/\s+/).flatMap((w) => (dense.test(w) && window.Intl?.Segmenter
+    ? [...new Intl.Segmenter(LANG, { granularity: 'word' }).segment(w)].map((s) => s.segment) : [w])).flatMap((w) => bare(fold(w)).split(' ')).filter(Boolean);
   // Where a word begins in a text; one of two letters only counts whole.
-  const at = (text, w) => ` ${text} `.indexOf(w.length > 2 ? ` ${w}` : ` ${w} `);
-  // "blogs" finds "blog", "invoice" finds "invoicing".
-  const forms = (w) => [w, ...['s', 'e', 'es', 'ing'].filter((end) => w.endsWith(end) && w.length - end.length > 3).map((end) => w.slice(0, -end.length))];
+  const at = (text, w) => (dense.test(w) ? text.indexOf(w) : ` ${text} `.indexOf(w.length > 2 ? ` ${w}` : ` ${w} `));
+  // "blogs" finds "blog", "invoice" finds "invoicing". Other languages change more at the end of a word
+  // ("faturalar", "заметки"): there the last letters count less, as long as enough of it is left.
+  const forms = (w) => [w, ...['s', 'e', 'es', 'ing'].filter((end) => w.endsWith(end) && w.length - end.length > 3).map((end) => w.slice(0, -end.length)),
+    ...(LANG === 'en' || dense.test(w) ? [] : [1, 2, 3].filter((n) => w.length - n > 2 + n).map((n) => w.slice(0, -n))),
+    ...(LANG === 'tr' && w.length > 5 ? [w.replace(/l[ae]r[iı]?$/, '')] : [])];
   const weigh = (w, { names, kind, about, kin }) => {
     if (names.includes(w)) return 900;
     if (names.some((n) => n.startsWith(w))) return 800;
@@ -35,7 +46,7 @@
     return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
   };
   const find = (text) => {
-    const whole = fold(text), every = whole.split(' ').filter(Boolean), telling = every.filter((w) => !NOTHING.has(w)), words = telling.length ? telling : every;
+    const whole = fold(text), every = parts(text), telling = every.filter((w) => !NOTHING.has(w)), words = telling.length ? telling : every;
     let some = entries.map((e) => {
       if (e.names.includes(whole)) return { li: e.li, score: 900 };
       const fits = words.map((w) => weigh(w, e)), missed = fits.filter((f) => !f).length;
@@ -53,9 +64,9 @@
       const name = document.createElement('span');
       name.className = 'sr';
       name.textContent = `${li.querySelector('span').textContent}: `;
-      line.replaceChildren(name, `${li.dataset.short}.`);
+      line.replaceChildren(name, li.dataset.short + wall.dataset.stop);
     }
-    else if (li || (input.value.trim() && !found.length)) line.textContent = 'Not here yet. An image or a Compose file runs, too.';
+    else if (li || (input.value.trim() && !found.length)) line.textContent = wall.dataset.none;
     else line.innerHTML = SAY;
   };
   // Letters as large as the window has room for.
@@ -77,7 +88,7 @@
     if (none) found = [ask];
     items.concat(ask).forEach((li) => li.classList.remove('in', 'best'));
     found.forEach((li, i) => { li.classList.add('in'); li.style.setProperty('--at', i); });
-    ask.querySelector('span').textContent = none ? `Ask for ${text.trim()}` : ASK;
+    ask.querySelector('span').textContent = none ? wall.dataset.ask.replace('{text}', () => text.trim()) : ASK;
     ask.firstChild.href = none ? ISSUE + encodeURIComponent(text.trim()) : ISSUE;
     best = found[0] || null;
     best?.classList.add('best');

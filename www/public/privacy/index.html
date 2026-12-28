@@ -6,11 +6,32 @@
 <title>Privacy Policy · Servera</title>
 <meta name="description" content="What the Servera app, its push relay and this website do with your data.">
 <link rel="canonical" href="https://servera.build/privacy">
+<link rel="alternate" hreflang="en" href="https://servera.build/privacy">
+<link rel="alternate" hreflang="de" href="https://servera.build/de/privacy">
+<link rel="alternate" hreflang="es" href="https://servera.build/es/privacy">
+<link rel="alternate" hreflang="fr" href="https://servera.build/fr/privacy">
+<link rel="alternate" hreflang="pt-BR" href="https://servera.build/pt-br/privacy">
+<link rel="alternate" hreflang="tr" href="https://servera.build/tr/privacy">
+<link rel="alternate" hreflang="ru" href="https://servera.build/ru/privacy">
+<link rel="alternate" hreflang="ar" href="https://servera.build/ar/privacy">
+<link rel="alternate" hreflang="zh-Hans" href="https://servera.build/zh/privacy">
+<link rel="alternate" hreflang="ja" href="https://servera.build/ja/privacy">
+<link rel="alternate" hreflang="x-default" href="https://servera.build/privacy">
 <meta name="apple-itunes-app" content="app-id=6848118140">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Servera">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:locale:alternate" content="pt_BR">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:locale:alternate" content="ar_AR">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:locale:alternate" content="ja_JP">
 <meta property="og:title" content="Privacy Policy · Servera">
 <meta property="og:description" content="What the Servera app, its push relay and this website do with your data.">
 <meta property="og:url" content="https://servera.build/privacy">
@@ -65,7 +86,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 #nav a:not(.brand,.btn):hover{color:var(--fg)}
 /* where one is, after the mark */
 .brand:has(+.here){margin-inline-end:0}
-#nav .here{margin:0 auto 0 -16px}
+#nav .here{margin-inline:-16px auto}
 .here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
 
 /* round buttons: one that matters, the others quiet */
@@ -89,7 +110,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
 [dir=rtl] .tongues li a{text-align:right}
 .tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
-#nav .tongue{white-space:nowrap}
+#nav a{white-space:nowrap}
 #nav .tongue[hidden]{display:none}
 
 /* Letters that join, and those that stand in squares, keep their own distance. */
@@ -99,7 +120,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 
 /* The first words of a page, in the same place and size as at home, and under them one line. */
 .head{padding:min(5svh,56px) 20px 0;text-align:center}
-.head h1{font-size:min(9.2vw,17svh);line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
+.head h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
 .head h1 span{display:inline-block}
 .head p{margin:min(2svh,20px) auto 0;font-size:clamp(17px,1.5vw,28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
 
@@ -109,7 +130,7 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 
 /* an address that leads nowhere */
 .nowhere{min-height:calc(100svh - 56px - 108px);display:grid;place-items:center;padding:24px 20px;text-align:center}
-.nowhere h1{font-size:min(9.2vw,17svh);line-height:1.12;font-weight:600;letter-spacing:-.03em}
+.nowhere h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1.12;font-weight:600;letter-spacing:-.03em}
 .nowhere a{white-space:nowrap;text-decoration:underline;text-decoration-color:var(--border-strong);text-decoration-thickness:.045em;text-underline-offset:.13em;transition:text-decoration-color .2s}
 .nowhere a:hover{text-decoration-color:var(--fg)}
 
@@ -123,21 +144,21 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .policy .lead{max-width:34em;margin:min(2svh,20px) auto min(11svh,120px);padding:0 20px;font-size:clamp(19px,1.6vw,30px);line-height:1.45;letter-spacing:-.014em;text-align:center;text-wrap:balance}
 .policy section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);gap:8px 40px;max-width:960px;margin:0 auto;padding:0 28px 56px}
 .policy h2{font-size:17px;line-height:1.6;font-weight:600;letter-spacing:-.01em}
-.policy section p{color:var(--muted);text-wrap:pretty}
+.policy section p{color:var(--muted);text-wrap:pretty;overflow-wrap:break-word}
 .policy p+p{margin-top:16px}
 .policy b{color:var(--fg);font-weight:600}
 .policy code{font:.9em var(--mono);color:var(--fg);overflow-wrap:anywhere}
 
 /* An upright window: its words stand under each other, as at home. */
 @media (max-aspect-ratio:1/1){
-  .head h1{font-size:min(17.4vw,12.5svh)}
-  .nowhere h1{font-size:15.6vw}
+  .head h1{font-size:min(17.4vw,12.5svh,(100vw - 40px)/var(--word,1))}
+  .nowhere h1{font-size:min(15.6vw,(100vw - 40px)/var(--word,1))}
 }
 @media (max-width:600px){
   #nav .wrap{gap:18px;padding-inline:20px}
   .brand:has(+.here){gap:0}
   .brand:has(+.here) span{display:none}
-  #nav .here{margin-left:-8px}
+  #nav .here{margin-inline-start:-8px}
   footer .wrap{padding-inline:20px}
   footer .fl{margin-inline-start:0}
   /* wherever its name stands in the last line, the list opens at the edge of the page */
@@ -153,15 +174,19 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 @media (max-width:600px){
   html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
 }
-@media (max-width:430px){#nav .here~a[href*="github"]{display:none}}
-@media (max-width:385px){#nav a[href*="github"]{display:none}}
-@media (max-width:350px){#nav .wrap{gap:12px;padding-inline:16px}}
+@media (max-width:430px){#nav .here~a[href*="github"],html:not([lang=en]) #nav a[href$="#apps"],html:is([lang=ru],[lang=ja]) #nav .here~a[href*="docs."]{display:none}}
+@media (max-width:385px){#nav a[href*="github"],html:not([lang=en]) #nav .here~a:not(.btn,.tongue),html:is([lang=ru],[lang=ja]) #nav a[href*="docs."],[lang=ja] #nav .here~.tongue{display:none}}
+@media (max-width:350px){
+  #nav .wrap{gap:12px;padding-inline:16px}
+  html:not([lang=en]) .brand span{display:none}
+}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]}]}</script>
+<script src="/site.js?a1eae08c" defer></script>
 <script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
 </head>
 <body>
@@ -170,39 +195,26 @@ footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
   <a class="tongue" hidden></a><a href="/#apps">Apps</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a>
   <a class="btn btn-primary" href="/#start">Install</a>
 </div></nav>
-<main class="policy"><div class="head"><h1>Privacy.</h1></div>
-<p class="lead">The Servera app talks to the installation you connect it to. Notifications, if you turn them on, pass through
-our relay, sealed. It has no analytics and no ads. We do not track you, and we sell nothing.</p>
+<main class="policy"><div class="head"><h1 style="--word:4.06">Privacy.</h1></div>
+<p class="lead">The Servera app talks to the installation you connect it to. Notifications, if you turn them on, pass through our relay, sealed. It has no analytics and no ads. We do not track you, and we sell nothing.</p>
 
 <section>
 <h2>What this covers</h2>
 <div>
-<p>The Servera app for iPhone, iPad, Mac and Android, the push relay at <code>relay.servera.build</code>, the free names from
-<code>names.servera.build</code> and this website.
-“We” are the maintainers of the open-source Servera project,
-<a href="https://github.com/servera-build">github.com/servera-build</a>.</p>
+<p>The Servera app for iPhone, iPad, Mac and Android, the push relay at <code>relay.servera.build</code>, the free names from <code>names.servera.build</code> and this website. “We” are the maintainers of the open-source Servera project, <a href="https://github.com/servera-build">github.com/servera-build</a>.</p>
 </div>
 </section>
 
 <section>
 <h2>The app</h2>
 <div>
-<p><b>What it connects to.</b> The Servera installation you pair it with, at the address you choose. Your
-projects, services, logs, metrics and members travel between that installation and your device. We never
-receive them.</p>
-<p><b>What it keeps.</b> Each installation’s name and address, and the token that signs your device in, in the
-Keychain, on Android sealed with a key in the Android Keystore. The app’s own widgets share them, to show your installation’s status. Removing an installation in
-the app deletes them, and the installation can revoke the device at any time.</p>
-<p><b>Camera.</b> On a phone or tablet, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent
-anywhere.</p>
-<p><b>Face ID, Touch ID and your screen lock.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app
-only whether it matched.</p>
-<p><b>On a Mac.</b> Once a day the app asks GitHub whether there is a new version. If you choose Use This Mac, it
-downloads Ubuntu from its publisher and Servera from GitHub, and runs them on your Mac.</p>
-<p><b>The demo.</b> It runs on your device, from sample data that ships with the app, and makes no network
-requests.</p>
-<p><b>Crash reports.</b> The app contains no analytics, advertising or tracking code. If you choose in
-your device’s settings to share analytics with app developers, Apple or Google may pass us anonymous crash reports.</p>
+<p><b>What it connects to.</b> The Servera installation you pair it with, at the address you choose. Your projects, services, logs, metrics and members travel between that installation and your device. We never receive them.</p>
+<p><b>What it keeps.</b> Each installation’s name and address, and the token that signs your device in, in the Keychain, on Android sealed with a key in the Android Keystore. The app’s own widgets share them, to show your installation’s status. Removing an installation in the app deletes them, and the installation can revoke the device at any time.</p>
+<p><b>Camera.</b> On a phone or tablet, only to scan the pairing code your dashboard shows. Nothing it sees is stored or sent anywhere.</p>
+<p><b>Face ID, Touch ID and your screen lock.</b> To confirm a redeploy, putting a deployment back, or a stop. Your device checks and tells the app only whether it matched.</p>
+<p><b>On a Mac.</b> Once a day the app asks GitHub whether there is a new version. If you choose Use This Mac, it downloads Ubuntu from its publisher and Servera from GitHub, and runs them on your Mac.</p>
+<p><b>The demo.</b> It runs on your device, from sample data that ships with the app, and makes no network requests.</p>
+<p><b>Crash reports.</b> The app contains no analytics, advertising or tracking code. If you choose in your device’s settings to share analytics with app developers, Apple or Google may pass us anonymous crash reports.</p>
 </div>
 </section>
 
@@ -210,47 +222,27 @@ your device’s settings to share analytics with app developers, Apple or Google
 <h2>Notifications</h2>
 <div>
 <p>They are off until you turn them on.</p>
-<p><b>What the relay keeps.</b> The app gets a push token from Apple, or on Android an
-installation id from Google’s Firebase, and registers it with
-<code>relay.servera.build</code>. The relay stores that token or id, whether it belongs to a development or a released
-build, and a fingerprint (a SHA-256 hash) of a random key it gives the app. That is all it keeps about you.</p>
-<p><b>What it can read.</b> Not the notifications: each is sealed on your installation with a key that only your
-device holds. The relay hands it to Apple’s push service, which delivers it under
-<a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>, or to Firebase Cloud Messaging, under
-<a href="https://policies.google.com/privacy">Google’s</a>.</p>
-<p><b>On Android.</b> The app asks Google for that id only when you turn notifications on, and gives it up when you turn
-the last ones off. It uses no other part of Firebase, and no Analytics.</p>
-<p><b>Live Activities.</b> On an iPhone they follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot
-be sealed. For these the relay passes on only the deploy’s stage (“Deploying” or “Failed”, for example) and when it
-started. The app puts the service’s name on them, on your device.</p>
-<p><b>When it forgets.</b> The relay does not keep the notifications it passes on. Turning notifications off, or
-removing the installation from the app, deletes its record. A record unused for 90 days is deleted on its own.</p>
+<p><b>What the relay keeps.</b> The app gets a push token from Apple, or on Android an installation id from Google’s Firebase, and registers it with <code>relay.servera.build</code>. The relay stores that token or id, whether it belongs to a development or a released build, and a fingerprint (a SHA-256 hash) of a random key it gives the app. That is all it keeps about you.</p>
+<p><b>What it can read.</b> Not the notifications: each is sealed on your installation with a key that only your device holds. The relay hands it to Apple’s push service, which delivers it under <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>, or to Firebase Cloud Messaging, under <a href="https://policies.google.com/privacy">Google’s</a>.</p>
+<p><b>On Android.</b> The app asks Google for that id only when you turn notifications on, and gives it up when you turn the last ones off. It uses no other part of Firebase, and no Analytics.</p>
+<p><b>Live Activities.</b> On an iPhone they follow a deploy on your Lock Screen. iOS draws them without the app, so they cannot be sealed. For these the relay passes on only the deploy’s stage (“Deploying” or “Failed”, for example) and when it started. The app puts the service’s name on them, on your device.</p>
+<p><b>When it forgets.</b> The relay does not keep the notifications it passes on. Turning notifications off, or removing the installation from the app, deletes its record. A record unused for 90 days is deleted on its own.</p>
 </div>
 </section>
 
 <section>
 <h2>This website</h2>
 <div>
-<p>This website and the documentation set no cookies. We count visits with <a href="https://umami.is">Umami</a>, on
-our own server at <code>stats.servera.build</code>. It records the page, the site that linked to it, the country, and
-the kind of browser and device, but no IP address and nothing else that identifies you. Browsers that send Do Not
-Track are not counted. We look at these counts only in total, to see what people read, and share them with no
-one.</p>
-<p>Like any web server, the one that runs this website and the relay records each request: the time, the IP address,
-the page, the result and the browser’s user agent. This keeps the service running and stops abuse. These records are
-kept for at most 30 days and are not shared.</p>
+<p>This website and the documentation set no cookies. We count visits with <a href="https://umami.is">Umami</a>, on our own server at <code>stats.servera.build</code>. It records the page, the site that linked to it, the country, and the kind of browser and device, but no IP address and nothing else that identifies you. Browsers that send Do Not Track are not counted. We look at these counts only in total, to see what people read, and share them with no one.</p>
+<p>Like any web server, the one that runs this website and the relay records each request: the time, the IP address, the page, the result and the browser’s user agent. This keeps the service running and stops abuse. These records are kept for at most 30 days and are not shared.</p>
 </div>
 </section>
 
 <section>
 <h2>Your own servers</h2>
 <div>
-<p>The data on a Servera installation belongs to whoever runs it, and Servera does not send it to us. When an
-installation checks for updates it asks GitHub and the container registry, not us.</p>
-<p><b>A free name.</b> An installation without a domain gets a name from us, at <code>names.servera.build</code>. We
-keep the name, the address it points to, a hash of its key, and when it was claimed and last renewed. A name not
-renewed for 30 days is released; one held for a private installation, after a year. Your visitors do not pass
-through us.</p>
+<p>The data on a Servera installation belongs to whoever runs it, and Servera does not send it to us. When an installation checks for updates it asks GitHub and the container registry, not us.</p>
+<p><b>A free name.</b> An installation without a domain gets a name from us, at <code>names.servera.build</code>. We keep the name, the address it points to, a hash of its key, and when it was claimed and last renewed. A name not renewed for 30 days is released; one held for a private installation, after a year. Your visitors do not pass through us.</p>
 </div>
 </section>
 
@@ -264,16 +256,14 @@ through us.</p>
 <section>
 <h2>Questions</h2>
 <div>
-<p>Ask in <a href="https://github.com/servera-build/servera/discussions">GitHub Discussions</a>, or report a security
-problem privately through
-<a href="https://github.com/servera-build/servera/security/advisories/new">a security advisory</a>.</p>
+<p>Ask in <a href="https://github.com/servera-build/servera/discussions">GitHub Discussions</a>, or report a security problem privately through <a href="https://github.com/servera-build/servera/security/advisories/new">a security advisory</a>.</p>
 <p>If this policy changes, the new version is posted here with a new date. This one is of 28 December 2026.</p>
 </div>
 </section>
 </main>
 <footer><div class="wrap">
   <span>Open source, Apache 2.0. Public preview, <a href="https://github.com/servera-build/servera/blob/main/CHANGELOG.md">v0.1.0-rc.59</a></span>
-  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a></div>
+  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a><details class="tongues"><summary>English</summary><ul><li><a href="/privacy" hreflang="en" lang="en" dir="ltr" aria-current="true">English</a></li><li><a href="/de/privacy" hreflang="de" lang="de" dir="ltr">Deutsch</a></li><li><a href="/es/privacy" hreflang="es" lang="es" dir="ltr">Español</a></li><li><a href="/fr/privacy" hreflang="fr" lang="fr" dir="ltr">Français</a></li><li><a href="/pt-br/privacy" hreflang="pt-BR" lang="pt-BR" dir="ltr">Português</a></li><li><a href="/tr/privacy" hreflang="tr" lang="tr" dir="ltr">Türkçe</a></li><li><a href="/ru/privacy" hreflang="ru" lang="ru" dir="ltr">Русский</a></li><li><a href="/ar/privacy" hreflang="ar" lang="ar" dir="rtl">العربية</a></li><li><a href="/zh/privacy" hreflang="zh-Hans" lang="zh-Hans" dir="ltr">简体中文</a></li><li><a href="/ja/privacy" hreflang="ja" lang="ja" dir="ltr">日本語</a></li></ul></details></div>
 </div></footer>
 </body>
 </html>

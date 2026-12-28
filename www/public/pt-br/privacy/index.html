@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de Privacidade · Servera</title>
+<meta name="description" content="O que o app do Servera, o relay de notificações dele e este site fazem com os seus dados.">
+<link rel="canonical" href="https://servera.build/pt-br/privacy">
+<link rel="alternate" hreflang="en" href="https://servera.build/privacy">
+<link rel="alternate" hreflang="de" href="https://servera.build/de/privacy">
+<link rel="alternate" hreflang="es" href="https://servera.build/es/privacy">
+<link rel="alternate" hreflang="fr" href="https://servera.build/fr/privacy">
+<link rel="alternate" hreflang="pt-BR" href="https://servera.build/pt-br/privacy">
+<link rel="alternate" hreflang="tr" href="https://servera.build/tr/privacy">
+<link rel="alternate" hreflang="ru" href="https://servera.build/ru/privacy">
+<link rel="alternate" hreflang="ar" href="https://servera.build/ar/privacy">
+<link rel="alternate" hreflang="zh-Hans" href="https://servera.build/zh/privacy">
+<link rel="alternate" hreflang="ja" href="https://servera.build/ja/privacy">
+<link rel="alternate" hreflang="x-default" href="https://servera.build/privacy">
+<meta name="apple-itunes-app" content="app-id=6848118140">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Servera">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:locale:alternate" content="ar_AR">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:locale:alternate" content="ja_JP">
+<meta property="og:title" content="Política de Privacidade · Servera">
+<meta property="og:description" content="O que o app do Servera, o relay de notificações dele e este site fazem com os seus dados.">
+<meta property="og:url" content="https://servera.build/pt-br/privacy">
+<meta property="og:image" content="https://servera.build/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>/* The site wears the product's tokens (web/src/index.css) and follows the reader's setting. */
+:root{
+  --bg:#fff;--pane:#f5f5f7;--surface:#fff;--surface-2:#f5f5f7;--surface-3:#e8e8ed;
+  --border:rgb(0 0 0/.08);--border-strong:rgb(0 0 0/.14);
+  --fg:#1d1d1f;--muted:#58585d;--subtle:#6e6e73;--accent:#000;--on-accent:#fff;
+  --success:#248a3d;--warning:#a65f00;--danger:#d70015;--glow:#ff9f0a;
+  --grain:rgb(0 0 0/.1);--edge:rgb(0 0 0/.3);--shade:rgb(0 0 0/.2);--later:rgb(0 0 0/.12);--unlit:transparent;--choice:rgb(0 0 0/.08);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter Variable",system-ui,sans-serif;
+  --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter Variable",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"JetBrains Mono",Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);--settle:cubic-bezier(.34,1.56,.64,1);
+  --card-shade:0 0 0 1px var(--border),0 1px 2px rgb(0 0 0/.04),0 8px 24px -12px var(--shade);
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#000;--pane:#141415;--surface:#202022;--surface-2:#262628;--surface-3:#2c2c2e;
+  --border:rgb(255 255 255/.09);--border-strong:rgb(255 255 255/.16);
+  --fg:#f5f5f7;--muted:#aeaeb2;--subtle:#8e8e93;--accent:#fff;--on-accent:#000;
+  --success:#30d158;--warning:#ff9f0a;--danger:#ff453a;
+  --grain:rgb(255 255 255/.1);--edge:rgb(255 255 255/.32);--shade:rgb(0 0 0/.8);--later:rgb(255 255 255/.2);--unlit:rgb(255 255 255/.16);--choice:rgb(255 255 255/.17);
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.wrap{padding:0 28px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* keyboard focus: the dashboard's ring, only when moving with the keyboard */
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--fg);outline-offset:3px;border-radius:8px}
+
+/* the bar: the mark, two links, one button. What passes under it fades into the ground. */
+#nav{position:sticky;top:0;z-index:20}
+#nav::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;background:linear-gradient(var(--bg) 56px,transparent);pointer-events:none}
+#nav .wrap{display:flex;align-items:center;gap:26px;height:56px}
+.brand{display:flex;align-items:center;gap:9px;margin-inline-end:auto;font:600 17px var(--display);letter-spacing:-.03em}
+.brand svg{width:26px;height:26px}
+#nav a:not(.brand,.btn){font-size:14px;color:var(--muted);transition:color .2s}
+#nav a:not(.brand,.btn):hover{color:var(--fg)}
+/* where one is, after the mark */
+.brand:has(+.here){margin-inline-end:0}
+#nav .here{margin-inline:-16px auto}
+.here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
+
+/* round buttons: one that matters, the others quiet */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 17px;border:0;border-radius:99px;background:var(--surface-3);color:var(--fg);font:500 14px var(--sans);white-space:nowrap;cursor:pointer;transition:transform .16s var(--ease),opacity .2s}
+.btn:hover{opacity:.86}.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+
+/* the foot */
+footer{padding:40px 0 48px;font-size:14px;color:var(--subtle)}
+footer .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+footer a{transition:color .2s}footer a:hover{color:var(--fg)}
+footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+
+/* the languages: the one that is read, and the others when it is pressed */
+.tongues{position:relative}
+.tongues summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;transition:color .2s}
+.tongues summary::-webkit-details-marker{display:none}
+.tongues summary::after{content:"";width:5px;height:5px;margin-top:3px;border:solid;border-width:1.5px 0 0 1.5px;transform:rotate(45deg)}
+.tongues:is([open],:hover) summary{color:var(--fg)}
+.tongues ul{position:absolute;z-index:30;bottom:calc(100% + 12px);inset-inline-end:-12px;min-width:168px;margin:0;padding:8px;list-style:none;border-radius:20px;background:var(--surface);box-shadow:var(--card-shade)}
+.tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
+[dir=rtl] .tongues li a{text-align:right}
+.tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
+#nav a{white-space:nowrap}
+#nav .tongue[hidden]{display:none}
+
+/* Letters that join, and those that stand in squares, keep their own distance. */
+:is(:lang(ar),:lang(zh-Hans),:lang(ja)) :is(h1,h2,p:not(.clock,.count),b,em,button,summary,.btn){letter-spacing:0;word-spacing:0}
+:lang(ar) :is(h1,h2){line-height:1.2}
+:lang(ja) :is(h1,h2,p){word-break:auto-phrase}
+
+/* The first words of a page, in the same place and size as at home, and under them one line. */
+.head{padding:min(5svh,56px) 20px 0;text-align:center}
+.head h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
+.head h1 span{display:inline-block}
+.head p{margin:min(2svh,20px) auto 0;font-size:clamp(17px,1.5vw,28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
+
+/* a link among words */
+:is(.head,.policy,.help,.run,.know) a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:.22em;transition:text-decoration-color .2s}
+:is(.head,.policy,.help,.run,.know) a:hover{text-decoration-color:var(--fg)}
+
+/* an address that leads nowhere */
+.nowhere{min-height:calc(100svh - 56px - 108px);display:grid;place-items:center;padding:24px 20px;text-align:center}
+.nowhere h1{font-size:min(9.2vw,17svh,(100vw - 40px)/var(--word,1));line-height:1.12;font-weight:600;letter-spacing:-.03em}
+.nowhere a{white-space:nowrap;text-decoration:underline;text-decoration-color:var(--border-strong);text-decoration-thickness:.045em;text-underline-offset:.13em;transition:text-decoration-color .2s}
+.nowhere a:hover{text-decoration-color:var(--fg)}
+
+/* help: a few sentences, large */
+.help{min-height:calc(100svh - 56px - 108px);padding-bottom:64px;font-size:clamp(21px,2.1vw,40px);line-height:1.45;letter-spacing:-.016em;text-align:center}
+.help>p{max-width:32em;margin:min(5svh,56px) auto 0;padding:0 20px;text-wrap:balance}
+.help .soft{max-width:44em;font-size:clamp(16px,1.2vw,22px);line-height:1.55;letter-spacing:-.008em;color:var(--muted)}
+
+/* the policy: what it is about on the left, what it says on the right */
+.policy{padding-bottom:72px;font-size:17px;line-height:1.6}
+.policy .lead{max-width:34em;margin:min(2svh,20px) auto min(11svh,120px);padding:0 20px;font-size:clamp(19px,1.6vw,30px);line-height:1.45;letter-spacing:-.014em;text-align:center;text-wrap:balance}
+.policy section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);gap:8px 40px;max-width:960px;margin:0 auto;padding:0 28px 56px}
+.policy h2{font-size:17px;line-height:1.6;font-weight:600;letter-spacing:-.01em}
+.policy section p{color:var(--muted);text-wrap:pretty;overflow-wrap:break-word}
+.policy p+p{margin-top:16px}
+.policy b{color:var(--fg);font-weight:600}
+.policy code{font:.9em var(--mono);color:var(--fg);overflow-wrap:anywhere}
+
+/* An upright window: its words stand under each other, as at home. */
+@media (max-aspect-ratio:1/1){
+  .head h1{font-size:min(17.4vw,12.5svh,(100vw - 40px)/var(--word,1))}
+  .nowhere h1{font-size:min(15.6vw,(100vw - 40px)/var(--word,1))}
+}
+@media (max-width:600px){
+  #nav .wrap{gap:18px;padding-inline:20px}
+  .brand:has(+.here){gap:0}
+  .brand:has(+.here) span{display:none}
+  #nav .here{margin-inline-start:-8px}
+  footer .wrap{padding-inline:20px}
+  footer .fl{margin-inline-start:0}
+  /* wherever its name stands in the last line, the list opens at the edge of the page */
+  footer .wrap{position:relative}
+  .tongues{position:static}
+  .tongues ul{bottom:34px;inset-inline:8px auto}
+  .head{padding-top:min(3svh,28px)}
+  .head p{max-width:23em;font-size:17px;line-height:1.4}
+  .policy{font-size:16px}
+  .policy section{grid-template-columns:1fr;padding:0 20px 44px}
+}
+/* On a phone the reader's own language comes first; longer words than the English ones leave more out. */
+@media (max-width:600px){
+  html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
+}
+@media (max-width:430px){#nav .here~a[href*="github"],html:not([lang=en]) #nav a[href$="#apps"],html:is([lang=ru],[lang=ja]) #nav .here~a[href*="docs."]{display:none}}
+@media (max-width:385px){#nav a[href*="github"],html:not([lang=en]) #nav .here~a:not(.btn,.tongue),html:is([lang=ru],[lang=ja]) #nav a[href*="docs."],[lang=ja] #nav .here~.tongue{display:none}}
+@media (max-width:350px){
+  #nav .wrap{gap:12px;padding-inline:16px}
+  html:not([lang=en]) .brand span{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+:root{--type:1;--type-tall:0.87;--type-time:1;--type-time-tall:1;--lines:1;--word-by:0.91;--word-by-phone:0.96}</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]}]}</script>
+<script src="/site.js?a1eae08c" defer></script>
+<script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
+</head>
+<body>
+<nav id="nav" aria-label="Servera"><div class="wrap">
+  <a class="brand" href="/pt-br/" aria-label="Início do Servera"><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg><span>Servera</span></a>
+  <a class="tongue" hidden></a><a href="/pt-br/#apps">Apps</a><a href="https://docs.servera.build" hreflang="en">Docs</a><a href="https://github.com/servera-build/servera" hreflang="en">GitHub</a>
+  <a class="btn btn-primary" href="/pt-br/#start">Instalar</a>
+</div></nav>
+<main class="policy"><div class="head"><h1 style="--word:6.10">Privacidade.</h1></div>
+<p class="lead">O app do Servera fala com a instalação à qual você o conecta. As notificações, se você as ativar, passam pelo nosso relay, criptografadas de ponta a ponta. O app não tem analytics nem anúncios. Não rastreamos você e não vendemos nada.</p>
+
+<section>
+<h2>O que esta política cobre</h2>
+<div>
+<p>O app do Servera para iPhone, iPad, Mac e Android, o relay de notificações em <code>relay.servera.build</code>, os nomes gratuitos de <code>names.servera.build</code> e este site. “Nós” somos os mantenedores do projeto open source Servera, <a href="https://github.com/servera-build" hreflang="en">github.com/servera-build</a>.</p>
+</div>
+</section>
+
+<section>
+<h2>O app</h2>
+<div>
+<p><b>A que ele se conecta.</b> À instalação do Servera com a qual você o pareia, no endereço que você escolhe. Seus projetos, serviços, logs, métricas e membros trafegam entre essa instalação e o seu dispositivo. Nós nunca os recebemos.</p>
+<p><b>O que ele guarda.</b> O nome e o endereço de cada instalação e o token que autentica o seu dispositivo, no Keychain; no Android, criptografados com uma chave no Android Keystore. Os widgets do próprio app também têm acesso a eles, para mostrar o status da sua instalação. Ao remover uma instalação no app, esses dados são apagados, e a instalação pode revogar o dispositivo a qualquer momento.</p>
+<p><b>Câmera.</b> No celular ou tablet, só para ler o código de pareamento que o seu painel mostra. Nada do que ela vê é armazenado nem enviado a lugar nenhum.</p>
+<p><b>Face ID, Touch ID e o bloqueio de tela.</b> Para confirmar um redeploy, a volta a um deploy anterior ou uma parada. Seu dispositivo faz a verificação e só diz ao app se ela deu certo.</p>
+<p><b>No Mac.</b> Uma vez por dia o app pergunta ao GitHub se há uma versão nova. Se você escolher Use This Mac, ele baixa o Ubuntu de quem o publica e o Servera do GitHub, e roda os dois no seu Mac.</p>
+<p><b>A demonstração.</b> Ela roda no seu dispositivo, com dados de exemplo que vêm com o app, e não faz nenhuma requisição de rede.</p>
+<p><b>Relatórios de falhas.</b> O app não contém código de analytics, publicidade ou rastreamento. Se você optar, nos ajustes do seu dispositivo, por compartilhar dados de análise com desenvolvedores de apps, a Apple ou o Google podem nos repassar relatórios de falhas anônimos.</p>
+</div>
+</section>
+
+<section>
+<h2>Notificações</h2>
+<div>
+<p>Elas ficam desativadas até você ativar.</p>
+<p><b>O que o relay guarda.</b> O app recebe um token de push da Apple ou, no Android, um ID de instalação do Firebase, do Google, e o registra em <code>relay.servera.build</code>. O relay armazena esse token ou ID, a indicação de que ele pertence a uma versão de desenvolvimento ou a uma versão publicada, e uma impressão digital (um hash SHA-256) de uma chave aleatória que ele dá ao app. Isso é tudo o que ele guarda sobre você.</p>
+<p><b>O que ele consegue ler.</b> As notificações, não: cada uma é criptografada na sua instalação com uma chave que só o seu dispositivo tem. O relay a repassa ao serviço de push da Apple, que a entrega conforme a <a href="https://www.apple.com/legal/privacy/">política de privacidade da Apple</a>, ou ao Firebase Cloud Messaging, conforme a <a href="https://policies.google.com/privacy">do Google</a>.</p>
+<p><b>No Android.</b> O app só pede esse ID ao Google quando você ativa as notificações, e abre mão dele quando você desativa as últimas. Ele não usa nenhuma outra parte do Firebase, nem o Analytics.</p>
+<p><b>Atividades ao Vivo.</b> No iPhone, elas acompanham um deploy na Tela Bloqueada. O iOS as desenha sem o app, então elas não podem ser criptografadas de ponta a ponta. Para elas, o relay repassa apenas a etapa do deploy (“Deploying” ou “Failed”, por exemplo) e quando ele começou. O app coloca o nome do serviço nelas, no seu dispositivo.</p>
+<p><b>Quando ele esquece.</b> O relay não guarda as notificações que repassa. Desativar as notificações, ou remover a instalação do Servera no app, apaga o registro correspondente. Um registro sem uso por 90 dias é apagado automaticamente.</p>
+</div>
+</section>
+
+<section>
+<h2>Este site</h2>
+<div>
+<p>Este site e a documentação não gravam cookies. Contamos as visitas com o <a href="https://umami.is">Umami</a>, no nosso próprio servidor, em <code>stats.servera.build</code>. Ele registra a página, o site que tinha o link para ela, o país e o tipo de navegador e de dispositivo, mas nenhum endereço IP nem qualquer outra coisa que identifique você. Navegadores que enviam Do Not Track não são contados. Olhamos esses números só no total, para ver o que as pessoas leem, e não os compartilhamos com ninguém.</p>
+<p>Como qualquer servidor web, o que roda este site e o relay registra cada requisição: a hora, o endereço IP, a página, o resultado e o user agent do navegador. Isso mantém o serviço no ar e impede abusos. Esses registros são guardados por no máximo 30 dias e não são compartilhados.</p>
+</div>
+</section>
+
+<section>
+<h2>Seus próprios servidores</h2>
+<div>
+<p>Os dados em uma instalação do Servera pertencem a quem a administra, e o Servera não os envia para nós. Quando uma instalação verifica se há atualizações, ela pergunta ao GitHub e ao registro de contêineres, não a nós.</p>
+<p><b>Um nome gratuito.</b> Uma instalação sem domínio recebe um nome nosso, em <code>names.servera.build</code>. Guardamos o nome, o endereço para o qual ele aponta, um hash da chave dele e quando ele foi registrado e quando foi renovado pela última vez. Um nome que passa 30 dias sem renovação é liberado; um nome reservado para uma instalação privada, depois de um ano. Seus visitantes não passam por nós.</p>
+</div>
+</section>
+
+<section>
+<h2>Crianças</h2>
+<div>
+<p>O Servera é uma ferramenta para rodar software em servidores e não é direcionado a crianças.</p>
+</div>
+</section>
+
+<section>
+<h2>Dúvidas</h2>
+<div>
+<p>Pergunte no <a href="https://github.com/servera-build/servera/discussions" hreflang="en">GitHub Discussions</a> ou relate um problema de segurança em particular por <a href="https://github.com/servera-build/servera/security/advisories/new" hreflang="en">um aviso de segurança</a>.</p>
+<p>Se esta política mudar, a nova versão será publicada aqui com uma nova data. Esta versão é de 28 de dezembro de 2026.</p>
+<p class="soft">Esta é uma tradução. Se houver diferença, vale <a href="/privacy" hreflang="en">a política em inglês</a>.</p>
+</div>
+</section>
+</main>
+<footer><div class="wrap">
+  <span>Código aberto, Apache 2.0. Prévia pública, <a href="https://github.com/servera-build/servera/blob/main/CHANGELOG.md" hreflang="en">v0.1.0-rc.59</a></span>
+  <div class="fl"><a href="/pt-br/templates/">Templates</a><a href="https://docs.servera.build" hreflang="en">Docs</a><a href="https://github.com/servera-build/servera" hreflang="en">GitHub</a><a href="/pt-br/support">Ajuda</a><a href="/pt-br/privacy">Privacidade</a><details class="tongues"><summary>Português</summary><ul><li><a href="/privacy" hreflang="en" lang="en" dir="ltr">English</a></li><li><a href="/de/privacy" hreflang="de" lang="de" dir="ltr">Deutsch</a></li><li><a href="/es/privacy" hreflang="es" lang="es" dir="ltr">Español</a></li><li><a href="/fr/privacy" hreflang="fr" lang="fr" dir="ltr">Français</a></li><li><a href="/pt-br/privacy" hreflang="pt-BR" lang="pt-BR" dir="ltr" aria-current="true">Português</a></li><li><a href="/tr/privacy" hreflang="tr" lang="tr" dir="ltr">Türkçe</a></li><li><a href="/ru/privacy" hreflang="ru" lang="ru" dir="ltr">Русский</a></li><li><a href="/ar/privacy" hreflang="ar" lang="ar" dir="rtl">العربية</a></li><li><a href="/zh/privacy" hreflang="zh-Hans" lang="zh-Hans" dir="ltr">简体中文</a></li><li><a href="/ja/privacy" hreflang="ja" lang="ja" dir="ltr">日本語</a></li></ul></details></div>
+</div></footer>
+</body>
+</html>

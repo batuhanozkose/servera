@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 ROOT = pathlib.Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -129,10 +130,11 @@ def load_templates() -> list[dict]:
 TEMPLATES = load_templates()
 
 # --- the languages -----------------------------------------------------------------------------
-# The home page and the support page speak all of these; everything else is in English. English stands
-# at the root, each other language under a path of its own. A sentence is known by its English words:
-# www/src/words/<path>.json says each of them, and the build stops when one is missing, left over, or
-# has lost a link. "type" makes the headlines smaller where a language needs more letters: in a wide
+# English stands at the root, each other language under a path of its own. A sentence is known by its
+# English words: www/src/words/<path>.json says each of them, and the build stops when one is missing,
+# left over, or has lost a link. What the templates say of themselves is in words/templates/<path>.json
+# and may be missing, as anybody adds a template in English: until it is said, the list shows the
+# English words, and a template has a page in a language only when all of it is said. "type" makes the headlines smaller where a language needs more letters: in a wide
 # window, in an upright one, and the same for the headline of the clock. "lines" is how many the
 # sentence under a headline may take in a wide window, "word" the size of the names in the pill.
 
@@ -145,7 +147,9 @@ class Tongue:
         self.path, self.lang, self.name, self.locale, self.way = path, lang, name, locale, way
         self.home = f"/{path}/" if path else "/"
         self.between = "" if lang[:2] in ("zh", "ja") else " "
+        self.stop = "." if self.between else "。"
         self.words = json.loads((SRC / "words" / f"{path}.json").read_text()) if path else None
+        self.catalogue = json.loads((SRC / "words/templates" / f"{path}.json").read_text()) if path else {}
         self.css = "" if not path else (
             ":root{" + "".join(f"--{k}:{v:g};" for k, v in zip(("type", "type-tall", "type-time", "type-time-tall"), type))
             + f"--lines:{lines};--word-by:{word[0]:g};--word-by-phone:{word[1]:g}}}")
@@ -155,13 +159,32 @@ class Tongue:
         return text if self.words is None else self.words.get(text, text)
 
     def at(self, page: str) -> str:
-        """The address of a page that every language has: "" (home) or "support"."""
+        """The address of a page in this language: "" (home), "support", "templates/umami/"."""
         return self.home + page
+
+    def has(self, page: str) -> bool:
+        """Whether the page exists in this language."""
+        if self.words is None or page in ("", "support", "privacy", "templates/"):
+            return True
+        t = next((t for t in TEMPLATES if page == f"templates/{t['key']}/"), None)
+        return bool(t) and all(text in self.catalogue for text in (t["description"], t["signing"]) if text)
+
+    def of(self, text: str) -> str:
+        """What a template says of itself, in English while this language does not say it."""
+        return self.catalogue.get(text, text)
+
+    def lead(self, text: str) -> str:
+        """Points the links between the site's own pages at the ones in this language, where there are."""
+        def to(m: re.Match) -> str:
+            page, hash_, place = m[1].partition("#")
+            return f'href="{self.at(page)}{hash_}{place}"' if self.has(page) else m[0]
+        return text if self.words is None else re.sub(r'(?<=<a )href="/([^"]*)"(?! hreflang)', to, re.sub(
+            r'<a class="([^"]*)" href="(/[^"]*)"(?! hreflang)', r'<a href="\2" class="\1"', text))
 
     def fill(self, text: str) -> str:
         """Says every [[sentence]] of a page; one with a | is a headline in two halves."""
         def say(m: re.Match) -> str:
-            half, bar, other = self(m[1]).partition("|")
+            half, bar, other = self(" ".join(m[1].split())).partition("|")
             return f"<span>{half}</span>{self.between}<span>{other}</span>" if bar else half
         return re.sub(r"\[\[(.*?)\]\]", say, text, flags=re.S)
 
@@ -199,6 +222,11 @@ def in_script(text: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def speaking(page: str) -> list[Tongue]:
+    """The languages that have a page."""
+    return [t for t in TONGUES if t.has(page)]
+
+
 SAID = in_script((SRC / "home.js").read_text())
 for sentence in SAID:
     EN(sentence)
@@ -231,7 +259,7 @@ def nav(place: str = "", path: str = "", tongue: Tongue = EN) -> str:
     """The bar. Among the templates it says so beside the mark, as the dashboard's bar says where one is.
     The empty link is for site.js: a reader's own language, where there is one."""
     current = ' aria-current="page"' if path == "templates/" else ""
-    here = f'<a class="here" href="/templates/"{current}>{place}</a>' if place else ""
+    here = f'<a class="here" href="{tongue.at("templates/")}"{current}>{place}</a>' if place else ""
     return f"""<nav id="nav" aria-label="Servera"><div class="wrap">
   <a class="brand" href="{tongue.home}" aria-label="{tongue("Servera home")}">{MARK}<span>Servera</span></a>{here}
   <a class="tongue" hidden></a><a href="{tongue.home}#apps">{tongue("Apps")}</a><a href="{DOCS}">{tongue("Docs")}</a><a href="{GITHUB_URL}">GitHub</a>
@@ -240,15 +268,15 @@ def nav(place: str = "", path: str = "", tongue: Tongue = EN) -> str:
 
 
 def footer(tongue: Tongue = EN, page: str | None = None) -> str:
-    """The foot. A page that every language has (page) lists them there, as plain links."""
+    """The foot. A page that other languages have too (page) lists them there, as plain links."""
     release = f'<a href="{GITHUB_URL}/blob/main/CHANGELOG.md">{VERSION}</a>'
     others = "" if page is None else (
         f'<details class="tongues"><summary>{tongue.name}</summary><ul>' + "".join(
             f'<li><a href="{t.at(page)}" hreflang="{t.lang}" lang="{t.lang}" dir="{t.way}"' + ' aria-current="true"' * (t is tongue) + f">{t.name}</a></li>"
-            for t in TONGUES) + "</ul></details>")
+            for t in speaking(page)) + "</ul></details>")
     return f"""<footer><div class="wrap">
   <span>{tongue("Open source, Apache 2.0. Public preview, {release}").replace("{release}", release)}</span>
-  <div class="fl"><a href="/templates/">{tongue("Templates")}</a><a href="{DOCS}">{tongue("Docs")}</a><a href="{GITHUB_URL}">GitHub</a><a href="{tongue.at("support")}">{tongue("Support")}</a><a href="/privacy">{tongue("Privacy")}</a>{others}</div>
+  <div class="fl"><a href="{tongue.at("templates/")}">{tongue("Templates")}</a><a href="{DOCS}">{tongue("Docs")}</a><a href="{GITHUB_URL}">GitHub</a><a href="{tongue.at("support")}">{tongue("Support")}</a><a href="{tongue.at("privacy")}">{tongue("Privacy")}</a>{others}</div>
 </div></footer>"""
 
 
@@ -266,8 +294,8 @@ def frame(path: str, title: str, description: str, body: str, *, script: bool = 
           markdown: str | None = None, og: str = "/og.png", css: str = "", js: str = "", place: str = "",
           tongue: Tongue = EN, page: str | None = None) -> str:
     """A whole page: its head (title, description, canonical address, social preview, structured
-    data), the navigation, the body and the footer. A page that every language has says its name
-    (page) instead of a path, and names all its languages to search engines, itself included."""
+    data), the navigation, the body and the footer. A page that other languages have too says its name
+    (page) instead of a path, and names all of them to search engines, itself included."""
     if page is not None:
         path = tongue.at(page)[1:]
     url = f"{SITE}/{path}"
@@ -275,9 +303,9 @@ def frame(path: str, title: str, description: str, body: str, *, script: bool = 
     alt = f'\n<link rel="alternate" type="text/markdown" href="{markdown}">' if markdown else ""
     if page is not None:
         alt += "".join(f'\n<link rel="alternate" hreflang="{code}" href="{SITE}{t.at(page)}">'
-                       for code, t in [*((t.lang, t) for t in TONGUES), ("x-default", EN)])
+                       for code, t in [*((t.lang, t) for t in speaking(page)), ("x-default", EN)])
         locales = f'\n<meta property="og:locale" content="{tongue.locale}">' + "".join(
-            f'\n<meta property="og:locale:alternate" content="{t.locale}">' for t in TONGUES if t is not tongue)
+            f'\n<meta property="og:locale:alternate" content="{t.locale}">' for t in speaking(page) if t is not tongue)
     else:
         locales = ""
     # The script's address changes with it, so that a page never runs with the script of another day.
@@ -313,15 +341,15 @@ def frame(path: str, title: str, description: str, body: str, *, script: bool = 
 <script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
 </head>
 <body>
-{nav(place, path, tongue)}
-{body.strip()}
+{nav(place, page or path, tongue)}
+{tongue.lead(body.strip())}
 {footer(tongue, page)}
 </body>
 </html>
 """
     # What another language leads to in English says so.
     return text if tongue is EN else re.sub(
-        r'(<a (?:class="[^"]*" )?href="(?:https://docs\.servera\.build|https://github\.com|/templates/|/privacy)[^"]*")', r'\1 hreflang="en"', text)
+        r'(<a (?:class="[^"]*" )?href="(?:https://docs\.servera\.build|https://github\.com|/templates/)[^"]*")(?! hreflang)', r'\1 hreflang="en"', text)
 
 
 def fill(text: str, **values: str) -> str:
@@ -334,10 +362,33 @@ def fill(text: str, **values: str) -> str:
 PUBLIC.mkdir(exist_ok=True)
 
 # The day the policy last said something else, by hand: a comma is no new policy.
-write("privacy/index.html", frame("privacy", "Privacy Policy · Servera", "What the Servera app, its push relay and this website do with your data.", f"""
-<main class="policy"><div class="head"><h1>Privacy.</h1></div>
-{fill((SRC / "privacy.html").read_text(), UPDATED="28 December 2026")}
-</main>"""))
+# How wide a text is, in ems, a little too much rather than too little.
+NARROW = {**dict.fromkeys("iljI.' ’", .3), **dict.fromkeys("frt-", .42), **dict.fromkeys("mwMWжмшщюыфЖМШЩЮЫФ", .9), **dict.fromkeys("ABCDEFGHJKLNOPQRSTUVXYZ", .72)}
+
+
+def ems(text: str) -> float:
+    return sum(1 if unicodedata.east_asian_width(c) == "W" else NARROW.get(c, .62 if "а" <= c.lower() <= "я" else .58) for c in text)
+
+
+def longest(headline: str) -> str:
+    """The style that keeps a headline's longest part, a word or a link, inside a narrow window."""
+    links = [plain_words(m) for m in re.findall(r"<a [^>]*>(.*?)</a>", headline)]
+    return f'style="--word:{max(map(ems, plain_words(headline).split() + links)):.2f}"'
+
+
+def plain_words(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+for tongue in TONGUES:
+    # A translation says what it is, and which text counts.
+    source = "" if tongue is EN else tongue.fill('\n<p class="soft">[[This is a translation. Where it differs, <a href="/privacy" hreflang="en">the English policy</a> applies.]]</p>')
+    EN("This is a translation. Where it differs, <a href=\"/privacy\" hreflang=\"en\">the English policy</a> applies.")
+    write(tongue.at("privacy")[1:] + "/index.html", frame(
+        "", tongue("Privacy Policy · Servera"), tongue("What the Servera app, its push relay and this website do with your data."), f"""
+<main class="policy"><div class="head"><h1 {longest(tongue("Privacy."))}>{tongue("Privacy.")}</h1></div>
+{fill(tongue.fill((SRC / "privacy.html").read_text()), UPDATED=tongue("28 December 2026"), SOURCE=source)}
+</main>""", script=True, tongue=tongue, page="privacy"))
 
 for tongue in TONGUES:
     write(tongue.at("support")[1:] + "/index.html", frame(
@@ -346,9 +397,11 @@ for tongue in TONGUES:
 {fill(tongue.fill((SRC / "support.html").read_text()), DOCS=DOCS, GITHUB=GITHUB_URL)}
 </main>""", script=True, tongue=tongue, page="support"))
 
-write("404.html", frame("404", "Not found · Servera", "Nothing lives at this address.", """
-<main class="nowhere"><h1>Nothing here but <a href="/">a way back.</a></h1></main>
-"""))
+LOST = 'Nothing here but <a href="/">a way back.</a>'
+for tongue in TONGUES:
+    write(tongue.at("404.html")[1:], frame(tongue.at("404")[1:], tongue("Not found · Servera"), tongue("Nothing lives at this address."), f"""
+<main class="nowhere"><h1 {longest(tongue(LOST))}>{tongue(LOST)}</h1></main>
+""", tongue=tongue))
 
 # --- the home page -----------------------------------------------------------------------------
 
@@ -565,10 +618,6 @@ for tongue in TONGUES:
         "", tongue(TITLE), tongue(DESCRIPTION), home_in(tongue), script=True, ld=[WEBSITE, page, {**APP, "description": tongue(DESCRIPTION)}, CODE],
         markdown="/index.md" if tongue is EN else None, og="/og.png" if tongue is EN else og_of(f"home-{tongue.path}"),
         css=HOME_CSS, js="home.js", tongue=tongue, page=""))
-if "--words" in sys.argv:
-    print(json.dumps(list(Tongue.seen), ensure_ascii=False, indent=1))
-    sys.exit()
-check_words()
 home, WAYS = home_in(EN), ways_in(EN)
 for name in ("site.js", "home.js"):
     write(name, (SRC / name).read_text())
@@ -644,22 +693,24 @@ def services_of(compose: str) -> list[dict]:
 
 
 def sign_ins() -> dict[str, str]:
-    """The table of SIGN_IN_GUIDE, by template name, as HTML."""
+    """The table of SIGN_IN_GUIDE, by template name."""
     guide = (REPO / SIGN_IN_GUIDE).read_text()
-    rows = {}
-    for name, text in re.findall(r"^\| ([^|]+?) \| (.+?) \|$", guide, re.M):
-        if name.strip() in ("Template", "---"):
-            continue
-        t = html.escape(text.strip(), quote=False)
-        t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
-        t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
-        rows[name.strip()] = t
-    return rows
+    return {name.strip(): text.strip() for name, text in re.findall(r"^\| ([^|]+?) \| (.+?) \|$", guide, re.M)
+            if name.strip() not in ("Template", "---")}
+
+
+def marked(text: str) -> str:
+    """The guide's Markdown as HTML: code, strong words and links to other sites are all it uses."""
+    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(text, quote=False))
+    text = re.sub(r"\[([^\]]+)\]\((https://[^)\s]+)\)", r'<a href="\2">\1</a>', text)
+    return re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
 
 
 def fold(text: str) -> str:
-    """Small letters, words apart: "Uptime-Kuma" and "uptime kuma" are one name."""
-    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    """Small letters without their marks, words apart: "Uptime-Kuma" and "uptime kuma" are one name (fold
+    in templates.js)."""
+    bare = "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c)[0] != "M")
+    return re.sub(r"[\W_]+", " ", bare.replace("ı", "i")).strip()
 
 
 # What the dashboard knows about words, so that its search and the one here find the same: the
@@ -679,7 +730,7 @@ def in_short(t: dict) -> str:
     """The same for one line: cut where a part of the sentence ends, never inside a list."""
     text = re.sub(r"^(?:An?|The) (.)", lambda m: m[1].upper(), re.sub(r" \([^)]*\)", "", purpose(t["description"])))
     ends = [m.start() for m in re.finditer(r",? (?:with|on|over|for|by|as|signing|that) ", text) if m.start() <= 92]
-    return text if len(text) <= 92 else text[:([i for i in ends if text[i] == ","] or ends)[-1]]
+    return text if len(text) <= 92 else re.sub(r"(, \w+ (or|and)|, \w+| or| and)$", "", text[:([i for i in ends if text[i] == ","] or ends)[-1]])
 
 
 SIGN_IN = sign_ins()
@@ -690,7 +741,7 @@ for t in TEMPLATES:
     t["services"] = services_of(compose)
     t["secrets"] = sorted({v for v in SECRET.findall(compose)
                            if re.search(r"(PASSWORD|SECRET|TOKEN|_KEY$|_PASS$)", v)})
-    t["sign_in"] = SIGN_IN.get(t["name"], "")
+    t["signing"] = SIGN_IN.get(t["name"], "")
     t["changed"] = changed(f"templates/{t['key']}")
     t["short"] = in_short(t)
     said = f" {fold(t['category'])} {fold(purpose(t['description']))} "
@@ -750,7 +801,7 @@ def path_of(services: list[dict], at: dict, edges: set) -> str:
     return f'<path d="{d}"/><path class="tip" d="{tips}"/>'
 
 
-def map_of(t: dict) -> tuple[str, str]:
+def map_of(t: dict, tongue: Tongue) -> tuple[str, str]:
     """The cards and lines of a template, and the size of its maps."""
     services = t["services"]
     app = services[0]
@@ -759,7 +810,7 @@ def map_of(t: dict) -> tuple[str, str]:
     # Where two name each other, the one that has the domain uses the other.
     edges = {(s, u) for s, u in calls if (u, s) not in calls or s == app["key"]}
     for s in services:
-        s["strip"] = (s["volumes"][0] if len(s["volumes"]) == 1 else f"{len(s['volumes'])} volumes") if s["volumes"] else \
+        s["strip"] = (s["volumes"][0] if len(s["volumes"]) == 1 else tongue("{n} volumes").replace("{n}", str(len(s["volumes"])))) if s["volumes"] else \
             s["image"].split("/")[-1] if s["kind"] == "database" else ""
     rest = [s for s in services if s is not app and s["uses"] & keys - {app["key"]}]
     right = [s for s in services if s is not app and s not in rest]
@@ -830,59 +881,67 @@ def map_of(t: dict) -> tuple[str, str]:
     size = f"--W:{W};--H:{H:g};--V:{W_P};--K:{H_P:g}" + ";--most:1.25" * (len(services) == 1)
     return (f'<div class="map"><svg class="wide" viewBox="0 0 {W} {H:g}" aria-hidden="true">{lines}</svg>'
             f'<svg class="narrow" viewBox="0 0 {W_P} {H_P:g}" aria-hidden="true">{narrow_lines}</svg>'
-            f'<ul aria-label="What it creates">{cards}</ul></div>'), size
+            f'<ul aria-label="{tongue("What it creates")}">{cards}</ul></div>'), size
 
 
 ICONS = {t["key"]: t["icon"] for t in TEMPLATES}
-# How wide a name is, in ems, a little too much rather than too little.
-NARROW = {**dict.fromkeys("iljI.' ", .3), **dict.fromkeys("frt-", .42), **dict.fromkeys("mwMW", .9), **dict.fromkeys("ABCDEFGHJKLNOPQRSTUVXYZ", .72)}
+def split_also(text: str) -> tuple[str, str]:
+    """A description in two: what it is, and what else there is to know, behind the semicolon."""
+    says, _, also = curly(html.escape(text, quote=False)).rstrip(".").partition("; ")
+    return says, also
 
 
-def ems(text: str) -> float:
-    return sum(NARROW.get(c, .58) for c in text)
-
-
-def template_page(t: dict) -> None:
+def template_page(t: dict, tongue: Tongue) -> None:
     key, name = t["key"], t["name"]
-    url = f"templates/{key}/"
+    here = f"templates/{key}/"
+    url = tongue.at(here)[1:]
+    told = lambda text: tongue(text).replace("{name}", html.escape(name))
     source = f"{GITHUB_URL}/blob/main/templates/{key}/compose.yaml"
     names = ", ".join(s["name"] for s in t["services"])
-    picture, size = map_of(t)
+    picture, size = map_of(t, tongue)
     # The first sentence says how one gets in; a long answer keeps the rest behind it.
-    signing, rest = curly(t["sign_in"]), ""
+    signing, rest = curly(marked(tongue.of(t["signing"]))), ""
     if len(re.sub(r"<[^>]+>", "", signing)) > 260:
-        first = re.match(r"(.*?(?:[^\d\s.]|</code>)[.])\s+(?=[A-Z<])", signing)
+        first = re.match(r"(.*?(?:[^\d\s.]|</code>)[.])\s+(?=[A-ZÇĞİÖŞÜА-ЯЁ<])", signing)
         signing, rest = first[1], signing[first.end():]
-    more = f"<details><summary>More</summary><p>{rest}</p></details>" if rest else ""
+    more = f"<details><summary>{tongue('More')}</summary><p>{rest}</p></details>" if rest else ""
     website = f'<a href="{html.escape(t["website"])}">{html.escape(t["website"].split("//")[-1].removeprefix("www.").rstrip("/"))}</a>' if t["website"] else ""
-    facts = [f'<a href="/templates/#{fold(t["category"]).replace(" ", "-")}">{html.escape(t["category"])}</a>',
-             html.escape(t["license"]), website, f'<a href="{source}">Compose file</a>, deployed and checked every night']
-    says, _, also = curly(html.escape(t["description"], quote=False)).rstrip(".").partition("; ")
-    also = f"<p>{also[0].upper()}{also[1:]}.</p>" if also and " ".join(also.split()[:4]) not in signing.lower() + rest.lower() else ""
+    kind = tongue.of(t["category"])
+    facts = [f'<a href="{tongue.at("templates/")}#{fold(kind).replace(" ", "-")}">{html.escape(kind)}</a>',
+             html.escape(t["license"]), website, tongue('<a href="{source}">Compose file</a>, deployed and checked every night').replace("{source}", source)]
+    says, also = split_also(tongue.of(t["description"]))
+    # What the first sign-in says as well is not said twice; the English words tell.
+    twice = " ".join(split_also(t["description"])[1].split()[:4]) in curly(marked(t["signing"])).lower()
+    first = "İ" if tongue.path == "tr" and also[:1] == "i" else also[:1].upper()
+    also = f"<p>{first}{also[1:]}.</p>" if also and not twice else ""
     body = f"""<main class="app">
 <section class="first" style="{size}">
 <div class="head"><h1 style="--word:{max(map(ems, name.split())):.2f};--em:{ems(name):.2f}"><span>{html.escape(name)}</span></h1><p>{says}.</p></div>
 <div class="room">{picture}</div>
 <div class="run">
-<div class="line" style="--n:{len(key) + 15}"><code>servera add -t {key}</code><button type="button" data-copy="servera add -t {key}" aria-label="Copy the command"><span><i>Copy</i><i>Copied</i></span></button></div>
-<p>Or press + on your dashboard and type {html.escape(name)}. <span>No Servera yet? <a href="/#start">One line installs it.</a></span></p>
+<div class="line" style="--n:{len(key) + 15}"><code>servera add -t {key}</code><button type="button" data-copy="servera add -t {key}" aria-label="{tongue("Copy the command")}"><span><i>{tongue("Copy")}</i><i>{tongue("Copied")}</i></span></button></div>
+<p>{told("Or press + on your dashboard and type {name}.")}{tongue.between}<span>{tongue('No Servera yet? <a href="/#start">One line installs it.</a>')}</span></p>
 </div>
 </section>
 <section class="know">
-<p><b>First sign-in.</b> {signing}</p>{more}{also}
+<p><b>{tongue("First sign-in.")}</b> {signing}</p>{more}{also}
 <p class="quiet">{" · ".join(f for f in facts if f)}</p>
 </section>
 </main>"""
     crumbs = {"@type": "BreadcrumbList", "itemListElement": [
-        {"@type": "ListItem", "position": 1, "name": "Templates", "item": f"{SITE}/templates/"},
+        {"@type": "ListItem", "position": 1, "name": tongue("Templates"), "item": SITE + tongue.at("templates/")},
         {"@type": "ListItem", "position": 2, "name": name, "item": f"{SITE}/{url}"}]}
     about = {"@type": "SoftwareApplication", "name": name, "applicationCategory": t["category"],
              **({"url": t["website"]} if t["website"] else {}), **({"license": t["license"]} if t["license"] else {})}
-    page = {"@type": "WebPage", "@id": f"{SITE}/{url}", "url": f"{SITE}/{url}", "name": f"{name} on Servera",
-            "dateModified": t["changed"], "about": about, "isPartOf": {"@id": f"{SITE}/#website"}}
-    description = f"Self-host {name} on your own server with Servera: {names}, set up in one step. {t['description']}"
-    write(f"{url}index.html", frame(url, f"Self-host {name} · Servera", description[:300], body, script=True, css=TPL_CSS,
-                                    ld=[WEBSITE, page, crumbs], markdown=f"/{url}index.md", og=og_of(f"templates/{key}"), place="Templates"))
+    page = {"@type": "WebPage", "@id": f"{SITE}/{url}", "url": f"{SITE}/{url}", "name": tongue("{name} on Servera").replace("{name}", name),
+            "inLanguage": tongue.lang, "dateModified": t["changed"], "about": about, "isPartOf": {"@id": f"{SITE}/#website"}}
+    description = (tongue("Self-host {name} on your own server with Servera: {names}, set up in one step.").replace("{names}", names).replace("{name}", name)
+                   + " " + tongue.of(t["description"]))
+    write(f"{url}index.html", frame("", tongue("Self-host {name} · Servera").replace("{name}", name), description[:300], body, script=True, css=TPL_CSS,
+                                    ld=[WEBSITE, page, crumbs], markdown=f"/{here}index.md" if tongue is EN else None,
+                                    og=og_of(f"templates/{key}"), place=tongue("Templates"), tongue=tongue, page=here))
+    if tongue is not EN:
+        return
     kinds = {"database": "managed database", "bucket": "bucket"}
     write(f"{url}index.md", f"""# {name} on Servera
 
@@ -901,7 +960,7 @@ Generated for it: {', '.join(t['secrets']) or 'nothing'}.
 
 ## The first sign-in
 
-{plain(t['sign_in'])}
+{plain(marked(t['signing']))}
 
 ## Start it
 
@@ -910,27 +969,50 @@ Generated for it: {', '.join(t['secrets']) or 'nothing'}.
 
 
 for t in TEMPLATES:
-    template_page(t)
+    for tongue in speaking(f"templates/{t['key']}/"):
+        template_page(t, tongue)
 
 
-def entry(t: dict) -> str:
+def entry(t: dict, tongue: Tongue) -> str:
+    """A name on the wall, with the words that find it: in another language its own and the English ones."""
+    here, short = f"templates/{t['key']}/", tongue.of(t["short"])
+    both = lambda said, english: fold(english) if tongue is EN else " ".join(dict.fromkeys([fold(said), fold(english)]))
     style = f' style="--brand:{t["color"]}"' if t["color"] else ""
     words = "".join(f' data-{k}="{html.escape(v)}"' for k, v in (
         ("names", fold(t["name"]) + ("" if fold(t["key"]) == fold(t["name"]) else "|" + fold(t["key"]))),
-        ("kind", fold(t["category"])), ("about", fold(purpose(t["description"]))), ("kin", t["kin"]), ("short", t["short"])) if v)
-    return f'<li{style}{words}><a href="/templates/{t["key"]}/">{t["icon"]}<span>{html.escape(t["name"])}</span></a></li>'
+        ("kind", both(tongue.of(t["category"]), t["category"])), ("about", both(short, purpose(t["description"]))), ("kin", t["kin"]), ("short", short)) if v)
+    return f'<li{style}{words}><a href="{(tongue if tongue.has(here) else EN).at(here)}">{t["icon"]}<span>{html.escape(t["name"])}</span></a></li>'
 
 
 ASK = f"{GITHUB_URL}/issues/new?title=Template:%20"
 COUNT = len(TEMPLATES)
-write("templates/index.html", frame(
-    "templates/", f"{COUNT} apps to self-host · Servera Templates",
-    f"Self-host {COUNT} apps on your own server with Servera, each with the databases it needs: " + ", ".join(t["name"] for t in TEMPLATES[:12]) + " and more.",
-    f"""<main class="all">
-<div class="head"><h1>Run <span class="field"><span>what?</span><input type="text" aria-label="Search templates" aria-describedby="say" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></span></h1>
-<p id="say" role="status">{COUNT} apps with the databases they need. <span>Type a name, or what it is for.</span></p></div>
-<ul>{"".join(entry(t) for t in TEMPLATES)}<li class="ask"><a href="{ASK}">{PLUS}<span>Ask for one</span></a></li></ul>
-</main>""", script=False, css=TPL_CSS, js="templates.js", ld=[WEBSITE], markdown="/templates/index.md", og=og_of("templates"), place="Templates"))
+# Words that tell nothing about an app, in every language: a search for "a free app for notes" is one for notes.
+NOTHING = "a an and app apps for free my of on own self server software the to with"
+for tongue in TONGUES:
+    count = lambda text: tongue(text).replace("{count}", str(COUNT))
+    # The sentence that is finished by typing: where the name goes is up to the language.
+    field = (f'<span class="field"><span>{tongue("what?")}</span><input type="text" aria-label="{tongue("Search templates")}" aria-describedby="say" '
+             'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></span>')
+    # What templates.js says, and the words it leaves out of a search.
+    extra = f' data-none="{tongue("Not here yet. An image or a Compose file runs, too.")}" data-ask="{tongue("Ask for {text}")}" data-stop="{tongue.stop}"' + (
+        "" if tongue is EN else f' data-nothing="{fold(tongue(NOTHING))}"')
+    EN(NOTHING)
+    write(tongue.at("templates/")[1:] + "index.html", frame(
+        "", count("{count} apps to self-host · Servera Templates"),
+        count("Self-host {count} apps on your own server with Servera, each with the databases it needs: {names} and more.").replace(
+            "{names}", ("、" if tongue.stop == "。" else "، " if tongue.way == "rtl" else ", ").join(t["name"] for t in TEMPLATES[:12])),
+        f"""<main class="all">
+<div class="head"><h1>{tongue("Run {field}").replace("{field}", field)}</h1>
+<p id="say" role="status">{count("{count} apps with the databases they need.")}{tongue.between}<span>{tongue("Type a name, or what it is for.")}</span></p></div>
+<ul{extra}>{"".join(entry(t, tongue) for t in TEMPLATES)}<li class="ask"><a href="{ASK}">{PLUS}<span>{tongue("Ask for one")}</span></a></li></ul>
+</main>""", script=True, css=TPL_CSS, js="templates.js", ld=[WEBSITE], markdown="/templates/index.md" if tongue is EN else None,
+        og=og_of("templates") if tongue is EN else og_of(f"templates-{tongue.path}"), place=tongue("Templates"), tongue=tongue, page="templates/"))
+if "--words" in sys.argv:
+    print(json.dumps({"every page": list(Tongue.seen), "templates": [
+        *dict.fromkeys(t["category"] for t in TEMPLATES), *(t["short"] for t in TEMPLATES)],
+        "template pages": [text for t in TEMPLATES for text in (t["description"], t["signing"]) if text]}, ensure_ascii=False, indent=1))
+    sys.exit()
+check_words()
 write("templates.js", (SRC / "templates.js").read_text())
 write("templates/index.md", f"""# Servera templates
 
@@ -941,23 +1023,23 @@ dashboard and type its name. Each has a page of its own in Markdown, `/templates
 
 # --- what crawlers read ------------------------------------------------------------------------
 
-GUIDE = changed(SIGN_IN_GUIDE)
-PAGES = {"templates/": changed("templates", "www/src/templates.js"),
-         **{f"templates/{t['key']}/": max(t["changed"], GUIDE) for t in TEMPLATES},
-         "privacy": changed("www/src/privacy.html")}
 
 
 def in_all(page: str, *sources: str) -> str:
-    """A page that every language has: an entry for each, and in each of them all the others."""
+    """A page: an entry for each language that has it, and in each of them all the others."""
+    has = speaking(page)
+    said = lambda t: [f"www/src/words/{'templates/' * page.startswith('templates/')}{t.path}.json"] * bool(t.path)
+    if has == [EN]:
+        return f"  <url><loc>{SITE}/{page}</loc><lastmod>{changed(*sources)}</lastmod></url>\n"
     links = "".join(f'<xhtml:link rel="alternate" hreflang="{code}" href="{SITE}{t.at(page)}"/>'
-                    for code, t in [*((t.lang, t) for t in TONGUES), ("x-default", EN)])
-    return "".join(f"  <url><loc>{SITE}{t.at(page)}</loc><lastmod>{changed(*sources, *[f'www/src/words/{t.path}.json'] * bool(t.path))}</lastmod>{links}</url>\n"
-                   for t in TONGUES)
+                    for code, t in [*((t.lang, t) for t in has), ("x-default", EN)])
+    return "".join(f"  <url><loc>{SITE}{t.at(page)}</loc><lastmod>{changed(*sources, *said(t))}</lastmod>{links}</url>\n" for t in has)
 
 
 write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
       + in_all("", "www/src/home.html", "www/src/home.js") + in_all("support", "www/src/support.html")
-      + "".join(f"  <url><loc>{SITE}/{p}</loc><lastmod>{d}</lastmod></url>\n" for p, d in PAGES.items()) + "</urlset>\n")
+      + in_all("privacy", "www/src/privacy.html") + in_all("templates/", "templates", "www/src/templates.js")
+      + "".join(in_all(f"templates/{t['key']}/", f"templates/{t['key']}", SIGN_IN_GUIDE) for t in TEMPLATES) + "</urlset>\n")
 
 # Search engines, AI search and AI training are all welcome: an open-source project wants to be
 # known. Each group is named so the choice is on record.
@@ -1017,8 +1099,11 @@ def picture(page: str, out: str, css: str) -> None:
 for tongue in TONGUES[1:]:
     if rendering(f"home-{tongue.path}"):
         picture(f"{tongue.path}/index.html", f"og/home-{tongue.path}.png", ".first{height:448px!important}")
-if rendering("templates"):
-    picture("templates/index.html", "og/templates.png", ".all{height:448px;min-height:0;overflow:hidden}.all .head{padding-top:6px}.all ul{margin-top:24px;font-size:16.5px}.ask{display:none!important}")
+for tongue in TONGUES:
+    name = f"templates-{tongue.path}" if tongue.path else "templates"
+    if not rendering(name):
+        continue
+    picture(tongue.at("templates/")[1:] + "index.html", f"og/{name}.png", ".all{height:448px;min-height:0;overflow:hidden}.all .head{padding-top:6px}.all ul{margin-top:24px;font-size:16.5px}.ask{display:none!important}")
 for t in TEMPLATES:
     if rendering(t["key"]):
         # A map too tall for the picture runs out of it.
@@ -1028,6 +1113,17 @@ for t in TEMPLATES:
         picture(f"templates/{t['key']}/index.html", f"og/templates/{t['key']}.png", css)
 
 print("built", PUBLIC, f"({COUNT} templates, {VERSION})")
+# Nothing to stop for: these are shown in English until somebody says them.
+for tongue in TONGUES[1:]:
+    asked = {text for t in TEMPLATES for text in (t["category"], t["short"])}
+    known = asked | {text for t in TEMPLATES for text in (t["description"], t["signing"])}
+    late, gone = [text for text in sorted(asked) if text not in tongue.catalogue], [text for text in tongue.catalogue if text not in known]
+    # A language that has pages of templates means to have them all.
+    pages = [t["key"] for t in TEMPLATES if not tongue.has(f"templates/{t['key']}/")]
+    pages = pages if len(pages) < len(TEMPLATES) else []
+    if late or gone or pages:
+        print(f"words/templates/{tongue.path}.json: {len(late)} of the list in English still, {len(gone)} no longer asked for"
+              + (f", no page yet for {', '.join(pages)}" if pages else ""))
 if UNWRITTEN:
     print("\nNOT READY TO GO OUT. The home page shows what this repository has no guide for:\n  " + "\n  ".join(UNWRITTEN)
           + "\nMerge it, or take its line out of WAYS in www/src/home.html (www/README.md, Before it goes out).", file=sys.stderr)

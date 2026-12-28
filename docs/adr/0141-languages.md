@@ -15,8 +15,9 @@ still an English one.
 
 ## Decision
 
-**The website now, the product after 1.0.** servera.build's home page and support page speak English, German,
-Spanish, French, Brazilian Portuguese, Turkish, Russian, Arabic, Simplified Chinese and Japanese.
+**The website now, the product after 1.0.** servera.build's home page, support page, privacy policy and list of
+templates speak English, German, Spanish, French, Brazilian Portuguese, Turkish, Russian, Arabic, Simplified Chinese
+and Japanese. The page of each template speaks English and Turkish.
 
 - **Each language has its own address:** English at `/`, the others under a path, `/tr/` and `/tr/support`. Every page
   names all its languages (`hreflang`, itself included, and `x-default` for English), is its own canonical page, and
@@ -25,7 +26,14 @@ Spanish, French, Brazilian Portuguese, Turkish, Russian, Arabic, Simplified Chin
   browser prefers another of our languages finds its name in the bar; the foot lists all of them.
 - **A sentence is known by its English words.** `www/src/words/<language>.json` says each of them. The build stops when
   one is missing, is left over, or has lost a link, so that no language is ever half there.
-- **What stays in English says so** in its links: the docs, the pages of the templates, the privacy policy.
+- **A template may be new in English.** Anybody adds one, and nobody is asked for ten languages to do it. What a
+  template says of itself is therefore apart, in `www/src/words/templates/<language>.json`: what is missing there is
+  shown in English, a template has a page in a language only when all of it is said, and the build names what is
+  missing instead of stopping.
+- **The pages of the templates come one language at a time.** Turkish first, as its words can be judged here; the next
+  ones where visitors come from. Hundreds of short translated pages on one day are what search engines take for spam.
+- **The policy in English is the one that counts,** and each translation says so.
+- **What stays in English says so** in its links: the docs, and the pages of the templates in most languages.
 
 **The product, after 1.0 and after shared volumes and the import from Coolify:**
 
@@ -44,10 +52,11 @@ Spanish, French, Brazilian Portuguese, Turkish, Russian, Arabic, Simplified Chin
   is not recommended by them.
 - **Redirecting by browser or country:** search engines come from one country and with no language, and would see one
   page only; people who chose a link would be sent elsewhere.
-- **Pages of the templates in every language:** 94 pages by ten languages, with a text for each new template in all of
-  them. It would be out of date with the first template somebody contributes.
+- **Pages of the templates in every language at once:** 94 pages by ten languages on one day, for a site that is new
+  to search engines, and instructions for a first sign-in that nobody here could judge.
 
 ## Consequences
 
-- A changed sentence on the home page needs nine others before the site can be built. That is meant.
+- A changed sentence on these pages needs nine others before the site can be built. That is meant.
+- A new template is in English on every list until its words are added, and its Turkish page appears with them.
 - The home page's headlines are fitted to each language's longest one (`TONGUES` in `www/build.py`).

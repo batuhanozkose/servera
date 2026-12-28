@@ -6,7 +6,8 @@ App Store links to.
 | Path | Page |
 |---|---|
 | `/` | Home: a small company to break, the second before a mistake, and the line that installs it |
-| `/tr/`, `/de/`, … and `/tr/support`, … | The same two pages, `/` and `/support`, in nine other languages, see below |
+| `/tr/`, `/de/`, … | The same pages in nine other languages, see below: home, `support`, `privacy`, `templates/`, and `404.html` |
+| `/tr/templates/<key>/` | The page of a template, in Turkish only so far |
 | `/templates/` | Every template on one wall; "Run what?" is finished by typing and the names that answer stand out |
 | `/templates/<key>/` | One page per template: the map of what it creates, the command that starts it, how the first sign-in works |
 | `/privacy` | Privacy policy for the app, the push relay and this site |
@@ -18,12 +19,13 @@ App Store links to.
 `build.py` writes everything in `public/` from:
 
 - `src/home.html`, `src/home.css` and `src/home.js`: the home page, see below;
-- `src/words/<language>.json`: the home page and the support page in another language;
+- `src/words/<language>.json`: the pages in another language, and `src/words/templates/<language>.json`: what the
+  templates say of themselves in it;
 - `src/site.css` and `src/site.js`: what every page shares, with the dashboard's tokens for light and
   dark, which follow the reader's setting;
 - `src/templates.css` and `src/templates.js`: the list of templates and a template's page;
 - `src/privacy.html` and `src/support.html`: what these two pages say; when the policy changes, change
-  the date in `build.py` too;
+  the date in `build.py` too, and both in every language;
 - each template's `compose.yaml` (its description, license, website, services and secrets) and the
   table in `docs/guides/template-sign-in.md`, for the template pages; a template is listed
   there before its page says how to sign in;
@@ -38,19 +40,28 @@ python3 www/build.py
 `--og` also renders the social previews of the list and of every template (`public/og/`), which are their
 first screens, with headless Chrome; `--og=n8n,ghost` only those named (`templates` is the list). A new
 template shows the home page's preview until its own is rendered. `--og=home-tr` renders the home page's in Turkish, and so
-for each language: do it when its first headline changes. The English home page's, `public/og.png`, is a
+for each language: do it when its first headline changes; `--og=templates-tr` renders the list in Turkish. A template's page
+shows the English preview in every language. The English home page's, `public/og.png`, is a
 picture of its map with one plug out and is made by hand.
 
 ## The languages
 
-The home page and the support page speak ten languages ([ADR 0141](../docs/adr/0141-languages.md)). English stands at
-`/`; each other language has a path of its own.
+The home page, the support page, the privacy policy and the list of templates speak ten languages, and a template's page
+two ([ADR 0141](../docs/adr/0141-languages.md)). English stands at `/`; each other language has a path of its own.
 
-- **A sentence is known by its English words.** In `home.html`, `support.html` and the texts of `build.py` it stands in
+- **A sentence is known by its English words.** In `home.html`, `support.html`, `privacy.html` and the texts of `build.py` it stands in
   `[[double brackets]]` or in a call of `tongue()`, in `home.js` in a call of `tr()`; `|` parts a headline into its two
   halves, and `{n}` is a place for a value. `src/words/<language>.json` holds each sentence and what it is in that language.
 - **Change a sentence, and all nine need it.** The build names what is missing, left over, or has lost a link, and stops.
   `python3 www/build.py --words` prints every sentence, for a new language.
+- **What a template says may be missing.** `src/words/templates/<language>.json` holds the categories, the line of each
+  template in the list and, for its page, its `description` and its row of `template-sign-in.md`, each under its
+  English words. The list shows the English line until it is there, and links to the English page until both texts of the page
+  are. The build says what is missing or left over and goes on, so a new template needs English only.
+- **The search finds the words of the page's language and the English ones.** `NOTHING` in `build.py` is the list of words that
+  tell nothing in a search ("a free app for"), and each language has its own.
+- **Links between the site's pages are written in English,** `/templates/`; `Tongue.lead` turns each into the page of the
+  reader's language where there is one.
 - **To add a language,** write its file, add its line to `TONGUES` in `build.py` and its path to `nginx.conf`, then look at
   the page in a wide window, an upright one and a phone. The numbers in its line make the headlines and the names in
   the pill smaller where that language needs more letters; every headline of `home.js` has to fit, not only the first.
