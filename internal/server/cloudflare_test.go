@@ -59,7 +59,11 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": v})
 	}
 	fail := func(code int, msg string) {
-		w.WriteHeader(http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if code == 81044 { // no such record
+			status = http.StatusNotFound
+		}
+		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errors": []any{map[string]any{"code": code, "message": msg}}})
 	}
 	if r.Header.Get("Authorization") != "Bearer good-token" {

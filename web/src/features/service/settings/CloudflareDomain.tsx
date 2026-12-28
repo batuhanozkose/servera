@@ -52,7 +52,10 @@ export function CloudflareSetUp({ d }: { d: Domain }) {
           <DialogContent
             size="lg"
             title="Set Up with Cloudflare"
-            description={replaces ? `Only these records of ${d.hostname} change. Move Back puts them back as they were.` : `Servera makes this record in ${p.zone}.`}
+            description={
+              (replaces ? `Only these records of ${d.hostname} change. Move Back puts them back as they were.` : `Servera makes this record in ${p.zone}.`) +
+              (p.proxy ? ' Cloudflare’s proxy goes back on once the domain is live. For that, the zone’s SSL/TLS mode has to be Full (strict).' : '')
+            }
           >
             <DialogForm submit="Apply" onSubmit={submit(p.hash)} onDone={() => setOpen(false)}>
               <Changes changes={p.changes ?? []} />

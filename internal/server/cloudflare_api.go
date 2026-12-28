@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -361,11 +362,19 @@ func (s *Server) applyDomainCloudflare(w http.ResponseWriter, r *http.Request) {
 
 // applyDomainPlan carries out a reviewed plan and records the setup with the domain.
 func (s *Server) applyDomainPlan(ctx context.Context, x *cfDomainCtx, p CloudflarePlan) error {
+	ctx, done, err := s.cloudflareTurn(ctx, x)
+	if err != nil {
+		return err
+	}
+	defer done()
 	created, previous, err := applyCloudflare(ctx, x.c, x.zone.ID, p)
 	if err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
-	st := &DomainCloudflare{Zone: x.zone.Name, ZoneID: x.zone.ID, AppliedAt: time.Now().UTC(), Created: created, Previous: previous}
+	st := &DomainCloudflare{Zone: x.zone.Name, ZoneID: x.zone.ID, AppliedAt: time.Now().UTC(), Created: created, Previous: previous, Proxy: p.Proxy}
+	if x.d.Cloudflare != nil && x.d.Cloudflare.Proxy {
+		st.Proxy = true // still to come back from the time before
+	}
 	if x.d.Cloudflare != nil && len(x.d.Cloudflare.Previous) > 0 {
 		st.Previous = x.d.Cloudflare.Previous // Move Back goes to how it was before Servera, not in between
 	}
@@ -378,6 +387,11 @@ func (s *Server) applyDomainPlan(ctx context.Context, x *cfDomainCtx, p Cloudfla
 
 // revertDomain is Move Back for one domain: the records Servera replaced come back.
 func (s *Server) revertDomain(ctx context.Context, x *cfDomainCtx) error {
+	ctx, done, err := s.cloudflareTurn(ctx, x)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if x.d.Cloudflare == nil {
 		return nil
 	}
@@ -445,9 +459,115 @@ func (s *Server) proxyDomainCloudflare(w http.ResponseWriter, r *http.Request) {
 	s.respondDomain(w, r, x.d)
 }
 
+// cloudflareTurn lets one change of a domain's records in Cloudflare happen at a time, and reads again what
+// Servera set up there: the proxy goes back on by itself (proxyBack), and must not write over a Move Back.
+// What begins in the turn is finished and written down (with the context it returns), though the browser went away.
+func (s *Server) cloudflareTurn(ctx context.Context, x *cfDomainCtx) (_ context.Context, done func(), err error) {
+	ctx = context.WithoutCancel(ctx)
+	turn, _ := s.dnsTurns.LoadOrStore(x.d.ID, new(sync.Mutex))
+	mu := turn.(*sync.Mutex)
+	mu.Lock()
+	d, err := s.store.GetDomain(ctx, x.d.ID)
+	if err != nil {
+		mu.Unlock()
+		return nil, nil, err
+	}
+	x.d.Cloudflare = d.Cloudflare
+	return ctx, mu.Unlock, nil
+}
+
+// proxyBack turns Cloudflare's proxy on again for a domain that was behind it before Set Up, once the domain
+// is live: some apps answer only what comes through Cloudflare, and the server's address was not public. What
+// Cloudflare refuses is said with the domain, and tried again with the next check.
+func (s *Server) proxyBack(ctx context.Context, d Domain) Domain {
+	// Local: something in front of the edge has the certificate, as in a switch (waitLive).
+	if d.Cloudflare == nil || !d.Cloudflare.Proxy || d.DNS.State != DNSLive && d.DNS.State != DNSLocal {
+		return d
+	}
+	c, err := s.cloudflare(ctx)
+	if err != nil {
+		s.log.Warn("read the Cloudflare token", "err", err)
+		return d
+	}
+	x := cfDomainCtx{d: d, c: c}
+	ctx, done, err := s.cloudflareTurn(ctx, &x)
+	if err != nil {
+		s.log.Warn("read the domain", "domain", d.Hostname, "err", err)
+		return d
+	}
+	defer done()
+	if x.d.Cloudflare == nil || !x.d.Cloudflare.Proxy {
+		return x.d // meanwhile moved back, or decided by a person
+	}
+	st := *x.d.Cloudflare
+	ours, err := s.recordsAsMade(ctx, c, st)
+	if err == nil && ours {
+		err = s.writeDomainProxy(ctx, &x, true)
+	}
+	switch {
+	case err != nil:
+		why := strings.TrimSuffix(cfTrouble(err), ".") + "."
+		if why == st.ProxyTrouble {
+			return x.d
+		}
+		s.log.Warn("could not turn Cloudflare's proxy back on; every check tries again", "domain", d.Hostname, "err", err)
+		st.ProxyTrouble = why
+	case !ours: // whoever edited them in Cloudflare decides about the proxy too
+		st.Proxy, st.ProxyTrouble = false, ""
+	default:
+		if sv, err := s.store.GetService(ctx, d.ServiceID); err == nil {
+			ws := s.store.projectWorkspace(ctx, sv.ProjectID)
+			s.store.Audit(ctx, ws, nil, "system", "domain.cloudflare.proxy", "domain", &d.ID, map[string]any{"hostname": d.Hostname, "proxied": true})
+			s.publishChange(ctx, &sv.ProjectID, ws, "domain", "domain.cloudflare.proxy", &d.ID)
+		}
+		return x.d
+	}
+	if err := s.store.SaveDomainCloudflare(ctx, d.ID, &st); err != nil {
+		s.log.Warn("save the domain's Cloudflare setup", "domain", d.Hostname, "err", err)
+		return x.d
+	}
+	x.d.Cloudflare = &st
+	return x.d
+}
+
+// recordsAsMade says whether the records in Cloudflare are the ones Servera made, whatever their proxy.
+func (s *Server) recordsAsMade(ctx context.Context, c *cfClient, st DomainCloudflare) (bool, error) {
+	if c == nil {
+		return false, errors.New("Cloudflare is not connected any more")
+	}
+	for _, cr := range st.Created {
+		now, err := c.record(ctx, st.ZoneID, cr.ID)
+		var e cfAPIError
+		if errors.As(err, &e) && e.status == http.StatusNotFound {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if now.Proxied = cr.Proxied; !now.same(cr) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // setDomainProxy turns Cloudflare's proxy on or off for the records Servera created.
 func (s *Server) setDomainProxy(ctx context.Context, x *cfDomainCtx, on bool) error {
+	ctx, done, err := s.cloudflareTurn(ctx, x)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if x.d.Cloudflare == nil {
+		return conflictError{errors.New("the domain was moved back in Cloudflare meanwhile")}
+	}
+	return s.writeDomainProxy(ctx, x, on)
+}
+
+// writeDomainProxy is setDomainProxy in its turn.
+func (s *Server) writeDomainProxy(ctx context.Context, x *cfDomainCtx, on bool) error {
 	st := *x.d.Cloudflare
+	st.Proxy, st.ProxyTrouble = false, "" // it is decided now
 	st.Created = append([]cfRecord(nil), st.Created...)
 	for i, cr := range st.Created {
 		now, err := x.c.record(ctx, st.ZoneID, cr.ID)

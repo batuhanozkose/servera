@@ -146,6 +146,7 @@ type Server struct {
 	live           liveFeed     // changes the dashboard follows (livechanges.go)
 	extensions     extensionHub // what waits for the extensions (extension_hub.go)
 	telling        sync.Map     // people whose phones are being told of a question (approvals.go)
+	dnsTurns       sync.Map     // of domain ids, to the *sync.Mutex of its records in Cloudflare (cloudflare_api.go)
 	logFeed        logFeed
 	logCovers      logCovers     // what hides secrets in the lines extensions read (extension_logs.go)
 	logLives       []logLife     // set once, at the start

@@ -5774,6 +5774,8 @@ export interface components {
             changes: components["schemas"]["CfChange"][];
             done: boolean;
             hash: string;
+            /** @description Cloudflare's proxy is on now, and goes back on by itself once the domain is live. */
+            proxy?: boolean;
             zone: string;
         };
         CloudflareSettings: {
@@ -6772,6 +6774,10 @@ export interface components {
             appliedAt: string;
             created: components["schemas"]["CfRecord"][] | null;
             previous: components["schemas"]["CfRecord"][] | null;
+            /** @description Cloudflare's proxy was on before, and goes back on by itself once the domain is live. */
+            proxy?: boolean;
+            /** @description Why the proxy is not back on yet although the domain is live. Every check tries again. */
+            proxyTrouble?: string;
             zone: string;
             zoneId: string;
         };

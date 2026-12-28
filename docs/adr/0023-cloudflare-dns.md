@@ -40,7 +40,14 @@ which would then be public. Railway users also report the flow failing and recor
    undone in seconds until the owner is sure.
 5. **Proxy after the certificate.** Once a domain is Live, the panel offers to turn the Cloudflare
    proxy on for its records, reminding that the zone's SSL/TLS mode must be Full (strict). Servera
-   does not change zone settings.
+   does not change zone settings. *Since 2026-12-28:* where a record it replaces was behind the proxy, the
+   proxy goes back on by itself. Left to the person, a site stayed without the protection it had, its
+   server's address was public, and an app that accepts only Cloudflare's requests refused everybody. The
+   domain check does it once the domain is Live, and looks for that every minute in the first hour. It
+   leaves records alone that were edited in Cloudflare since, and a person's later choice stands. What Cloudflare
+   refuses is shown with the domain and tried again. A wildcard's proxy comes back as soon as its record
+   leads here: its names get their certificates one by one, on their first visit, through the proxy. A change
+   of one domain's records waits for another, so this cannot write over a Move Back.
 6. **One project at a time.** A project's domains that still point elsewhere can be set up from one
    list, one confirmation per domain.
 

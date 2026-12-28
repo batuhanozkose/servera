@@ -96,12 +96,18 @@ When the domain's DNS is on Cloudflare, Servera can create the record itself
 2. **Per domain:** press **Set Up** on it, then **Set Up with Cloudflare**, which shows the change
    record by record (what is there now, with its proxy state, and what it becomes); **Apply** makes
    it. Records of other types on the same name (TXT, MX, CAA…) are left alone.
-   New records are DNS only, so the certificate can be issued.
+   New records are DNS only, so the certificate can be issued. Where Cloudflare's proxy was on before, it
+   goes back on by itself once the domain is Live, usually within a few minutes; the dialog says so. Until
+   then visitors reach your server directly, which an app that accepts only Cloudflare's requests refuses.
+   The zone's SSL/TLS mode has to be **Full (strict)**. If Cloudflare refuses, the domain says why, and
+   every check tries again.
 3. **Move Back…** in the domain's ⋯ menu removes what Servera created and restores the records it
    replaced, exactly. It refuses if the records were edited in Cloudflare since, and says what changed.
-4. **Turn On Cloudflare Proxy…**, in the same menu, becomes available once the domain is Live. Set
-   the zone's SSL/TLS mode to **Full (strict)** in Cloudflare first; Servera then checks the domain
-   through the proxy, and shows it as Live while Cloudflare reaches this server.
+4. **Turn On Cloudflare Proxy…**, in the same menu, turns it on where it does not come back by itself: for a
+   domain that was not behind it before, or one that was set up before Servera did this. It becomes
+   available once the domain is Live. Set the zone's SSL/TLS mode to **Full (strict)** in Cloudflare
+   first; Servera then checks the domain through the proxy, and shows it as Live while Cloudflare reaches
+   this server.
 
 **From the CLI and AI agents.** `servera domain shop.example.com` and the MCP tool
 `generate-domain` set the records up in Cloudflare at once when the name has no address records
@@ -125,7 +131,8 @@ domain, one at a time:
    which also keeps the old record for Move Back. On Cloudflare, set it to **DNS only** (gray
    cloud), so the first certificate request reaches the server directly and Servera can see the record.
 4. **Wait for Live.** Check Again, then open the domain once if it says Waiting for certificate.
-5. **Turn the Cloudflare proxy back on** if you want it, with SSL/TLS mode **Full (strict)**: the
+5. **Turn the Cloudflare proxy back on** if you changed the record by hand and want it (after **Set Up with
+   Cloudflare** it comes back by itself), with SSL/TLS mode **Full (strict)**: the
    server has a valid certificate, so Cloudflare can verify it. Renewals use the HTTP challenge,
    which Cloudflare passes through to the server.
 6. **Keep the Railway service** until the domain has been live for a while. Moving back is changing

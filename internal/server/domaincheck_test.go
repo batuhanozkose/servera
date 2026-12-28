@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/servera-build/servera/internal/protocol"
 )
 
 type fakeDNS struct {
@@ -72,7 +76,7 @@ func TestDomainCheckStates(t *testing.T) {
 		near:       fakeDNS{ips: map[string][]string{"shop.corp.com": {"10.1.2.3"}, "public.corp.com": {"198.51.100.9"}}},
 		baseDomain: "apps.example.net",
 		ours:       []netip.Addr{netip.MustParseAddr("203.0.113.7")},
-		probe: func(_ context.Context, host string) (time.Time, error) {
+		probe: func(_ context.Context, host string, _ bool) (time.Time, error) {
 			if host == "live.example.com" {
 				return expiry, nil
 			}
@@ -188,5 +192,31 @@ func TestDomainRecords(t *testing.T) {
 	}
 	if l := s.records(Domain{Hostname: "api.servera.localhost", Kind: "custom"}, gen, ours); l != nil {
 		t.Errorf("local domains need no records: %+v", l)
+	}
+}
+
+// Asked over HTTPS, the edge answers the check path. A proxy that comes over plain HTTP is sent to the same
+// address again: visitors would go round for ever.
+func TestThroughAProxyWithoutHTTPS(t *testing.T) {
+	to := ""
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if to == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusPermanentRedirect)
+	}))
+	defer srv.Close()
+	was := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	defer func() { http.DefaultTransport = was }()
+	host := strings.TrimPrefix(srv.URL, "https://")
+	for _, c := range []struct {
+		to string
+		ok bool
+	}{{"", true}, {"https://" + host + protocol.DomainCheckPath, false}, {"https://www.example.com/", true}} {
+		if to = c.to; (httpsThroughProxy(t.Context(), host) == nil) != c.ok {
+			t.Errorf("sent to %q: want fine %v", c.to, c.ok)
+		}
 	}
 }

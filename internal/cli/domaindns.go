@@ -29,6 +29,8 @@ type dnsPlan struct {
 	Changes []dnsChange `json:"changes"`
 	Hash    string      `json:"hash"`
 	Done    bool        `json:"done"`
+	// Proxy: Cloudflare's proxy is on now, and Servera turns it back on once the domain is live.
+	Proxy bool `json:"proxy"`
 }
 
 // DomainDNS is what happened to a custom domain's DNS.
@@ -69,8 +71,12 @@ func setUpDomainDNS(ctx context.Context, cl *Client, domainID string, replace bo
 		return DomainDNS{Status: "already", Zone: p.Zone, Detail: "the records in Cloudflare already point at this service"}
 	}
 	if !p.onlyAdds() && !replace {
+		detail := "this replaces DNS records that exist in Cloudflare now, so traffic that goes elsewhere today would come here. "
+		if p.Proxy {
+			detail += "Cloudflare's proxy, which is on now, is off until the domain is live and then goes back on by itself; the zone's SSL/TLS mode has to be Full (strict). "
+		}
 		return DomainDNS{Status: "needs-confirmation", Zone: p.Zone, Changes: p.Changes,
-			Detail: "this replaces DNS records that exist in Cloudflare now, so traffic that goes elsewhere today would come here. Ask the person, then set it up with replace (MCP: setup-domain-dns; CLI: servera domain dns --replace)"}
+			Detail: detail + "Ask the person, then set it up with replace (MCP: setup-domain-dns; CLI: servera domain dns --replace)"}
 	}
 	var applied map[string]any
 	if err := cl.Do(ctx, http.MethodPost, "/domains/"+domainID+"/cloudflare", map[string]string{"hash": p.Hash}, &applied); err != nil {
@@ -81,8 +87,11 @@ func setUpDomainDNS(ctx context.Context, cl *Client, domainID string, replace bo
 		}
 		return DomainDNS{Status: "manual", Zone: p.Zone, Changes: p.Changes, Detail: "Cloudflare refused: " + detail}
 	}
-	return DomainDNS{Status: "set-up", Zone: p.Zone, Changes: p.Changes,
-		Detail: fmt.Sprintf("records created in Cloudflare (%s); the certificate is issued on the first HTTPS request", p.Zone)}
+	detail := fmt.Sprintf("records created in Cloudflare (%s); the certificate is issued on the first HTTPS request", p.Zone)
+	if p.Proxy {
+		detail += ", and Cloudflare's proxy, which was on before, goes back on by itself once the domain is live (the zone's SSL/TLS mode has to be Full (strict))"
+	}
+	return DomainDNS{Status: "set-up", Zone: p.Zone, Changes: p.Changes, Detail: detail}
 }
 
 // findDomainID returns the id of a service's domain by hostname or id.

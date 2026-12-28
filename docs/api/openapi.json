@@ -19986,6 +19986,10 @@
           "hash": {
             "type": "string"
           },
+          "proxy": {
+            "description": "Cloudflare's proxy is on now, and goes back on by itself once the domain is live.",
+            "type": "boolean"
+          },
           "zone": {
             "type": "string"
           }
@@ -23196,6 +23200,14 @@
               "array",
               "null"
             ]
+          },
+          "proxy": {
+            "description": "Cloudflare's proxy was on before, and goes back on by itself once the domain is live.",
+            "type": "boolean"
+          },
+          "proxyTrouble": {
+            "description": "Why the proxy is not back on yet although the domain is live. Every check tries again.",
+            "type": "string"
           },
           "zone": {
             "type": "string"

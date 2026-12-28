@@ -53,6 +53,11 @@ type DomainCloudflare struct {
 	Created   []cfRecord `json:"created"`
 	// Previous are the records Servera replaced; Move Back restores them.
 	Previous []cfRecord `json:"previous"`
+	// Proxy: the records it replaced were behind Cloudflare's proxy, and Servera turns it back on once
+	// the domain is live.
+	Proxy bool `json:"proxy,omitempty" description:"Cloudflare's proxy was on before, and goes back on by itself once the domain is live."`
+	// ProxyTrouble is why it is still off though the domain is live, as a sentence.
+	ProxyTrouble string `json:"proxyTrouble,omitempty" description:"Why the proxy is not back on yet although the domain is live. Every check tries again."`
 }
 
 type cfZone struct {
@@ -299,6 +304,8 @@ type CloudflarePlan struct {
 	Hash string `json:"hash"`
 	// Done is true when the records already point here (nothing to change).
 	Done bool `json:"done"`
+	// Proxy is true when a record it replaces is behind Cloudflare's proxy: it goes back on once the domain is live.
+	Proxy bool `json:"proxy,omitempty" description:"Cloudflare's proxy is on now, and goes back on by itself once the domain is live."`
 }
 
 // cfTargets are the records a domain needs in a Cloudflare zone: a CNAME to the service's
@@ -373,6 +380,7 @@ func planCloudflare(zone string, current, targets []cfRecord) CloudflarePlan {
 	for _, ch := range p.Changes {
 		if ch.Action != "keep" {
 			p.Done = false
+			p.Proxy = p.Proxy || ch.Before != nil && ch.Before.Proxied
 		}
 	}
 	h := sha256.New()

@@ -131,8 +131,9 @@ type domainChecker struct {
 	// ours are the installation's public addresses (servers' public endpoints and any set in
 	// SERVERA_PUBLIC_IPS).
 	ours []netip.Addr
-	// probe dials the domain over TLS and returns its certificate's expiry when valid.
-	probe func(ctx context.Context, host string) (time.Time, error)
+	// probe dials the domain over TLS and returns its certificate's expiry when valid. direct: public DNS
+	// gives no address of Cloudflare's, so an answer from there is from before the records changed.
+	probe func(ctx context.Context, host string, direct bool) (time.Time, error)
 	// through checks a domain served through Cloudflare's proxy end to end: an HTTPS request whose
 	// answer is not one of Cloudflare's "cannot reach the origin" errors (520-530).
 	through func(ctx context.Context, host string) error
@@ -259,7 +260,7 @@ func (c domainChecker) check(ctx context.Context, host string) DomainDNS {
 		res.Detail = "Points here. Each name under it gets its own certificate on its first HTTPS visit."
 		return res
 	}
-	expires, err := c.probe(ctx, host)
+	expires, err := c.probe(ctx, host, !slices.ContainsFunc(ips, inCloudflare))
 	if err != nil {
 		res.State = DNSReady
 		res.Detail = "Points here. The certificate is issued on the first HTTPS visit; it did not answer yet (" + shortErr(err) + ")."
@@ -339,18 +340,27 @@ func httpsThroughProxy(ctx context.Context, host string) error {
 	if resp.StatusCode >= 520 && resp.StatusCode <= 530 {
 		return fmt.Errorf("Cloudflare answers %s", resp.Status)
 	}
+	// The edge answers this path over HTTPS and sends plain HTTP there: asked over HTTPS, only a proxy that
+	// comes without it is sent on, for ever.
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") == req.URL.String() {
+		return errors.New("Cloudflare asks this server without HTTPS, which redirects for ever")
+	}
 	return nil
 }
 
 // tlsProbe opens a TLS connection to the domain as a browser would (system roots, the host
 // name verified). The handshake is also what asks the edge for a certificate the first time.
-func tlsProbe(ctx context.Context, host string) (time.Time, error) {
+func tlsProbe(ctx context.Context, host string, direct bool) (time.Time, error) {
 	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))
 	if err != nil {
 		return time.Time{}, err
 	}
 	defer conn.Close()
+	// This server's own resolver can still know the old address, where Cloudflare's certificate answers.
+	if at, err := netip.ParseAddrPort(conn.RemoteAddr().String()); direct && err == nil && inCloudflare(at.Addr()) {
+		return time.Time{}, errors.New("this server still finds the name's old address")
+	}
 	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
 	if len(certs) == 0 {
 		return time.Time{}, errors.New("no certificate")
@@ -455,7 +465,10 @@ func (s *Server) checkDomain(ctx context.Context, d Domain) (Domain, error) {
 	if err := s.store.SaveDomainCheck(ctx, d.ID, d.DNS); err != nil {
 		return d, err
 	}
-	return d, nil
+	if s.private() || s.tunnelEnabled() {
+		return d, nil
+	}
+	return s.proxyBack(ctx, d), nil
 }
 
 // runDomainChecks looks at every domain again each ten minutes, so that "all addresses answer" is

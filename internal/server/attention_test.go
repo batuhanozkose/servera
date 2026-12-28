@@ -108,7 +108,7 @@ func testChecker(dns fakeDNS) domainChecker {
 		lookup:     dns,
 		baseDomain: "apps.example.net",
 		ours:       []netip.Addr{netip.MustParseAddr("203.0.113.7")},
-		probe:      func(context.Context, string) (time.Time, error) { return time.Time{}, errors.New("no") },
+		probe:      func(context.Context, string, bool) (time.Time, error) { return time.Time{}, errors.New("no") },
 		local:      func(string) bool { return false },
 		now:        time.Now,
 	}

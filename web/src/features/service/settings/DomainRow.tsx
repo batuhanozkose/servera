@@ -50,6 +50,8 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
   const state = domainState(d)
   const unchecked = d.dns.state === 'unchecked'
   const off = !QUIET.includes(d.dns.state)
+  // It works, and yet Cloudflare refused what Servera promised.
+  const stuck = !off && !unchecked && !!d.cloudflare?.proxyTrouble
   // An address that names it comes for what is wrong with it.
   const [wanted, setWanted] = useState<string>()
   if (target !== wanted) {
@@ -60,7 +62,7 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
   const alone = facts.charAt(0).toUpperCase() + facts.slice(1)
   // They stand at the end of the row, unless it has a second line anyway or its name needs the room.
   const phone = useMediaQuery('(max-width: 639px)')
-  const under = !!facts && (off || unchecked || phone || d.hostname.length > 40)
+  const under = !!facts && (off || unchecked || stuck || phone || d.hostname.length > 40)
   const done = () => setAsking(undefined)
   const proxied = d.cloudflare?.created?.some((r) => r.proxied)
   return (
@@ -89,9 +91,9 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
           )
         }
         note={
-          off || unchecked ? (
+          off || unchecked || stuck ? (
             <>
-              {off ? <span className={state.tone === 'danger' ? 'text-danger' : 'text-warning'}>{state.label}</span> : state.label}
+              {stuck ? <span className="text-warning">Cloudflare proxy is off</span> : off ? <span className={state.tone === 'danger' ? 'text-danger' : 'text-warning'}>{state.label}</span> : state.label}
               {facts && ` · ${facts}`}
             </>
           ) : under ? (
@@ -105,7 +107,7 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
             <MenuItem icon={<Copy />} onSelect={() => void copyText(domainCopy(d), 'Address')}>
               Copy Address
             </MenuItem>
-            {!off && !open && d.dns.state !== 'local' && (
+            {!off && !stuck && !open && d.dns.state !== 'local' && (
               <MenuItem icon={<ShieldCheck />} onSelect={() => setOpen(true)}>
                 DNS and Certificate
               </MenuItem>
@@ -146,7 +148,7 @@ export function DomainRow({ d, fresh, onRemove }: { d: Domain; fresh?: boolean; 
           </>
         }
       >
-        {(off || open) && (
+        {(off || stuck || open) && (
           <Button size="sm" aria-expanded={open} aria-controls={panel} aria-label={`${open ? 'Close' : 'Set up'} ${d.hostname}`} onClick={() => setOpen(!open)} className="min-w-18">
             {open ? 'Close' : TO_MAKE.includes(d.dns.state) && d.records?.length ? 'Set Up' : 'Details'}
           </Button>
@@ -195,6 +197,7 @@ function Details({ d }: { d: Domain }) {
         )}
         {state === 'live' && certExpiresAt && ` It renews by itself before ${absoluteDate(certExpiresAt)}.`}
         {!make && d.cloudflare && ` Its record was set up through Cloudflare ${relativeTime(d.cloudflare.appliedAt)}${proxied ? ', proxied' : ''}.`}
+        {d.cloudflare?.proxy && (state === 'live' || state === 'local' ? ` Cloudflare’s proxy is not back on yet. ${d.cloudflare.proxyTrouble ?? ''}` : ' Cloudflare’s proxy goes back on once the domain is live.')}
         {couldBe && cloudflare.data?.connected === false && (
           <>
             {' '}

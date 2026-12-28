@@ -6,11 +6,12 @@
 #   3. the plan shows the change; a stale plan is refused; applying replaces the CNAME to Railway
 #      with a DNS-only record here and leaves the TXT record alone
 #   4. the proxy cannot be turned on before the domain is Live
-#   5. Move Back restores the proxied CNAME exactly
-#   6. Move Back refuses when the records were edited in Cloudflare since
-#   7. an apex domain keeps its MX record
-#   8. from the CLI and MCP, a new name is set up at once and a name in use waits for --replace
-#   9. disconnecting forgets the token
+#   5. where the proxy was on before, it goes back on by itself once the domain is served here
+#   6. Move Back restores the proxied CNAME exactly
+#   7. Move Back refuses when the records were edited in Cloudflare since
+#   8. an apex domain keeps its MX record
+#   9. from the CLI and MCP, a new name is set up at once and a name in use waits for --replace
+#  10. disconnecting forgets the token
 #
 # Usage: scripts/cloudflare-test.sh
 set -euo pipefail
@@ -87,6 +88,24 @@ expect "applying again changes nothing" "$(api GET "/domains/$DOM/cloudflare" | 
 
 step "Proxy"
 expect "not before the domain is Live" "$(status POST "/domains/$DOM/cloudflare/proxy" '{"proxied":true}')" "409"
+
+# staging.example.com is behind Cloudflare's proxy. The server is made to find it here, as public DNS would.
+step "The proxy goes back on by itself"
+STG=$(api POST "/services/$SVC/domains?environment=$ENV" '{"hostname":"staging.example.com"}' | json 'd["id"]')
+PLAN=$(api GET "/domains/$STG/cloudflare")
+expect "the plan says that it was on" "$(echo "$PLAN" | json 'd["proxy"]')" "True"
+api POST "/domains/$STG/cloudflare" "{\"hash\":\"$(echo "$PLAN" | json 'd["hash"]')\"}" >"$WORK/applied"
+expect "DNS only until the domain is live" "$(records staging.example.com)" "A 203.0.113.10 dns-only"
+expect "and it is to come back" "$(json 'd["cloudflare"]["proxy"]' <"$WORK/applied")" "True"
+docker exec -u 0 servera-server sh -c 'echo "203.0.113.10 staging.example.com" >> /etc/hosts'
+for _ in $(seq 10); do # the server reads its hosts file every few seconds
+  api POST "/domains/$STG/check" >"$WORK/checked"
+  [ "$(records staging.example.com)" = "A 203.0.113.10 dns-only" ] || break
+  sleep 1
+done
+expect "on again with the check that finds it live" "$(records staging.example.com)" "A 203.0.113.10 proxied"
+api POST "/domains/$STG/cloudflare/revert" >/dev/null
+expect "Move Back still works" "$(records staging.example.com)" "CNAME def456.up.railway.app proxied"
 
 step "Move Back"
 api POST "/domains/$DOM/cloudflare/revert" >/dev/null

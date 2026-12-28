@@ -21,6 +21,10 @@ How to write an entry:
   the others still led to Railway. The dialog now lists them, so you can also leave one for later, and the steps on the
   map lead to what is left before they offer to finish the move. From Dokploy, where each environment needs a command
   of its own, they lead to the next one.
+- **Set Up with Cloudflare turns the proxy back on.** Records that were behind Cloudflare's proxy were left as DNS only,
+  and an app that answers only what comes through Cloudflare then refused its visitors. The proxy now goes back on by
+  itself once the domain is live, as in a switch. This is also so from the CLI and MCP. If Cloudflare refuses, the
+  domain says why. A domain set up before this version stays as it is: **Turn On Cloudflare Proxy…** is in its menu.
 - **A project's card shows the project as it opens.** Services that are only in another environment were drawn on it too.
 
 ### Upgrade notes

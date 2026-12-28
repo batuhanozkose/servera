@@ -126,11 +126,7 @@ func (s *Server) cutoverPlan(ctx context.Context, m *Migration, env *MigrationEn
 				var cp CloudflarePlan
 				if cp, err = x.plan(ctx); err == nil {
 					pd.Mode, pd.Plan, pd.Records = "cloudflare", &cp, nil
-					for _, ch := range cp.Changes {
-						if ch.Before != nil && ch.Before.Proxied {
-							pd.Proxy = true
-						}
-					}
+					pd.Proxy = cp.Proxy
 					if cp.Done {
 						pd.Mode = "here"
 					}
@@ -678,6 +674,7 @@ func (j *cutoverJob) switchDomains(ctx context.Context) error {
 			return fmt.Errorf("could not point %s here: %w", cd.Hostname, err)
 		}
 		if !p.Done {
+			p.Proxy = false // a step of the switch, once every domain has its certificate
 			if err := j.s.applyDomainPlan(ctx, &x, p); err != nil {
 				return fmt.Errorf("could not point %s here: %w", cd.Hostname, err)
 			}
