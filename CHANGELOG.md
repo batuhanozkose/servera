@@ -11,6 +11,8 @@ How to write an entry:
   upgrade and does not let them put it aside (ADR 0069).
 - **Upgrade notes** only when someone has to do something or should know something before
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
+  Servera does not take a release by itself whose notes say anything else, nor a later one of the
+  series: what does not have to hold it back goes in a bullet that begins with "Nothing to do".
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
 ## v0.1.0-rc.59 (2026-12-28)
