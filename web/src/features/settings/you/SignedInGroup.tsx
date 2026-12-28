@@ -85,7 +85,7 @@ export function SignedInGroup() {
   return (
     <Group title={title}>
       {noBrowsers && <Unread title="Browsers" error={noBrowsers} onRetry={security.refetch} />}
-      {noApps && <Unread title="iPhone and Mac" error={noApps} onRetry={devices.refetch} />}
+      {noApps && <Unread title="Apps" error={noApps} onRetry={devices.refetch} />}
       {shown.map((x) => {
         const Shape = SHAPES[x.shape]
         return (
@@ -125,10 +125,10 @@ export function SignedInGroup() {
       })}
       <ShowMore left={list.length - shown.length} onPress={() => setAll(true)} />
       {isPrivate ? (
-        <EmptyRow>An iPhone or a Mac can connect once this installation is published</EmptyRow>
+        <EmptyRow>A phone or a Mac can connect once this installation is published</EmptyRow>
       ) : (
         <ActionRow icon={<Plus />} onPress={() => setConnecting(true)}>
-          Connect iPhone or Mac
+          Connect a Phone or Mac
         </ActionRow>
       )}
 

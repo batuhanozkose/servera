@@ -22,8 +22,8 @@ test('this browser leads, then browsers and apps by last use, those never used l
   const app = (id: string, model: string, lastUsedAt: string | null) => ({ id, name: id, model, lastUsedAt, createdAt: '2026-12-01T00:00:00Z', expiresAt: null, notifications: false })
   const list = signedIn(
     [session('phone', iphone, '2026-12-20T00:00:00Z'), session('here', mac, '2026-12-01T00:00:00Z', true)],
-    [app('New Mac', 'MacBook Pro', null), app('Alex’s iPhone', 'iPhone 17 Pro', '2026-12-21T00:00:00Z'), app('Couch', 'iPad Air', '2026-12-19T00:00:00Z')],
+    [app('New Mac', 'MacBook Pro', null), app('Alex’s iPhone', 'iPhone 17 Pro', '2026-12-21T00:00:00Z'), app('Couch', 'iPad Air', '2026-12-19T00:00:00Z'), app('Kitchen', 'samsung SM-X710', '2026-12-18T00:00:00Z'), app('Pocket', 'Google Pixel 10', '2026-12-17T00:00:00Z')],
   )
-  expect(list.map((x) => x.name)).toEqual(['Safari on Mac', 'Servera on Alex’s iPhone', 'Safari on iPhone', 'Servera on Couch', 'Servera on New Mac'])
-  expect(list.map((x) => x.shape)).toEqual(['laptop', 'phone', 'phone', 'tablet', 'laptop'])
+  expect(list.map((x) => x.name)).toEqual(['Safari on Mac', 'Servera on Alex’s iPhone', 'Safari on iPhone', 'Servera on Couch', 'Servera on Kitchen', 'Servera on Pocket', 'Servera on New Mac'])
+  expect(list.map((x) => x.shape)).toEqual(['laptop', 'phone', 'phone', 'tablet', 'tablet', 'phone', 'laptop'])
 })

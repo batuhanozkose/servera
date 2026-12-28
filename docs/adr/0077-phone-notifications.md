@@ -1,6 +1,6 @@
 # 0077. Phone notifications: grants, encryption and what a phone receives
 
-- **Status:** Accepted (details ADR 0075's "Notifications through a relay the project runs"); extended by ADR 0082 (the Mac)
+- **Status:** Accepted (details ADR 0075's "Notifications through a relay the project runs"); extended by ADR 0082 (the Mac) and ADR 0139 (Android)
 - **Date:** 2026-12-17
 
 ## Context

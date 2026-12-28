@@ -1,7 +1,7 @@
 import { relativeTime } from '@/lib/format'
 import type { AccountSecurity, Device } from '@/lib/types'
 
-/** A place the account is signed in: a browser, or the Servera app on an iPhone or a Mac. */
+/** A place the account is signed in: a browser, or the Servera app on a phone, a tablet or a Mac. */
 export interface SignedIn {
   id: string
   via: 'browser' | 'app'
@@ -43,8 +43,8 @@ export function browserName(ua: string): string {
 }
 
 const browserShape = (ua: string): SignedIn['shape'] => (/iPad|Android(?!.*Mobile)/.test(ua) ? 'tablet' : /iPhone|Android/.test(ua) ? 'phone' : 'laptop')
-/** An app is paired with its device's model: "iPhone 17 Pro", "iPad Air", "MacBook Pro", "iMac". */
-const appShape = (model: string): SignedIn['shape'] => (/^(Mac|iMac)/.test(model) ? 'laptop' : /^iPad/.test(model) ? 'tablet' : 'phone')
+/** An app is paired with its device's model: "iPhone 17 Pro", "iPad Air", "MacBook Pro", "iMac"; "samsung SM-X710" on Android. */
+const appShape = (model: string): SignedIn['shape'] => (/^(Mac|iMac)/.test(model) ? 'laptop' : /^iPad|\b(Tablet|Pad|SM-[TX]\d)/i.test(model) ? 'tablet' : 'phone')
 
 /** Everywhere the account is signed in: this browser first, then by when each was last used. */
 export function signedIn(sessions: AccountSecurity['sessions'], devices: Device[]): SignedIn[] {

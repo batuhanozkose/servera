@@ -13,13 +13,13 @@ import { keys } from '@/lib/queries'
 import type { Device } from '@/lib/types'
 
 /**
- * A code that signs one app in for two minutes (ADR 0075): an iPhone scans it, a Mac opens it as a
+ * A code that signs one app in for two minutes (ADR 0075): a phone scans it, a Mac opens it as a
  * link. The dialog closes when the app has arrived.
  */
 export function ConnectAppDialog({ open, onOpenChange, onConnected }: { open: boolean; onOpenChange: (open: boolean) => void; onConnected: (d: Device) => void }) {
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Connect iPhone or Mac" description="Scan the code with an iPhone, or open its link on a Mac.">
+      <DialogContent title="Connect a Phone or Mac" description="Scan the code with the phone, or open its link on a Mac.">
         <Code onConnected={onConnected} />
       </DialogContent>
     </DialogRoot>
@@ -57,7 +57,7 @@ function Code({ onConnected }: { onConnected: (d: Device) => void }) {
   const over = !!code && left === 0 && !pairing.isPending
   const { copied, copy } = useCopy(code?.link ?? '')
   // Looked at where the app would be: its link opens it here.
-  const here = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints === 0 ? 'Mac' : undefined
+  const here = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Device' : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints === 0 ? 'Mac' : undefined
   if (pairing.isError) return <ErrorState message={errorMessage(pairing.error)} onRetry={() => make()} />
   return (
     <div className="flex flex-col items-center gap-5 pb-1">

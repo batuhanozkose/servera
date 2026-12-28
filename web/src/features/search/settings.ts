@@ -64,7 +64,7 @@ export const INSTALLATION: Partial<Record<SettingsPane, [Entry, ...Entry[]]>> = 
     e('Passkeys', 'passkey webauthn fido fingerprint face touch id hello security key passwordless', { needs: 'passkeys' }),
     e('Recovery codes', 'two step backup codes', { needs: 'two-step' }),
     e('Where you are signed in', 'sessions browsers devices sign out everywhere'),
-    e('Connect iPhone or Mac', 'apps ios ipad mobile phone pair qr'),
+    e('Connect a Phone or Mac', 'apps ios iphone ipad android mobile pair qr'),
   ],
   agents: [e('Agents and Tokens', 'ai mcp claude cursor codex copilot gemini windsurf api key access token personal token cli ci script')],
   notifications: [

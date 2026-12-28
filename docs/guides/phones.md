@@ -1,9 +1,10 @@
 # iPhone and Mac apps
 
-Your projects on your iPhone, iPad and Mac: how they are doing, what they print, and what needs you. On
+Your projects on your iPhone, iPad and Mac, and soon on Android: how they are doing, what they print, and what needs you. On
 the Mac the app also [turns the Mac into a server](your-own-computer.md) and deploys
 [a folder you drop on it](drop-a-folder.md). Its code is in
-[servera-build/ios](https://github.com/servera-build/ios).
+[servera-build/ios](https://github.com/servera-build/ios), and the Android app's in
+[servera-build/android](https://github.com/servera-build/android).
 
 ## Install
 
@@ -12,13 +13,14 @@ the Mac the app also [turns the Mac into a server](your-own-computer.md) and dep
   [Servera.dmg](https://github.com/servera-build/ios/releases/latest/download/Servera.dmg), open it
   and drag Servera to Applications. It is notarized by Apple, and updates itself: **Servera → Check
   for Updates…** checks at once.
+- **Android** (Android 9 or later): on its way to Google Play.
 
 ## Connect an app
 
-1. On the dashboard, open **Settings → You** and choose **Connect iPhone or Mac**.
-2. On an iPhone, scan the code with the camera, or open the app and choose **Scan Code**. On a Mac,
+1. On the dashboard, open **Settings → You** and choose **Connect a Phone or Mac**.
+2. On a phone, scan the code with the camera, or open the app and choose **Scan Code**. On a Mac,
    choose **Open on This Mac**, or **Copy Link** and paste it in the app on the Mac you want to pair.
-   With the dashboard open on the iPhone itself, choose **Open on This iPhone**.
+   With the dashboard open on the phone itself, choose **Open on This iPhone** (or **Device**, on Android).
 3. The app shows the installation's address. Connect only to an installation you signed in to and
    asked for a code.
 
@@ -70,23 +72,26 @@ them.
 
 ### How they travel
 
-Apple delivers notifications only for the app's publisher, so they go through a small relay the
+Apple and Google deliver notifications only for the app's publisher, so they go through a small relay the
 project runs at `relay.servera.build` ([servera-build/push](https://github.com/servera-build/push)). The relay never sees
 what a notification says:
 
 - When you turn notifications on, the phone makes a key for this installation and gives it the
   public half; the private half never leaves the phone.
-- The installation seals each notification to that key. The relay and Apple carry only the sealed
-  bytes and a placeholder, "New notification", which the app replaces with the real text on the
-  phone.
-- The relay holds, per phone and installation, Apple's token for the phone and a grant that lets
+- The installation seals each notification to that key. The relay and Apple or Google carry only the
+  sealed bytes. With Apple a placeholder goes along, "New notification", which the app replaces with the real
+  text on the phone; on Android the app shows the notification itself.
+- The relay holds, per phone and installation, Apple's token for the phone (on Android, the id Google
+  gives the app) and a grant that lets
   the installation reach it. Signing the phone out drops the grant.
 
 The installation sends to the relay over HTTPS, so it needs to reach `relay.servera.build` on
 port 443. If it cannot,
 or the relay is down, everything else works and notifications do not arrive; the dashboard's other
 [channels](alerts.md) (email, Slack, Telegram, webhooks) are unaffected. The design is
-[ADR 0077](../adr/0077-phone-notifications.md).
+[ADR 0077](../adr/0077-phone-notifications.md), and for Android
+[ADR 0139](../adr/0139-android-notifications-through-firebase.md). An Android phone without Google Play services gets no
+notifications.
 
 ## Reaching the installation
 

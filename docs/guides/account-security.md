@@ -122,7 +122,7 @@ At least 12 characters. **Password** asks for the current one and signs out ever
 Every browser and every paired app that is signed in as you: this one first, the others with when they
 were last here. The ⋯ menu of each says its address or its model and since when, and has **Sign Out**;
 the menu of this one has **Sign Out Everywhere Else**, which ends the browsers and the apps. **Connect
-iPhone or Mac** pairs an app ([The iPhone and Mac apps](phones.md)).
+a Phone or Mac** pairs an app ([The iPhone and Mac apps](phones.md)).
 
 Agents, computers with the CLI and tokens are not in this list: they are under **Agents and Tokens**
 ([API tokens](api-tokens.md)), and keep working.

@@ -150,7 +150,9 @@ Wanted, not held to 1.0, and in none of the milestones below:
 One App Store app for every installation ([ADR 0075](adr/0075-iphone-app-and-push-relay.md)),
 in `servera-build/ios`.
 
-- 🚧 Android phones and tablets, in [servera-build/android](https://github.com/servera-build/android)
+- 🚧 Android phones and tablets, in [servera-build/android](https://github.com/servera-build/android): every page is
+  there; notifications through Firebase ([ADR 0139](adr/0139-android-notifications-through-firebase.md)) and Google Play
+  are next
 - ○ Windows, in [servera-build/windows](https://github.com/servera-build/windows): the guide for porting the Mac
   app is there, the app is not begun
 - ✅ Pairing by QR code from the dashboard, device tokens listed and revoked with sessions

@@ -15,6 +15,11 @@ How to write an entry:
 
 ## Unreleased
 
+### Changed
+
+- **Settings → You says "Connect a Phone or Mac".** The code connects the Android app as well, which is on its way to
+  Google Play, and Android phones and tablets have their own icons in the list.
+
 ### Fixed
 
 - **Switch moves every environment of an imported project.** It moved only the one in view, and nothing said that
