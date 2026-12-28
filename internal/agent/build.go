@@ -292,7 +292,7 @@ func (b *Builder) Build(ctx context.Context, req protocol.BuildRequest, logf Log
 			close(statusCh)
 			return nil, err
 		}
-		result, err := core.GenerateBuildPlan(app, rpapp.NewEnvironment(&env), opts)
+		result, err := buildPlan(srcDir, app, rpapp.NewEnvironment(&env), opts)
 		if err := restore(); err != nil {
 			close(statusCh)
 			return nil, err
