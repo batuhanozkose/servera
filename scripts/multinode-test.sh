@@ -2,6 +2,7 @@
 # Multi-node end-to-end test. Needs the dev stack plus node 2 (scripts/dev-node.sh up).
 #
 #   1. an HTTP service on node 2 is reachable through node 1's edge (mesh routing)
+#   1b. a build step or a container of Docker's own network on node 1 does not reach that service past the edge
 #   2. a client on node 2 reaches Postgres on node 1 by its private name (proxy over the mesh),
 #      and a new service's name resolves on both nodes from its creation, before anything runs
 #   3. a container of another project cannot reach that Postgres (isolation across nodes)
@@ -99,6 +100,17 @@ wait_active "$WEB" "$ENV"
 [ "$(node_of "$WEB" "$ENV")" = "node2" ] || fail "whoami is not on node 2"
 for _ in $(seq 1 30); do grep -q Hostname <<<"$(curl -s "http://$HOST/" || true)" && break; sleep 1; done
 grep -q Hostname <<<"$(curl -s "http://$HOST/")" && ok "http://$HOST (node 1 edge) answered from node 2" || fail "edge did not reach node 2"
+
+step "1b. A build step does not reach it past the edge"
+# Such a container's address is replaced by the server's own on the way out, and node 2 lets node 1's edge in.
+WIP=$(dexec node2 inspect "$(container_of "$WEB" node2)" -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' | awk '{print $1}')
+[ -n "$WIP" ] || fail "whoami has no address on node 2"
+grep -q Hostname <<<"$(docker exec servera-edge wget -q -O - -T 5 "http://$WIP:80" || true)" || fail "node 1's edge does not reach $WIP"
+for net in servera-build bridge; do
+  got=$(docker run --rm --network "$net" --entrypoint sh postgres:18-alpine -c "wget -q -O - -T 3 http://$WIP:80" 2>/dev/null || true)
+  [ -z "$got" ] || fail "a container on $net reached $WIP on node 2: $got"
+done
+ok "node 1's edge reaches $WIP on node 2; its build network and Docker's own do not"
 
 step "2. Client on node 2 reaches Postgres on node 1 by name"
 CLI=$(api POST "/projects/$PID/services" '{"name":"client","source":{"type":"image","image":"postgres:18-alpine"}}' | json 'd["id"]')

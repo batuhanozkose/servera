@@ -156,6 +156,11 @@ ASK=$(docker exec "$CTR" sh -c 'wget -S -O /dev/null -T 3 "http://servera-agent:
 case "$ASK" in *403*) ok "apps cannot use the agent's TLS endpoint (403)" ;; *) echo "$ASK"; fail "agent ask endpoint answered an app" ;; esac
 RULES=$(docker run --rm --privileged --net host --entrypoint iptables "$(docker inspect -f '{{.Config.Image}}' servera-agent)" -S SERVERA-MESH 2>/dev/null || true)
 grep -c -- '-d 169.254.0.0/16 -j DROP' <<<"$RULES" >/dev/null && ok "link-local (metadata) traffic from containers dropped" || { echo "$RULES" | head -5; fail "no link-local drop rule"; }
+# Build steps and functions' preparation run on networks that Docker may have put anywhere.
+for net in servera-build bridge; do
+  SUBNET=$(docker network inspect "$net" -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')
+  grep -cF -- "-s $SUBNET -d 169.254.0.0/16 -j DROP" <<<"$RULES" >/dev/null && ok "nor from $net ($SUBNET)" || { echo "$RULES" | head -8; fail "$net ($SUBNET) reaches link-local addresses"; }
+done
 
 step "API"
 SETUP=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/api/v1/setup" -H "Content-Type: application/json" -H "Origin: $URL" \

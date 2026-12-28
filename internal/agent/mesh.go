@@ -88,6 +88,8 @@ type meshApplyInput struct {
 	Bridges    []bridgeSubnet `json:"bridges"`
 	// SystemSubnet is servera-system's: its containers may reach the servers' own addresses.
 	SystemSubnet string `json:"systemSubnet"`
+	// Preparing are the subnets where build steps and functions' preparation run (preparingSubnets).
+	Preparing []string `json:"preparing,omitempty"`
 }
 
 type bridgeSubnet struct {
@@ -137,7 +139,7 @@ func (r *Runtime) applyMesh(ctx context.Context, image, privateKey string, mesh 
 	if err := r.ensureMeshContainer(ctx, image); err != nil {
 		return fmt.Errorf("mesh helper: %w", err)
 	}
-	in := meshApplyInput{PrivateKey: privateKey, Mesh: mesh, SystemSubnet: r.systemSubnet(ctx)}
+	in := meshApplyInput{PrivateKey: privateKey, Mesh: mesh, SystemSubnet: r.systemSubnet(ctx), Preparing: r.preparingSubnets(ctx)}
 	for _, n := range networks {
 		if n.Subnet == "" {
 			continue
@@ -155,6 +157,25 @@ func (r *Runtime) applyMesh(ctx context.Context, image, privateKey string, mesh 
 		err = fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
 	}
 	return err
+}
+
+// preparingSubnets are the subnets of the networks where members' code runs before it is a service: build
+// steps, and functions' preparation on Docker's default network. They lie outside the container range
+// where Docker had settings of its own before Servera was installed.
+func (r *Runtime) preparingSubnets(ctx context.Context) []string {
+	var out []string
+	for _, name := range []string{"servera-build", "bridge"} {
+		insp, err := r.docker.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+		if err != nil {
+			continue
+		}
+		for _, c := range insp.Network.IPAM.Config {
+			if c.Subnet.Addr().Is4() {
+				out = append(out, c.Subnet.Masked().String())
+			}
+		}
+	}
+	return out
 }
 
 // ---- mesh-apply (runs inside the helper, in the host network namespace) ---------------------
@@ -245,7 +266,7 @@ func MeshApply(r io.Reader) error {
 
 	// 4. Firewall, using the iptables backend Docker uses.
 	ipt := detectIptables(run)
-	rules := meshFilterRules(m, in.SystemSubnet)
+	rules := meshFilterRules(m, in.SystemSubnet, in.Preparing...)
 	if err := replaceChain(run, ipt, "filter", meshChain, rules); err != nil {
 		return err
 	}
@@ -408,14 +429,19 @@ func replaceChain(run func(string, ...string) (string, error), ipt, table, chain
 // meshFilterRules is the SERVERA-MESH chain, which Docker's DOCKER-USER jumps to for every
 // forwarded packet: replies pass, the mesh reaches only what its peers may reach, published ports
 // go on to Docker's rules, and nothing else from outside reaches a container address.
-func meshFilterRules(m protocol.Mesh, systemSubnet string) [][]string {
+func meshFilterRules(m protocol.Mesh, systemSubnet string, preparing ...string) [][]string {
 	rules := [][]string{
 		// Replies to connections containers opened (to the internet or across the mesh)
 		// arrive on any interface and must pass before the DROP rules below.
 		{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
-		// Link-local addresses (cloud metadata services at 169.254.169.254 hand out instance
-		// credentials and user data) are never for applications.
-		{"-s", ContainerRange, "-d", "169.254.0.0/16", "-j", "DROP"},
+		// Some clouds' name server has a link-local address too.
+		{"-d", "169.254.0.0/16", "-p", "udp", "--dport", "53", "-j", "RETURN"},
+		{"-d", "169.254.0.0/16", "-p", "tcp", "--dport", "53", "-j", "RETURN"},
+	}
+	// Link-local addresses (cloud metadata services at 169.254.169.254 hand out instance
+	// credentials and user data) are never for applications, nor for what prepares them.
+	for _, from := range append([]string{ContainerRange}, preparing...) {
+		rules = append(rules, []string{"-s", from, "-d", "169.254.0.0/16", "-j", "DROP"})
 	}
 	if systemSubnet != "" {
 		// A server that passes on for two behind routers (ADR 0085): from one server itself to another.
@@ -424,7 +450,18 @@ func meshFilterRules(m protocol.Mesh, systemSubnet string) [][]string {
 		// reach them; a build step, whose address the host would replace with its own, does not.
 		rules = append(rules, []string{"-d", MeshRange, "!", "-s", systemSubnet, "-j", "DROP"})
 	}
-	rules = append(rules, []string{"-o", MeshInterface, "-j", "ACCEPT"})
+	if systemSubnet == "" {
+		rules = append(rules, []string{"-o", MeshInterface, "-j", "ACCEPT"})
+	} else {
+		// To the other servers go what a hub passes on, this server's environments and Servera's own
+		// containers. Anything else, a build step first of all, would leave with this server's address (Docker
+		// masquerades it) and be taken there for its edge, which reaches every service with a domain.
+		rules = append(rules,
+			[]string{"-i", MeshInterface, "-o", MeshInterface, "-j", "ACCEPT"},
+			[]string{"-s", nodeEnvRange(m.Index), "-o", MeshInterface, "-j", "ACCEPT"},
+			[]string{"-s", systemSubnet, "-o", MeshInterface, "-j", "ACCEPT"},
+			[]string{"-o", MeshInterface, "-j", "DROP"})
+	}
 	for _, i := range m.Ordered { // no container here is for them, those with a domain included
 		rules = append(rules, []string{"-i", MeshInterface, "-s", meshAddress(i), "-j", "DROP"})
 	}

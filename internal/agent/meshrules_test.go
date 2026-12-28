@@ -37,7 +37,7 @@ func TestOnlySystemContainersReachTheServersThemselves(t *testing.T) {
 	for _, r := range meshFilterRules(protocol.Mesh{}, "10.200.1.0/24") {
 		got = append(got, strings.Join(r, " "))
 	}
-	drop, out := slices.Index(got, "-d "+MeshRange+" ! -s 10.200.1.0/24 -j DROP"), slices.Index(got, "-o "+MeshInterface+" -j ACCEPT")
+	drop, out := slices.Index(got, "-d "+MeshRange+" ! -s 10.200.1.0/24 -j DROP"), slices.Index(got, "-s 10.200.1.0/24 -o "+MeshInterface+" -j ACCEPT")
 	if drop < 0 || out < 0 || drop > out {
 		t.Fatalf("the drop is at %d, the way out at %d: %v", drop, out, got)
 	}
@@ -46,6 +46,36 @@ func TestOnlySystemContainersReachTheServersThemselves(t *testing.T) {
 	relay := slices.Index(got, "-i "+MeshInterface+" -o "+MeshInterface+" -s "+MeshRange+" -d "+MeshRange+" -j ACCEPT")
 	if relay < 0 || relay > drop {
 		t.Fatalf("passing on is at %d, the drop at %d: %v", relay, drop, got)
+	}
+}
+
+// Only a hub's passing on, the server's environments and Servera's own containers leave over the mesh: a
+// build step would arrive with this server's address, as its edge does.
+func TestABuildStepDoesNotLeaveOverTheMesh(t *testing.T) {
+	var out []string
+	for _, r := range meshFilterRules(protocol.Mesh{Index: 2}, "10.200.1.0/24") {
+		if s := strings.Join(r, " "); strings.Contains(s, "-o "+MeshInterface) && !strings.Contains(s, "-d ") {
+			out = append(out, s)
+		}
+	}
+	want := []string{"-i servera0 -o servera0 -j ACCEPT", "-s 10.130.0.0/16 -o servera0 -j ACCEPT", "-s 10.200.1.0/24 -o servera0 -j ACCEPT", "-o servera0 -j DROP"}
+	if !slices.Equal(out, want) {
+		t.Errorf("%q, want %q", out, want)
+	}
+}
+
+// Where Docker had address pools of its own, build steps and functions' preparation lie outside the
+// container range: the metadata service is closed to them too, and a link-local name server to nobody.
+func TestNothingThatPreparesReachesTheMetadataService(t *testing.T) {
+	var got []string
+	for _, r := range meshFilterRules(protocol.Mesh{}, "172.19.0.0/16", "172.18.0.0/16", "172.17.0.0/16") {
+		got = append(got, strings.Join(r, " "))
+	}
+	dns := slices.Index(got, "-d 169.254.0.0/16 -p udp --dport 53 -j RETURN")
+	for _, from := range []string{ContainerRange, "172.18.0.0/16", "172.17.0.0/16"} {
+		if i := slices.Index(got, "-s "+from+" -d 169.254.0.0/16 -j DROP"); i < 0 || dns < 0 || dns > i {
+			t.Errorf("from %s dropped at %d, names at %d: %v", from, i, dns, got)
+		}
 	}
 }
 
