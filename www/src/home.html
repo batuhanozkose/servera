@@ -1,24 +1,24 @@
 <main>
 <section class="screen first">
   <div class="voice">
-    <h1 id="say"><span>Go ahead.</span> <span>Break it.</span></h1>
-    <p id="why">Your apps and databases on your own servers, with a way back. <span>An open-source alternative to Railway.</span></p>
+    <h1 id="say">[[Go ahead.|Break it.]]</h1>
+    <p id="why">[[Your apps and databases on your own servers, with a way back.]] <span>[[An open-source alternative to Railway.]]</span></p>
   </div>
   <p class="sr" id="told" role="status"></p>
   <div class="room">
-    <div class="stage" id="stage">
-      <p class="sr">An example: a small company on three servers of its own. A shop runs on frankfurt, its Postgres database on paris, and a standby of the database on helsinki, where Servera itself runs too.</p>
+    <div class="stage" id="stage" dir="ltr">
+      <p class="sr">[[An example: a small company on three servers of its own. A shop runs on frankfurt, its Postgres database on paris, and a standby of the database on helsinki, where Servera itself runs too.]]</p>
       {{STILL}}
-      <div class="pane p"><i></i><b>paris</b><em>Cannot reach</em></div>
-      <div class="pane s"><i></i><b>frankfurt</b><em>Cannot reach</em></div>
-      <div class="pane b"><i></i><b>helsinki{{MARK}}</b><em>Cannot reach</em></div>
+      <div class="pane p"><i></i><b>paris</b><em>[[Cannot reach]]</em></div>
+      <div class="pane s"><i></i><b>frankfurt</b><em>[[Cannot reach]]</em></div>
+      <div class="pane b"><i></i><b>helsinki{{MARK}}</b><em>[[Cannot reach]]</em></div>
 
       <div class="folk" aria-hidden="true"></div>
 
-      <div class="unit next" aria-hidden="true"><div class="card"><s aria-hidden="true"></s>{{GITHUB}}<p><b>shop</b><em>Building</em></p><i></i></div></div>
+      <div class="unit next" aria-hidden="true"><div class="card"><s aria-hidden="true"></s>{{GITHUB}}<p><b>shop</b><em>[[Building]]</em></p><i></i></div></div>
       <div class="unit s"><div class="card"><s aria-hidden="true"></s>{{GITHUB}}<p><b>shop</b><em>shop.example.com</em></p><i></i></div></div>
-      <div class="unit p"><div class="card"><s aria-hidden="true"></s>{{PG}}<p><b>postgres</b></p><i></i></div><div class="disk"><span>48,231</span> orders</div></div>
-      <div class="unit b"><div class="card"><s aria-hidden="true"></s>{{PG2}}<p><b><span>postgres-</span>standby</b></p><i></i></div><div class="disk"><span>48,231</span> orders</div></div>
+      <div class="unit p"><div class="card"><s aria-hidden="true"></s>{{PG}}<p><b>postgres</b></p><i></i></div><div class="disk">[[<span>48,231</span> orders]]</div></div>
+      <div class="unit b"><div class="card"><s aria-hidden="true"></s>{{PG2}}<p><b><span>postgres-</span>standby</b></p><i></i></div><div class="disk">[[<span>48,231</span> orders]]</div></div>
 
       <div class="us" aria-hidden="true">{{MARK}}</div>
       <div class="agent" aria-hidden="true"><svg viewBox="0 0 20 22"><path d="M2 1.6 17.6 12.2l-7.4 1.2-4.6 6.2z"/></svg><span></span></div>
@@ -37,22 +37,22 @@
         {{LINE}}
       </div>
 
-      <button type="button" class="plug p" aria-label="Pull the plug of paris"></button>
-      <button type="button" class="plug s" aria-label="Pull the plug of frankfurt"></button>
-      <button type="button" class="plug b" aria-label="Pull the plug of helsinki"></button>
+      <button type="button" class="plug p" aria-label="{{PULL paris}}"></button>
+      <button type="button" class="plug s" aria-label="{{PULL frankfurt}}"></button>
+      <button type="button" class="plug b" aria-label="{{PULL helsinki}}"></button>
 
       <div class="place p"><span></span><button type="button"></button></div>
       <div class="place b"><span></span><button type="button"></button></div>
 
       {{WITH agent}}
-      <div class="ask" role="dialog" aria-labelledby="asked">
+      <div class="ask" dir="{{DIR}}" role="dialog" aria-labelledby="asked">
         <div>
           {{MARK}}
-          <h2 id="asked">Your agent wants to delete postgres</h2>
-          <p><span>2.1 GB, 12 tables</span> <span>shop uses it</span> <span>Last tested backup: 2 days ago</span></p>
-          <button type="button" class="no">Don’t Allow</button>
-          <button type="button" class="yes">Allow Once</button>
-          <small>Without an answer it is refused after ten minutes</small>
+          <h2 id="asked">[[Your agent wants to delete postgres]]</h2>
+          <p><span>[[2.1 GB, 12 tables]]</span> <span>[[shop uses it]]</span> <span>[[Last tested backup: 2 days ago]]</span></p>
+          <button type="button" class="no">[[Don’t Allow]]</button>
+          <button type="button" class="yes">[[Allow Once]]</button>
+          <small>[[Without an answer it is refused after ten minutes]]</small>
         </div>
       </div>
       {{/WITH}}
@@ -61,7 +61,7 @@
 </section>
 <noscript>
 <section class="words">
-  <h2>What breaks, and what happens.</h2>
+  <h2>[[What breaks, and what happens.]]</h2>
   <dl>
     {{ANSWERS}}
   </dl>
@@ -69,48 +69,48 @@
 </noscript>
 <section class="screen time" id="second">
   <div class="voice">
-    <h2><span>You forgot the WHERE.</span> <span class="go">Go back one second.</span></h2>
-    <p>Postgres, MySQL and MariaDB: <a href="{{DOCS}}/guides/backups#point-in-time-recovery-postgres">any second of the past seven days</a>, in a new database.</p>
+    <h2><span>[[You forgot the WHERE.]]</span> <span class="go">[[Go back one second.]]</span></h2>
+    <p>[[Postgres, MySQL and MariaDB: <a href="{{DOCS}}/guides/backups#point-in-time-recovery-postgres">any second of the past seven days</a>, in a new database.]]</p>
   </div>
-  <div class="moment">
-    <p class="sr">An example: at 14:02:06 there were 48,231 orders. One second later, after DELETE FROM orders without a WHERE, there were none.</p>
+  <div class="moment" dir="ltr">
+    <p class="sr" dir="{{DIR}}">[[An example: at 14:02:06 there were 48,231 orders. One second later, after DELETE FROM orders without a WHERE, there were none.]]</p>
     <p class="clock" aria-hidden="true">14:02:06</p>
     <div class="seconds" aria-hidden="true"><div></div><p><i></i><code>DELETE FROM orders;</code></p></div>
-    <p class="count" aria-hidden="true"><b>48,231</b> orders</p>
+    <p class="count" aria-hidden="true">[[<b>48,231</b> orders]]</p>
   </div>
 </section>
 <section class="facts">
   {{PRODUCT}}
-  <p>Every week a test <a href="{{DOCS}}/guides/backups#test-restores">restores your database backups</a>. Deploy from Git, an image or a Compose file, have Claude Code or Cursor <a href="{{DOCS}}/guides/agents">do it over MCP</a>, or start one of <a href="/templates/">{{COUNT}}&nbsp;templates</a>. A&nbsp;project <a href="{{DOCS}}/guides/import-from-railway">moves in from Railway</a>, with its databases.</p>
-  <p>Pay for your servers. <span>No meter, no paid tier.</span></p>
+  <p>[[Every week a test <a href="{{DOCS}}/guides/backups#test-restores">restores your database backups</a>. Deploy from Git, an image or a Compose file, have Claude Code or Cursor <a href="{{DOCS}}/guides/agents">do it over MCP</a>, or start one of <a href="/templates/">{{COUNT}}&nbsp;templates</a>. A&nbsp;project <a href="{{DOCS}}/guides/import-from-railway">moves in from Railway</a>, with its databases.]]</p>
+  <p>[[Pay for your servers.]] <span>[[No meter, no paid tier.]]</span></p>
 </section>
 <section class="screen apps" id="apps">
   <div class="voice">
-    <h2><span>Leave</span> <span>your desk.</span></h2>
-    <p>The same map on iPhone, iPad and Mac. <span>It tells you when something breaks.</span></p>
-    <div class="get"><a class="btn btn-primary" href="{{STORE}}">Get It on the App Store</a><a class="btn" href="{{MAC}}">Download for Mac</a></div>
+    <h2>[[Leave|your desk.]]</h2>
+    <p>[[The same map on iPhone, iPad and Mac.]] <span>[[It tells you when something breaks.]]</span></p>
+    <div class="get"><a class="btn btn-primary" href="{{STORE}}">[[Get It on the App Store]]</a><a class="btn" href="{{MAC}}">[[Download for Mac]]</a></div>
   </div>
   <div class="held">{{PHONE}}</div>
 </section>
 <section class="screen last" id="start">
   <div class="voice">
-    <h2><span>Now plug</span> <span>in yours.</span></h2>
-    <p>On a fresh Ubuntu 24.04 or 26.04 server with 2 GB of memory.</p>
+    <h2>[[Now plug|in yours.]]</h2>
+    <p>[[On a fresh Ubuntu 24.04 or 26.04 server with 2 GB of memory.]]</p>
   </div>
   <div class="room">
-    <div class="stage" id="yard" data-loose="{{LOOSE}}">
+    <div class="stage" id="yard" dir="ltr" data-loose="{{LOOSE}}">
       {{LAST}}
-      <div class="pane s off"><i></i><b>your server</b></div>
-      <div class="unit s"><div class="card busy"><s aria-hidden="true"></s>{{MARK}}<p><b>Servera</b><em class="busy">Waiting for you</em></p><i></i></div></div>
+      <div class="pane s off"><i></i><b>[[your server]]</b></div>
+      <div class="unit s"><div class="card busy"><s aria-hidden="true"></s>{{MARK}}<p><b>Servera</b><em class="busy">[[Waiting for you]]</em></p><i></i></div></div>
       <div class="pill">
         {{LINE}}
       </div>
-      <button type="button" class="plug s" aria-label="Plug in your server"></button>
+      <button type="button" class="plug s" aria-label="[[Plug in your server]]"></button>
     </div>
   </div>
   <div class="else">
-    <p>Read <a href="{{GITHUB_URL}}/blob/main/scripts/get.sh">the script</a>, and <a href="{{DOCS}}/guides/installation#what-it-changes-on-your-server">what it changes on your server</a>.</p>
-    <p>No server? <a href="{{MAC}}">Download the Mac app</a> (macOS&nbsp;26): it turns your Mac into one, and with a free Cloudflare account your apps open to everyone.</p>
+    <p>[[Read <a href="{{GITHUB_URL}}/blob/main/scripts/get.sh">the script</a>, and <a href="{{DOCS}}/guides/installation#what-it-changes-on-your-server">what it changes on your server</a>.]]</p>
+    <p>[[No server? <a href="{{MAC}}">Download the Mac app</a> (macOS&nbsp;26): it turns your Mac into one, and with a free Cloudflare account your apps open to everyone.]]</p>
   </div>
 </section>
 </main>

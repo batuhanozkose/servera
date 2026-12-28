@@ -7,11 +7,32 @@
 <meta name="description" content="An open-source alternative to Railway: your apps and databases on your own servers, with a way back from a bad deploy, a deleted database, a careless agent or a lost server.">
 <link rel="canonical" href="https://servera.build/">
 <link rel="alternate" type="text/markdown" href="/index.md">
+<link rel="alternate" hreflang="en" href="https://servera.build/">
+<link rel="alternate" hreflang="de" href="https://servera.build/de/">
+<link rel="alternate" hreflang="es" href="https://servera.build/es/">
+<link rel="alternate" hreflang="fr" href="https://servera.build/fr/">
+<link rel="alternate" hreflang="pt-BR" href="https://servera.build/pt-br/">
+<link rel="alternate" hreflang="tr" href="https://servera.build/tr/">
+<link rel="alternate" hreflang="ru" href="https://servera.build/ru/">
+<link rel="alternate" hreflang="ar" href="https://servera.build/ar/">
+<link rel="alternate" hreflang="zh-Hans" href="https://servera.build/zh/">
+<link rel="alternate" hreflang="ja" href="https://servera.build/ja/">
+<link rel="alternate" hreflang="x-default" href="https://servera.build/">
 <meta name="apple-itunes-app" content="app-id=6848118140">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Servera">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:locale:alternate" content="pt_BR">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:locale:alternate" content="ar_AR">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:locale:alternate" content="ja_JP">
 <meta property="og:title" content="Servera · Your apps, on your servers, with a way back">
 <meta property="og:description" content="An open-source alternative to Railway: your apps and databases on your own servers, with a way back from a bad deploy, a deleted database, a careless agent or a lost server.">
 <meta property="og:url" content="https://servera.build/">
@@ -60,12 +81,12 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 #nav{position:sticky;top:0;z-index:20}
 #nav::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;background:linear-gradient(var(--bg) 56px,transparent);pointer-events:none}
 #nav .wrap{display:flex;align-items:center;gap:26px;height:56px}
-.brand{display:flex;align-items:center;gap:9px;margin-right:auto;font:600 17px var(--display);letter-spacing:-.03em}
+.brand{display:flex;align-items:center;gap:9px;margin-inline-end:auto;font:600 17px var(--display);letter-spacing:-.03em}
 .brand svg{width:26px;height:26px}
 #nav a:not(.brand,.btn){font-size:14px;color:var(--muted);transition:color .2s}
 #nav a:not(.brand,.btn):hover{color:var(--fg)}
 /* where one is, after the mark */
-.brand:has(+.here){margin-right:0}
+.brand:has(+.here){margin-inline-end:0}
 #nav .here{margin:0 auto 0 -16px}
 .here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
 
@@ -78,7 +99,25 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 footer{padding:40px 0 48px;font-size:14px;color:var(--subtle)}
 footer .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
 footer a{transition:color .2s}footer a:hover{color:var(--fg)}
-footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+
+/* the languages: the one that is read, and the others when it is pressed */
+.tongues{position:relative}
+.tongues summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;transition:color .2s}
+.tongues summary::-webkit-details-marker{display:none}
+.tongues summary::after{content:"";width:5px;height:5px;margin-top:3px;border:solid;border-width:1.5px 0 0 1.5px;transform:rotate(45deg)}
+.tongues:is([open],:hover) summary{color:var(--fg)}
+.tongues ul{position:absolute;z-index:30;bottom:calc(100% + 12px);inset-inline-end:-12px;min-width:168px;margin:0;padding:8px;list-style:none;border-radius:20px;background:var(--surface);box-shadow:var(--card-shade)}
+.tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
+[dir=rtl] .tongues li a{text-align:right}
+.tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
+#nav .tongue{white-space:nowrap}
+#nav .tongue[hidden]{display:none}
+
+/* Letters that join, and those that stand in squares, keep their own distance. */
+:is(:lang(ar),:lang(zh-Hans),:lang(ja)) :is(h1,h2,p:not(.clock,.count),b,em,button,summary,.btn){letter-spacing:0;word-spacing:0}
+:lang(ar) :is(h1,h2){line-height:1.2}
+:lang(ja) :is(h1,h2,p){word-break:auto-phrase}
 
 /* The first words of a page, in the same place and size as at home, and under them one line. */
 .head{padding:min(5svh,56px) 20px 0;text-align:center}
@@ -122,12 +161,21 @@ footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
   .brand:has(+.here) span{display:none}
   #nav .here{margin-left:-8px}
   footer .wrap{padding-inline:20px}
-  footer .fl{margin-left:0}
+  footer .fl{margin-inline-start:0}
+  /* wherever its name stands in the last line, the list opens at the edge of the page */
+  footer .wrap{position:relative}
+  .tongues{position:static}
+  .tongues ul{bottom:34px;inset-inline:8px auto}
   .head{padding-top:min(3svh,28px)}
   .head p{max-width:23em;font-size:17px;line-height:1.4}
   .policy{font-size:16px}
   .policy section{grid-template-columns:1fr;padding:0 20px 44px}
 }
+/* On a phone the reader's own language comes first; longer words than the English ones leave more out. */
+@media (max-width:600px){
+  html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
+}
+@media (max-width:430px){#nav .here~a[href*="github"]{display:none}}
 @media (max-width:385px){#nav a[href*="github"]{display:none}}
 @media (max-width:350px){#nav .wrap{gap:12px;padding-inline:16px}}
 @media (prefers-reduced-motion:reduce){
@@ -142,11 +190,11 @@ footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100svh - 56px);min-height:500px;overflow:clip}
 .screen::before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(circle at 10px 10px,var(--grain) 1px,transparent 1.5px) 50% 0/20px 20px;-webkit-mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent);mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent)}
 .voice{padding:min(5svh,56px) 20px 0;text-align:center}
-.voice :is(h1,h2){font-size:min(9.2vw,17svh);line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.voice :is(h1,h2){font-size:calc(min(9.2vw,17svh)*var(--type,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .voice span{display:inline-block}
-.voice p{height:1.45em;margin:min(2svh,20px) auto min(5svh,56px);font-size:clamp(13px,min(2vw,max(17px,1.5vw)),28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
+.voice p{height:calc(1.45em*var(--lines,1));margin:min(2svh,20px) auto min(5svh,56px);font-size:clamp(13px,min(2vw,max(17px,1.5vw)),28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
 /* A number that runs keeps the word after it in its place. */
-.voice .n{min-width:var(--two,2ch);text-align:right}
+.voice .n{min-width:var(--two,2ch);text-align:end}
 .room{container-type:size;min-height:0;display:grid;justify-items:center;align-items:end}
 
 .stage{
@@ -187,6 +235,9 @@ footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
 .card em{display:block;margin-top:calc(var(--u)*2);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1.3;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
 .card em:empty{display:none}
 .card :is(b,em){overflow:hidden;text-overflow:ellipsis}
+/* the map keeps its left and right in every language; the words on it keep their own */
+.stage :is(.pane b,.pane em,.card em,.disk,.place span,.place button,.agent span){unicode-bidi:plaintext}
+.card em{text-align:left}
 .card>i{flex:none;width:calc(var(--u)*9);width:round(calc(var(--u)*9),1px);aspect-ratio:1;border-radius:50%;background:var(--success)}
 .disk{height:calc(var(--u)*(var(--drop) + 20));margin-top:calc(var(--u)*-20);padding:calc(var(--u)*20) calc(var(--u)*var(--in)*1.1) 0;display:flex;align-items:center;gap:.3em;border-radius:0 0 calc(var(--u)*20) calc(var(--u)*20);background:var(--surface-3);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}
 .card,.disk{transition:background-color .12s,color .12s}
@@ -296,7 +347,7 @@ body{transition:background-color .1s}
 /* the pill at the foot, where the cables come from: the ways to break it, or the line to install */
 .pill{position:absolute;z-index:8;left:50%;top:calc(var(--u)*var(--ly));width:calc(var(--u)*var(--lw));min-width:max-content;transform:translateX(-50%);height:calc(var(--u)*var(--lh));border-radius:calc(var(--u)*36);background:var(--accent);color:var(--on-accent)}
 .ways,.line{height:100%;display:flex;align-items:center;padding:calc(var(--u)*6);transition:opacity .3s}
-.ways button{position:relative;flex:auto;height:100%;padding:0 calc(var(--u)*12);border:0;border-radius:99px;background:none;font-size:max(12px,calc(var(--u)*var(--word)));font-weight:500;letter-spacing:-.01em;white-space:nowrap;cursor:pointer;transition:background-color .2s}
+.ways button{position:relative;flex:auto;height:100%;padding:0 calc(var(--u)*12);border:0;border-radius:99px;background:none;font-size:max(12px,calc(var(--u)*var(--word)*var(--word-by,1)));font-weight:500;letter-spacing:-.01em;white-space:nowrap;cursor:pointer;transition:background-color .2s}
 .ways button:hover{background:rgb(128 128 128/.3)}
 .ways span+span{display:none}
 /* one that has been tried: a dot under its name, as under an app that is open */
@@ -332,7 +383,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
 .time{--s:clamp(30px,3.4vw,72px);--d:calc(var(--s)*.3)}
 .time::before{display:none}
 .time .voice{padding-top:min(8svh,88px)}
-.time .voice h2{height:auto;font-size:min(4.7vw,8svh);line-height:1.08}
+.time .voice h2{height:auto;font-size:calc(min(4.7vw,8svh)*var(--type-time,1));line-height:1.08}
 .time .go{position:relative}
 .go button{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-thickness:.055em;text-underline-offset:.13em;text-decoration-color:var(--border-strong);transition:text-decoration-color .2s}
 .go button:hover{text-decoration-color:var(--fg)}
@@ -378,8 +429,8 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
 
 /* An upright window: the shop above, its two databases side by side below. */
 @media (max-aspect-ratio:1/1){
-  .voice :is(h1,h2){height:2em;font-size:min(17.4vw,12.5svh)}
-  .time .voice h2{font-size:min(9vw,6svh)}
+  .voice :is(h1,h2){height:2em;font-size:calc(min(17.4vw,12.5svh)*var(--type-tall,1))}
+  .time .voice h2{font-size:calc(min(9vw,6svh)*var(--type-time-tall,1))}
   .voice span{display:block}
   .voice .n{min-width:0;text-align:center}
   .time{--s:clamp(34px,8.6vw,88px);height:min(100svh - 56px,40vw + 440px)}
@@ -421,16 +472,19 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   .pane{--r:calc(var(--u)*26)}
   .unit b span{display:none}
   .ways{padding:0 calc(var(--u)*13)}
-  .ways button{padding:0 3px;font-size:max(13px,calc(var(--u)*var(--word)))}
+  .ways button{padding:0 3px;font-size:max(calc(13px*var(--word-by-phone,1)),calc(var(--u)*var(--word)*var(--word-by-phone,1)))}
   .card.busy em{margin-right:calc(var(--u)*-17)}
   .ways span{display:none}
   .ways span+span{display:inline}
   .won .pill{top:calc(var(--u)*(var(--ly) - var(--rise)));height:max(56px,calc(var(--u)*72))}
   :is(.won,#yard) .pill{width:max(calc(var(--u)*var(--lw)),min(100cqw - 16px,340px))}
   .line{gap:calc(var(--u)*8);padding-left:calc(var(--u)*19)}
-  .line code{white-space:normal}
-  .line code span{white-space:nowrap}
+  .line code{min-width:0;white-space:normal;line-height:1.3}
   .line button{padding:0 calc(var(--u)*13);font-size:calc(var(--u)*13.5)}
+  /* the word for Copy is longer in the other languages, and the line stays the same */
+  html:not([lang=en]) .line{gap:6px;padding-left:16px}
+  html:not([lang=en]) .line code{letter-spacing:-.05em}
+  html:not([lang=en]) .line button{padding:0 10px;font-size:12px}
   .place{flex-direction:column;justify-content:center;gap:calc(var(--u)*6);padding:0}
   .place button,.place span:not(:empty)+button{height:calc(var(--u)*36);margin:0}
   /* the reader holds the phone: only what it asks */
@@ -451,7 +505,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   .line{gap:6px;padding:5px 5px 5px 14px}
   .line code{letter-spacing:-.05em}
   .line button{padding:0 11px}
-  .ways button{padding:0 5px;font-size:12px}
+  .ways button{padding:0 5px;font-size:calc(12px*var(--word-by-phone,1))}
   .card.busy em{letter-spacing:-.045em}
 }
 /* A small phone: the last scene keeps its size, and its cable is shorter. */
@@ -502,15 +556,15 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   .line{justify-content:center;padding:0}
 }
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]},{"@type":"WebSite","@id":"https://servera.build/#website","url":"https://servera.build","name":"Servera","publisher":{"@id":"https://servera.build/#org"}},{"@type":"SoftwareApplication","@id":"https://servera.build/#app","name":"Servera","url":"https://servera.build","description":"An open-source alternative to Railway: your apps and databases on your own servers, with a way back from a bad deploy, a deleted database, a careless agent or a lost server.","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","softwareVersion":"0.1.0-rc.59","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://servera.build/#org"}},{"@type":"SoftwareSourceCode","name":"Servera","codeRepository":"https://github.com/servera-build/servera","license":"https://www.apache.org/licenses/LICENSE-2.0","programmingLanguage":["Go","TypeScript","Swift"],"targetProduct":{"@id":"https://servera.build/#app"}}]}</script>
-<script src="/site.js?b7e3b051" defer></script>
-<script src="/home.js?ad6d7106" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]},{"@type":"WebSite","@id":"https://servera.build/#website","url":"https://servera.build","name":"Servera","publisher":{"@id":"https://servera.build/#org"}},{"@type":"WebPage","@id":"https://servera.build/#page","url":"https://servera.build/","name":"Servera \u00b7 Your apps, on your servers, with a way back","description":"An open-source alternative to Railway: your apps and databases on your own servers, with a way back from a bad deploy, a deleted database, a careless agent or a lost server.","inLanguage":"en","isPartOf":{"@id":"https://servera.build/#website"},"about":{"@id":"https://servera.build/#app"}},{"@type":"SoftwareApplication","@id":"https://servera.build/#app","name":"Servera","url":"https://servera.build","description":"An open-source alternative to Railway: your apps and databases on your own servers, with a way back from a bad deploy, a deleted database, a careless agent or a lost server.","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","softwareVersion":"0.1.0-rc.59","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://servera.build/#org"}},{"@type":"SoftwareSourceCode","name":"Servera","codeRepository":"https://github.com/servera-build/servera","license":"https://www.apache.org/licenses/LICENSE-2.0","programmingLanguage":["Go","TypeScript","Swift"],"targetProduct":{"@id":"https://servera.build/#app"}}]}</script>
+<script src="/site.js?a1eae08c" defer></script>
+<script src="/home.js?1ba992f9" defer></script>
 <script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
 </head>
 <body>
 <nav id="nav" aria-label="Servera"><div class="wrap">
   <a class="brand" href="/" aria-label="Servera home"><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg><span>Servera</span></a>
-  <a href="/#apps">Apps</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a>
+  <a class="tongue" hidden></a><a href="/#apps">Apps</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a>
   <a class="btn btn-primary" href="/#start">Install</a>
 </div></nav>
 <main>
@@ -521,7 +575,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   </div>
   <p class="sr" id="told" role="status"></p>
   <div class="room">
-    <div class="stage" id="stage">
+    <div class="stage" id="stage" dir="ltr">
       <p class="sr">An example: a small company on three servers of its own. A shop runs on frankfurt, its Postgres database on paris, and a standby of the database on helsinki, where Servera itself runs too.</p>
       <svg width="0" height="0" class="still" aria-hidden="true"><defs><path id="plug" d="M-17 4a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v9c0 6.5-4.5 11.5-10 13.200V28H-7v-1.800C-12.500 24.500-17 19.500-17 13ZM-5.900 29.600H5.900l-.4 2.600h-11ZM-5.100 33.800H5.100l-.5 2.600h-9.200Z"/><path id="pins" d="M-9.750-11.400a1.600 1.600 0 0 1 1.600-1.600h1.300a1.600 1.600 0 0 1 1.600 1.600V3h-4.500ZM5.250-11.400a1.600 1.600 0 0 1 1.600-1.600h1.300a1.600 1.600 0 0 1 1.600 1.600V3h-4.500Z"/></defs></svg><svg class="still wide" viewBox="0 0 1240 540" aria-hidden="true"><path class="l" d="M460 84H417Q403 84 403 98V170Q403 184 389 184H353"/><path class="tip" d="M346 184L353 179.5V188.5Z"/><path class="l" d="M365 241H875"/><path class="c" d="M190.0 295.8L190.0 306.0C190.0 313.8 187.6 321.5 184.0 328.5C180.5 335.5 175.9 341.9 171.0 348.0C166.1 354.1 160.9 360.0 155.9 366.0C150.8 372.0 145.9 378.1 141.5 384.6C137.1 391.1 133.2 398.1 131.4 405.7C129.6 413.3 129.8 421.5 132.5 428.7C135.1 436.0 140.4 442.2 146.2 447.6C152.0 452.9 158.5 457.3 165.4 461.1C172.2 464.9 179.3 468.2 186.7 471.0C194.0 473.8 201.4 476.2 209.0 478.3C216.5 480.4 224.2 482.1 231.9 483.6C239.6 485.1 247.3 486.2 255.1 487.2C262.9 488.2 270.7 488.9 278.5 489.3C286.3 489.7 294.2 489.9 302.0 490.0M620.0 161.8L620.0 172.0C620.0 180.1 617.9 188.2 614.7 195.7C611.6 203.2 607.4 210.2 603.1 217.1C598.8 224.1 594.4 230.9 590.8 238.2C587.1 245.6 584.1 253.4 583.8 261.5C583.5 269.5 585.8 277.6 589.6 284.9C593.3 292.1 598.6 298.4 604.2 304.4C609.8 310.3 615.7 315.9 621.6 321.5C627.5 327.1 633.5 332.7 639.1 338.5C644.8 344.4 650.2 350.5 654.3 357.6C658.3 364.8 661.0 372.9 660.7 380.8C660.5 388.8 657.3 396.7 653.4 403.9C649.4 411.1 644.7 417.7 639.8 424.2C635.0 430.8 629.9 437.4 626.6 444.7C623.2 452.0 621.6 460.0 620.0 468.0M1050.0 295.8L1050.0 306.0C1050.0 313.8 1052.4 321.5 1056.0 328.5C1059.5 335.5 1064.1 341.9 1069.0 348.0C1073.9 354.1 1079.1 360.0 1084.1 366.0C1089.2 372.0 1094.1 378.1 1098.5 384.6C1102.9 391.1 1106.8 398.1 1108.6 405.7C1110.4 413.3 1110.2 421.5 1107.5 428.7C1104.9 436.0 1099.6 442.2 1093.8 447.6C1088.0 452.9 1081.5 457.3 1074.6 461.1C1067.8 464.9 1060.7 468.2 1053.3 471.0C1046.0 473.8 1038.6 476.2 1031.0 478.3C1023.5 480.4 1015.8 482.1 1008.1 483.6C1000.4 485.1 992.7 486.2 984.9 487.2C977.1 488.2 969.3 488.9 961.5 489.3C953.7 489.7 945.8 489.9 938.0 490.0"/><use href="#plug" transform="translate(190 272) scale(1)"/><use href="#plug" transform="translate(620 138) scale(1)"/><use href="#plug" transform="translate(1050 272) scale(1)"/></svg><svg class="still tall" viewBox="0 0 700 680" aria-hidden="true"><path class="l" d="M251 128V243"/><path class="tip" d="M251 250L246.5 243H255.5Z"/><path class="l" d="M337 347H363"/><path class="c" d="M173.0 401.8L173.0 412.0C173.0 418.1 170.3 424.1 166.9 429.4C163.4 434.6 159.2 439.2 155.0 443.7C150.7 448.3 146.5 452.7 142.9 458.0C139.3 463.2 136.4 469.3 136.8 475.2C137.2 481.1 141.0 486.8 145.3 491.4C149.7 496.1 154.6 499.7 159.8 503.3C164.9 506.8 170.1 510.1 175.4 513.5C180.6 516.9 185.9 520.2 191.0 523.7C196.1 527.2 201.1 530.8 205.5 535.5C209.9 540.2 213.6 545.9 213.8 551.8C213.9 557.6 210.4 563.5 206.5 568.5C202.5 573.6 198.1 577.7 193.4 581.9C188.7 586.0 183.8 590.2 180.4 595.2C176.9 600.3 175.0 606.1 173.0 612.0M350.0 161.8L350.0 172.0C350.0 183.8 350.0 195.6 350.0 207.4C350.0 219.2 350.0 230.9 350.0 242.7C350.0 254.5 350.0 266.3 350.0 278.1C350.0 289.9 350.1 301.7 350.0 313.5C349.9 325.2 349.5 336.9 350.0 348.8C350.5 360.8 352.0 373.1 349.4 384.2C346.8 395.2 340.1 405.0 332.3 414.7C324.5 424.5 315.7 434.2 314.4 444.9C313.0 455.5 319.2 467.1 327.1 476.1C335.0 485.2 344.6 491.8 354.6 498.4C364.5 505.0 374.7 511.7 381.4 521.3C388.2 530.9 391.5 543.4 387.9 553.7C384.3 564.0 373.7 572.1 366.2 581.4C358.7 590.8 354.4 601.4 350.0 612.0M527.0 401.8L527.0 412.0C527.0 418.1 529.7 424.1 533.1 429.4C536.6 434.6 540.8 439.2 545.0 443.7C549.3 448.3 553.5 452.7 557.1 458.0C560.7 463.2 563.6 469.3 563.2 475.2C562.8 481.1 559.0 486.8 554.7 491.4C550.3 496.1 545.4 499.7 540.2 503.3C535.1 506.8 529.9 510.1 524.6 513.5C519.4 516.9 514.1 520.2 509.0 523.7C503.9 527.2 498.9 530.8 494.5 535.5C490.1 540.2 486.4 545.9 486.2 551.8C486.1 557.6 489.6 563.5 493.5 568.5C497.5 573.6 501.9 577.7 506.6 581.9C511.3 586.0 516.2 590.2 519.6 595.2C523.1 600.3 525.0 606.1 527.0 612.0"/><use href="#plug" transform="translate(173 378) scale(1)"/><use href="#plug" transform="translate(350 138) scale(1)"/><use href="#plug" transform="translate(527 378) scale(1)"/></svg><svg class="still phone" viewBox="0 0 390 440" aria-hidden="true"><path class="l" d="M100 100V165"/><path class="tip" d="M100 172L95.5 165H104.5Z"/><path class="c" d="M100.0 293.0L100.0 301.2C100.0 304.3 97.9 307.0 95.6 309.2C93.3 311.5 90.8 313.4 88.3 315.2C85.7 317.0 83.1 318.7 81.1 321.2C79.0 323.7 77.6 327.0 78.3 329.6C79.1 332.3 82.1 334.4 85.0 336.1C87.8 337.9 90.5 339.2 93.3 340.5C96.1 341.9 99.0 343.1 101.9 344.4C104.8 345.7 107.7 347.0 110.4 348.3C113.2 349.6 115.9 351.0 118.7 352.8C121.5 354.7 124.5 357.0 124.8 359.7C125.1 362.4 122.9 365.3 120.5 367.6C118.1 369.8 115.5 371.4 112.8 373.0C110.1 374.6 107.2 376.2 105.1 378.4C102.9 380.6 101.5 383.3 100.0 386.0M195.0 125.0L195.0 133.2C195.0 140.7 195.0 148.2 195.0 155.7C195.0 163.2 195.0 170.7 195.0 178.2C195.0 185.7 195.0 193.2 195.0 200.7C195.0 208.2 195.1 215.7 195.0 223.2C194.9 230.7 194.8 238.1 195.0 245.7C195.2 253.3 195.9 261.0 195.0 268.2C194.1 275.4 191.6 282.2 186.0 287.4C180.3 292.7 171.5 296.3 168.8 301.9C166.0 307.4 169.3 314.8 174.7 319.8C180.1 324.8 187.7 327.4 194.8 329.9C201.9 332.4 208.6 334.9 215.2 339.5C221.8 344.0 228.3 350.5 227.0 355.9C225.7 361.2 216.5 365.3 209.9 370.2C203.3 375.0 199.1 380.5 195.0 386.0M290.0 293.0L290.0 301.2C290.0 304.3 292.1 307.0 294.4 309.2C296.7 311.5 299.2 313.4 301.7 315.2C304.3 317.0 306.9 318.7 308.9 321.2C311.0 323.7 312.4 327.0 311.7 329.6C310.9 332.3 307.9 334.4 305.0 336.1C302.2 337.9 299.5 339.2 296.7 340.5C293.9 341.9 291.0 343.1 288.1 344.4C285.2 345.7 282.3 347.0 279.6 348.3C276.8 349.6 274.1 351.0 271.3 352.8C268.5 354.7 265.5 357.0 265.2 359.7C264.9 362.4 267.1 365.3 269.5 367.6C271.9 369.8 274.5 371.4 277.2 373.0C279.9 374.6 282.8 376.2 284.9 378.4C287.1 380.6 288.5 383.3 290.0 386.0"/><use href="#plug" transform="translate(100 274) scale(0.8)"/><use href="#plug" transform="translate(195 106) scale(0.8)"/><use href="#plug" transform="translate(290 274) scale(0.8)"/></svg><svg class="still long" viewBox="0 0 390 530" aria-hidden="true"><path class="l" d="M100 100V165"/><path class="tip" d="M100 172L95.5 165H104.5Z"/><path class="c" d="M100.0 293.0L100.0 301.2C100.0 306.9 97.0 312.2 93.5 316.9C89.9 321.5 85.8 325.5 81.5 329.3C77.3 333.2 73.1 337.0 69.6 341.8C66.0 346.6 63.2 352.3 63.9 357.6C64.7 362.9 69.0 367.7 73.5 371.6C78.0 375.5 82.7 378.6 87.6 381.5C92.5 384.4 97.6 387.2 102.6 390.1C107.7 392.9 112.7 395.7 117.7 398.6C122.6 401.5 127.3 404.5 131.8 408.5C136.3 412.5 140.4 417.6 140.7 422.8C141.0 428.1 137.5 433.5 133.5 438.0C129.6 442.5 125.2 446.0 120.6 449.5C116.0 453.0 111.2 456.6 107.7 461.0C104.2 465.4 102.1 470.7 100.0 476.0M195.0 125.0L195.0 133.2C195.0 142.8 195.0 152.4 195.0 162.1C195.0 171.7 195.0 181.3 195.0 190.9C195.0 200.5 195.1 210.2 195.0 219.8C194.9 229.3 194.5 238.9 195.0 248.6C195.5 258.4 196.8 268.4 194.7 277.5C192.7 286.6 187.2 294.7 180.5 302.1C173.8 309.5 165.9 316.0 162.3 324.4C158.8 332.9 159.7 343.3 164.7 351.2C169.6 359.0 178.5 364.4 186.7 369.6C195.0 374.8 202.5 380.0 210.9 385.4C219.2 390.8 228.4 396.5 232.2 404.6C236.0 412.6 234.4 423.1 229.3 431.1C224.2 439.1 215.4 444.6 209.1 451.7C202.8 458.8 198.9 467.4 195.0 476.0M290.0 293.0L290.0 301.2C290.0 306.9 293.0 312.2 296.5 316.9C300.1 321.5 304.2 325.5 308.5 329.3C312.7 333.2 316.9 337.0 320.4 341.8C324.0 346.6 326.8 352.3 326.1 357.6C325.3 362.9 321.0 367.7 316.5 371.6C312.0 375.5 307.3 378.6 302.4 381.5C297.5 384.4 292.4 387.2 287.4 390.1C282.3 392.9 277.3 395.7 272.3 398.6C267.4 401.5 262.7 404.5 258.2 408.5C253.7 412.5 249.6 417.6 249.3 422.8C249.0 428.1 252.5 433.5 256.5 438.0C260.4 442.5 264.8 446.0 269.4 449.5C274.0 453.0 278.8 456.6 282.3 461.0C285.8 465.4 287.9 470.7 290.0 476.0"/><use href="#plug" transform="translate(100 274) scale(0.8)"/><use href="#plug" transform="translate(195 106) scale(0.8)"/><use href="#plug" transform="translate(290 274) scale(0.8)"/></svg><svg class="still flat" viewBox="0 0 900 296" aria-hidden="true"><path class="l" d="M316 63H309Q298 63 298 74V74Q298 85 287 85H287"/><path class="tip" d="M280 85L287 80.5V89.5Z"/><path class="l" d="M295 129H605"/><path class="c" d="M150.0 173.0L150.0 181.2C150.0 183.4 148.5 185.3 146.8 187.0C145.2 188.6 143.4 189.9 141.6 191.2C139.8 192.5 137.9 193.8 136.4 195.6C135.0 197.4 133.9 199.7 134.5 201.6C135.0 203.5 137.2 205.0 139.2 206.2C141.3 207.5 143.2 208.5 145.2 209.4C147.2 210.4 149.3 211.3 151.3 212.2C153.4 213.1 155.5 214.0 157.5 215.0C159.5 215.9 161.4 216.9 163.4 218.2C165.4 219.5 167.5 221.2 167.8 223.1C168.0 225.0 166.4 227.2 164.7 228.8C162.9 230.4 161.1 231.5 159.2 232.7C157.2 233.8 155.2 235.0 153.6 236.6C152.1 238.1 151.0 240.1 150.0 242.0M450.0 123.0L450.0 131.2C450.0 135.2 447.2 138.7 444.2 141.7C441.2 144.7 438.0 147.1 434.7 149.5C431.4 151.8 428.0 154.1 425.3 157.4C422.6 160.6 420.7 164.9 421.7 168.4C422.7 171.8 426.6 174.6 430.4 176.8C434.1 179.1 437.6 180.9 441.2 182.6C444.9 184.3 448.7 186.0 452.4 187.7C456.2 189.4 460.0 191.0 463.7 192.8C467.3 194.5 470.8 196.2 474.5 198.6C478.1 201.1 482.0 204.2 482.4 207.6C482.8 211.1 479.9 214.9 476.7 217.9C473.6 220.9 470.2 222.9 466.7 225.0C463.2 227.1 459.5 229.3 456.6 232.1C453.8 234.9 451.9 238.5 450.0 242.0M750.0 173.0L750.0 181.2C750.0 183.4 751.5 185.3 753.2 187.0C754.8 188.6 756.6 189.9 758.4 191.2C760.2 192.5 762.1 193.8 763.6 195.6C765.0 197.4 766.1 199.7 765.5 201.6C765.0 203.5 762.8 205.0 760.8 206.2C758.7 207.5 756.8 208.5 754.8 209.4C752.8 210.4 750.7 211.3 748.7 212.2C746.6 213.1 744.5 214.0 742.5 215.0C740.5 215.9 738.6 216.9 736.6 218.2C734.6 219.5 732.5 221.2 732.2 223.1C732.0 225.0 733.6 227.2 735.3 228.8C737.1 230.4 738.9 231.5 740.8 232.7C742.8 233.8 744.8 235.0 746.4 236.6C747.9 238.1 749.0 240.1 750.0 242.0"/><use href="#plug" transform="translate(150 154) scale(0.8)"/><use href="#plug" transform="translate(450 104) scale(0.8)"/><use href="#plug" transform="translate(750 154) scale(0.8)"/></svg>
       <div class="pane p"><i></i><b>paris</b><em>Cannot reach</em></div>
@@ -539,7 +593,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
       <div class="agent" aria-hidden="true"><svg viewBox="0 0 20 22"><path d="M2 1.6 17.6 12.2l-7.4 1.2-4.6 6.2z"/></svg><span></span></div>
 
       <div class="pill">
-        <div class="ways" role="group" aria-label="Ways to break it"><button type="button" data-way="ship" data-guide="https://docs.servera.build/guides/first-visitor"><span>Ship a broken version</span><span>Ship a bug</span></button><button type="button" data-way="delete" data-guide="https://docs.servera.build/guides/deleted"><span>Delete the database</span><span>Delete DB</span></button><button type="button" data-way="agent" data-guide="https://docs.servera.build/guides/ask-first"><span>Let an agent loose</span><span>Run an agent</span></button><button type="button" data-way="plug" data-guide="https://docs.servera.build/guides/high-availability#measured"><span>Pull the plug</span><span>Unplug</span></button></div>
+        <div class="ways" dir="ltr" role="group" aria-label="Ways to break it"><button type="button" data-way="ship" data-guide="https://docs.servera.build/guides/first-visitor"><span>Ship a broken version</span><span>Ship a bug</span></button><button type="button" data-way="delete" data-guide="https://docs.servera.build/guides/deleted"><span>Delete the database</span><span>Delete DB</span></button><button type="button" data-way="agent" data-guide="https://docs.servera.build/guides/ask-first"><span>Let an agent loose</span><span>Run an agent</span></button><button type="button" data-way="plug" data-guide="https://docs.servera.build/guides/high-availability#measured"><span>Pull the plug</span><span>Unplug</span></button></div>
         <div class="line"><code><span>curl -fsSL https://get.servera.build</span> <span>| sudo bash</span></code><button type="button" data-copy="curl -fsSL https://get.servera.build | sudo bash" aria-label="Copy the install line"><span><i>Copy</i><i>Copied</i></span></button></div>
       </div>
 
@@ -551,7 +605,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
       <div class="place b"><span></span><button type="button"></button></div>
 
       
-      <div class="ask" role="dialog" aria-labelledby="asked">
+      <div class="ask" dir="ltr" role="dialog" aria-labelledby="asked">
         <div>
           <svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg>
           <h2 id="asked">Your agent wants to delete postgres</h2>
@@ -581,8 +635,8 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
     <h2><span>You forgot the WHERE.</span> <span class="go">Go back one second.</span></h2>
     <p>Postgres, MySQL and MariaDB: <a href="https://docs.servera.build/guides/backups#point-in-time-recovery-postgres">any second of the past seven days</a>, in a new database.</p>
   </div>
-  <div class="moment">
-    <p class="sr">An example: at 14:02:06 there were 48,231 orders. One second later, after DELETE FROM orders without a WHERE, there were none.</p>
+  <div class="moment" dir="ltr">
+    <p class="sr" dir="ltr">An example: at 14:02:06 there were 48,231 orders. One second later, after DELETE FROM orders without a WHERE, there were none.</p>
     <p class="clock" aria-hidden="true">14:02:06</p>
     <div class="seconds" aria-hidden="true"><div></div><p><i></i><code>DELETE FROM orders;</code></p></div>
     <p class="count" aria-hidden="true"><b>48,231</b> orders</p>
@@ -607,7 +661,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
     <p>On a fresh Ubuntu 24.04 or 26.04 server with 2 GB of memory.</p>
   </div>
   <div class="room">
-    <div class="stage" id="yard" data-loose="127.1,-20 93.1,-20 72.2,-10 49,-10 25.9,-10 3,-13.3 -14.7,-28.2 -27.1,-47.7 -43,-64.7 -66.2,-65.7 -83.4,-49.8 -83.7,-26.4 -67,-10 -43.9,-10 -20.8,-10 0,0">
+    <div class="stage" id="yard" dir="ltr" data-loose="127.1,-20 93.1,-20 72.2,-10 49,-10 25.9,-10 3,-13.3 -14.7,-28.2 -27.1,-47.7 -43,-64.7 -66.2,-65.7 -83.4,-49.8 -83.7,-26.4 -67,-10 -43.9,-10 -20.8,-10 0,0">
       <svg class="still wide" viewBox="0 0 760 450" aria-hidden="true"><g transform="translate(380 380) scale(1)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still tall" viewBox="0 0 760 450" aria-hidden="true"><g transform="translate(380 380) scale(1)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still phone long" viewBox="0 0 390 390" aria-hidden="true"><g transform="translate(195 314) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still short" viewBox="0 0 390 244" aria-hidden="true"><g transform="translate(195 178) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still flat" viewBox="0 0 760 228" aria-hidden="true"><g transform="translate(380 174) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg>
       <div class="pane s off"><i></i><b>your server</b></div>
       <div class="unit s"><div class="card busy"><s aria-hidden="true"></s><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg><p><b>Servera</b><em class="busy">Waiting for you</em></p><i></i></div></div>
@@ -625,7 +679,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
 </main>
 <footer><div class="wrap">
   <span>Open source, Apache 2.0. Public preview, <a href="https://github.com/servera-build/servera/blob/main/CHANGELOG.md">v0.1.0-rc.59</a></span>
-  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a></div>
+  <div class="fl"><a href="/templates/">Templates</a><a href="https://docs.servera.build">Docs</a><a href="https://github.com/servera-build/servera">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a><details class="tongues"><summary>English</summary><ul><li><a href="/" hreflang="en" lang="en" dir="ltr" aria-current="true">English</a></li><li><a href="/de/" hreflang="de" lang="de" dir="ltr">Deutsch</a></li><li><a href="/es/" hreflang="es" lang="es" dir="ltr">Español</a></li><li><a href="/fr/" hreflang="fr" lang="fr" dir="ltr">Français</a></li><li><a href="/pt-br/" hreflang="pt-BR" lang="pt-BR" dir="ltr">Português</a></li><li><a href="/tr/" hreflang="tr" lang="tr" dir="ltr">Türkçe</a></li><li><a href="/ru/" hreflang="ru" lang="ru" dir="ltr">Русский</a></li><li><a href="/ar/" hreflang="ar" lang="ar" dir="rtl">العربية</a></li><li><a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" dir="ltr">简体中文</a></li><li><a href="/ja/" hreflang="ja" lang="ja" dir="ltr">日本語</a></li></ul></details></div>
 </div></footer>
 </body>
 </html>

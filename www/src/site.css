@@ -37,12 +37,12 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 #nav{position:sticky;top:0;z-index:20}
 #nav::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;background:linear-gradient(var(--bg) 56px,transparent);pointer-events:none}
 #nav .wrap{display:flex;align-items:center;gap:26px;height:56px}
-.brand{display:flex;align-items:center;gap:9px;margin-right:auto;font:600 17px var(--display);letter-spacing:-.03em}
+.brand{display:flex;align-items:center;gap:9px;margin-inline-end:auto;font:600 17px var(--display);letter-spacing:-.03em}
 .brand svg{width:26px;height:26px}
 #nav a:not(.brand,.btn){font-size:14px;color:var(--muted);transition:color .2s}
 #nav a:not(.brand,.btn):hover{color:var(--fg)}
 /* where one is, after the mark */
-.brand:has(+.here){margin-right:0}
+.brand:has(+.here){margin-inline-end:0}
 #nav .here{margin:0 auto 0 -16px}
 .here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
 
@@ -55,7 +55,25 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 footer{padding:40px 0 48px;font-size:14px;color:var(--subtle)}
 footer .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
 footer a{transition:color .2s}footer a:hover{color:var(--fg)}
-footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+
+/* the languages: the one that is read, and the others when it is pressed */
+.tongues{position:relative}
+.tongues summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;transition:color .2s}
+.tongues summary::-webkit-details-marker{display:none}
+.tongues summary::after{content:"";width:5px;height:5px;margin-top:3px;border:solid;border-width:1.5px 0 0 1.5px;transform:rotate(45deg)}
+.tongues:is([open],:hover) summary{color:var(--fg)}
+.tongues ul{position:absolute;z-index:30;bottom:calc(100% + 12px);inset-inline-end:-12px;min-width:168px;margin:0;padding:8px;list-style:none;border-radius:20px;background:var(--surface);box-shadow:var(--card-shade)}
+.tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
+[dir=rtl] .tongues li a{text-align:right}
+.tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
+#nav .tongue{white-space:nowrap}
+#nav .tongue[hidden]{display:none}
+
+/* Letters that join, and those that stand in squares, keep their own distance. */
+:is(:lang(ar),:lang(zh-Hans),:lang(ja)) :is(h1,h2,p:not(.clock,.count),b,em,button,summary,.btn){letter-spacing:0;word-spacing:0}
+:lang(ar) :is(h1,h2){line-height:1.2}
+:lang(ja) :is(h1,h2,p){word-break:auto-phrase}
 
 /* The first words of a page, in the same place and size as at home, and under them one line. */
 .head{padding:min(5svh,56px) 20px 0;text-align:center}
@@ -99,12 +117,21 @@ footer .fl{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
   .brand:has(+.here) span{display:none}
   #nav .here{margin-left:-8px}
   footer .wrap{padding-inline:20px}
-  footer .fl{margin-left:0}
+  footer .fl{margin-inline-start:0}
+  /* wherever its name stands in the last line, the list opens at the edge of the page */
+  footer .wrap{position:relative}
+  .tongues{position:static}
+  .tongues ul{bottom:34px;inset-inline:8px auto}
   .head{padding-top:min(3svh,28px)}
   .head p{max-width:23em;font-size:17px;line-height:1.4}
   .policy{font-size:16px}
   .policy section{grid-template-columns:1fr;padding:0 20px 44px}
 }
+/* On a phone the reader's own language comes first; longer words than the English ones leave more out. */
+@media (max-width:600px){
+  html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
+}
+@media (max-width:430px){#nav .here~a[href*="github"]{display:none}}
 @media (max-width:385px){#nav a[href*="github"]{display:none}}
 @media (max-width:350px){#nav .wrap{gap:12px;padding-inline:16px}}
 @media (prefers-reduced-motion:reduce){

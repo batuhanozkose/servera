@@ -8,6 +8,11 @@
   const $ = (s, r = stage) => r.querySelector(s);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const OUT = 'cubic-bezier(.22,1,.36,1)';
+  // The page's own language: www/build.py puts what www/src/words/ says for each of these sentences into
+  // the page. A headline comes in two halves, with a | between them.
+  const words = JSON.parse(document.getElementById('words')?.textContent ?? '{}');
+  const tr = (text, values = {}) => (words[text] ?? text).replace(/\{(\w+)\}/g, (_, key) => values[key]);
+  const BETWEEN = /^(zh|ja)/.test(document.documentElement.lang) ? '' : ' ';
   const NAME = { p: 'paris', s: 'frankfurt', b: 'helsinki' };
   const KEYS = ['p', 's', 'b'];
   // Servera itself runs on helsinki. While that one is gone the apps go on, and nothing is decided.
@@ -391,7 +396,7 @@
   const databaseUp = () => !now.deleted && now.answers && on[now.db];
   const shopUp = () => now.shop && on[shop.pane];
 
-  const num = (n) => n.toLocaleString('en-US');
+  const num = (n) => `${n}`.replace(/\B(?=(\d{3})+$)/g, tr('48,231')[2]);
   const count = () => {
     for (const k of ['p', 'b']) if (k === now.db || (k === now.copy && now.synced)) $('.disk span', unit[k].el).textContent = num(now.orders);
   };
@@ -441,11 +446,11 @@
     const small = (t) => G.W < 600 && t.pane !== 's';
     front.classList.toggle('off', now.deleted || !on[now.db] || !on[shop.pane]);
     back.classList.toggle('off', now.deleted || !now.copy || !now.synced || !on[now.db] || !on[now.copy]);
-    if (now.shop) waiting(shop, on[shop.pane] && (now.waits || !databaseUp()) ? (small(shop) ? 'Waiting' : 'Waiting for postgres') : '', address());
-    for (const k of now.deleted ? [] : [now.db, now.copy]) if (k) waiting(unit[k], on[k] && alone && now.auto ? (small(unit[k]) ? 'Waiting' : 'Needs one more server') : '', '');
+    if (now.shop) waiting(shop, on[shop.pane] && (now.waits || !databaseUp()) ? (small(shop) ? tr('Waiting') : tr('Waiting for postgres')) : '', address());
+    for (const k of now.deleted ? [] : [now.db, now.copy]) if (k) waiting(unit[k], on[k] && alone && now.auto ? (small(unit[k]) ? tr('Waiting') : tr('Needs one more server')) : '', '');
     if (now.deleted) return;
     place(now.db);
-    if (!now.copy && !now.copying && databaseUp() && on[free] && on[HOST]) place(free, '', 'Add Standby', () => run((t) => addStandby(t, free)));
+    if (!now.copy && !now.copying && databaseUp() && on[free] && on[HOST]) place(free, '', tr('Add Standby'), () => run((t) => addStandby(t, free)));
     else place(free);
   };
 
@@ -454,7 +459,7 @@
   const head = document.getElementById('say'), why = document.getElementById('why'), told = document.getElementById('told');
   let pressed = null; // the way pressed last: where the keyboard goes back to
   let word = 0, placed = 0, figure = null, touched = false, stands = why.innerHTML;
-  const first = stands;
+  const first = stands, opening = [...head.children].map((half) => half.textContent).join('|');
   // Words in [way: ] lead to the guide that proves that way, if home.html has one for it.
   const rich = (text) => text.replace(/\[(\w+):(.*?)\]/g, (_, way, words) => {
     const guide = ways[way]?.dataset.guide;
@@ -463,16 +468,16 @@
   const plain = (text) => text.replace(/\[\w+:(.*?)\]|<.*?>/g, '$1');
   // A headline comes in two halves, which stand on two lines in an upright window. Only what is new
   // moves: a sentence that stays under the next headline stands still.
-  const say = (a, b, text, aloud = plain(`${a} ${b} ${text}`)) => {
-    const id = ++word, parts = [head.textContent !== `${a} ${b}` && head, stands !== text && why].filter(Boolean);
+  const say = (title, text, aloud = `${title} ${text}`) => {
+    const [a, b] = title.split('|'), id = ++word, parts = [head.textContent !== a + BETWEEN + b && head, stands !== text && why].filter(Boolean);
     const put = () => {
-      if (parts.includes(head)) head.innerHTML = `<span${/^\d+$/.test(a) ? ' class="n"' : ''}>${figure ?? a}</span> <span>${b}</span>`;
+      if (parts.includes(head)) head.innerHTML = `<span${/^\d+$/.test(a) ? ' class="n"' : ''}>${figure ?? a}</span>${BETWEEN}<span>${b}</span>`;
       if (parts.includes(why)) why.innerHTML = rich(text);
       stands = text;
       placed = id;
     };
     figure = null;
-    if (touched) told.textContent = aloud;
+    if (touched) told.textContent = plain(aloud.replace('|', BETWEEN));
     for (const el of [head, why]) el.getAnimations().forEach((x) => x.cancel());
     if (calm.matches || !parts.length) return put();
     const gone = parts.map((el) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-.1em)' }], { duration: 110, easing: 'ease-in', fill: 'forwards' }));
@@ -615,33 +620,33 @@
   const us = $('.us');
   const ship = async (t) => {
     await heal(t);
-    say('Not so', 'fast.', 'Servera is the [ship:first visitor]: it opens your pages on the new version before anyone else.');
+    say(tr('Not so|fast.'), tr('Servera is the [ship:first visitor]: it opens your pages on the new version before anyone else.'));
     pane.s.grow.go(1);
     for (const k of ['p', 'b']) pane[k].dy.go(G.push);
     ring(next, 'busy');
-    line(next, 'Building · 0:01');
+    line(next, `${tr('Building')} · 0:01`);
     show(next, -30);
-    for (let s = 3; s <= 41; s += 2) { await t(58); line(next, `Building · 0:${String(s).padStart(2, '0')}`); }
+    for (let s = 3; s <= 41; s += 2) { await t(58); line(next, `${tr('Building')} · 0:${String(s).padStart(2, '0')}`); }
     const r = rect(next), top = rect(shop).y, wait = [Math.min(r.x + r.w + 12, G.W - 11), r.y + r.h / 2], inside = [r.x + r.w - 60, r.y + r.h / 2];
     const at = ([x, y], o = 1) => ({ transform: `translate(${x * G.u}px,${y * G.u}px)`, opacity: o });
     const move = (frames, ms, easing = OUT) => { us.getAnimations().forEach((a) => a.cancel()); return us.animate(frames, { duration: calm.matches ? 1 : ms, easing, fill: 'forwards' }); };
-    line(next, 'Its first visitor is Servera');
+    line(next, tr('Its first visitor is Servera'));
     const x = r.x + r.w * 0.74;
     move(curve([x, top - G.top - G.sky], [x, top - G.top], [wait[0] + Math.min(26, G.W - wait[0] - 11), r.y - 60], wait).map(([a, b, o]) => at([a, b], o)), 900, 'cubic-bezier(.4,0,.3,1)');
     await t(980);
     for (const page of ['/', '/cart', '/checkout']) {
       move([at(wait), at(inside)], 220, 'ease-in');
       await t(230);
-      line(next, `Opening ${page}`);
+      line(next, tr('Opening {page}', { page }));
       await t(page === '/checkout' ? 620 : 430);
       if (page === '/checkout') break;
       move([at(inside), at(wait)], 260);
       await t(300);
     }
     ring(next, 'bad');
-    line(next, '/checkout answers 500', true);
+    line(next, tr('/checkout answers 500'), true);
     move([at(inside), at([Math.min(wait[0] + 26, G.W - 11), wait[1] - 10]), at(wait)], 420);
-    say('Nobody', 'saw it.', 'Not switched: /checkout answers 500 on the new version. Visitors still have the version before.');
+    say(tr('Nobody|saw it.'), tr('Not switched: /checkout answers 500 on the new version. Visitors still have the version before.'));
     await t(2600);
     move([at(wait), at([wait[0] + 40, wait[1] - 120], 0)], 500, 'ease-in');
     drop(next);
@@ -654,15 +659,15 @@
 
   // --- delete the database ---------------------------------------------------------------------
 
-  const remove = async (t, a, b, text, way) => {
+  const remove = async (t, title, text, way) => {
     const { db, copy } = now;
     // The standby goes with its database, and so does the automatic takeover.
     Object.assign(now, { deleted: true, copy: null, auto: false });
     tell();
     drop(unit[db], db === 'p' ? -1 : 1);
-    place(db, 'postgres deleted', 'Put Back', () => run((t2) => putBack(t2, way, copy)));
+    place(db, tr('postgres deleted'), tr('Put Back'), () => run((t2) => putBack(t2, way, copy)));
     offer($('button', pane[db].place));
-    say(a, b, text);
+    say(title, text);
     await t(130);
     if (copy) drop(unit[copy], copy === 'p' ? -1 : 1);
   };
@@ -675,7 +680,7 @@
     now.deleted = false;
     now.answers = true;
     tell();
-    say('Every row', 'is back.', `All ${num(now.orders)} orders are where they were.${copy ? ' The standby was only a copy: add it again.' : ''}`);
+    say(tr('Every row|is back.'), tr(copy ? 'All {n} orders are where they were. The standby was only a copy: add it again.' : 'All {n} orders are where they were.', { n: num(now.orders) }));
     done(way);
     await t(2600);
     if (!on[shop.pane]) return again(t);
@@ -686,7 +691,7 @@
     tell();
     rename(k, true);
     ring(unit[k], 'busy');
-    line(unit[k], 'Copying');
+    line(unit[k], tr('Copying'));
     show(unit[k], 0);
     const disk = $('.disk span', unit[k].el);
     glide(calm.matches ? 0 : 1600, (q) => { if (now.copying === k) disk.textContent = num(Math.round(now.orders * q)); });
@@ -720,25 +725,25 @@
     await heal(t);
     const r = rect(unit[now.db]), p = G.pane[now.db], [x, y] = gate(), inner = now.db === 'p' ? 1 : -1;
     if (agent.o.v < 0.5) { agent.x.set(x); agent.y.set(y); }
-    say('Here', 'it comes.', 'An agent has your project, and a migration that failed.');
+    say(tr('Here|it comes.'), tr('An agent has your project, and a migration that failed.'));
     agent.o.go(1);
     agent.x.go(p.x + p.w / 2 + inner * p.w * 0.3);
     agent.y.go(p.y + p.h + 44);
-    speak('Agent');
+    speak(tr('Agent'));
     await t(1400);
     agent.x.go(r.x + r.w * 0.68);
     agent.y.go(r.y + r.h * 0.66);
-    speak('I’ll delete postgres and start over.');
+    speak(tr('I’ll delete postgres and start over.'));
     await t(1500);
     unit[now.db].z.go(0.975);
     await t(160);
     unit[now.db].z.go(1);
     ring(unit[now.db], 'busy');
-    line(unit[now.db], G.W < 600 ? 'Waiting' : 'Waiting for your yes');
-    speak('Agent');
+    line(unit[now.db], G.W < 600 ? tr('Waiting') : tr('Waiting for your yes'));
+    speak(tr('Agent'));
     open(true);
     offer($('.no', ask));
-    say('It has to', 'ask you.', 'Deleting a database [agent:waits for a person’s yes].');
+    say(tr('It has to|ask you.'), tr('Deleting a database [agent:waits for a person’s yes].'));
     const answer = await Promise.race([
       new Promise((ok) => { for (const way of ['no', 'yes']) $(`.${way}`, ask).onclick = () => ok(way); }),
       t(600000).then(() => 'none'),
@@ -748,13 +753,13 @@
     line(unit[now.db]);
     if (answer === 'yes') {
       agent.o.go(0);
-      return remove(t, 'You said', 'yes.', 'Even so, postgres is [delete:kept for seven days], with its data.', 'agent');
+      return remove(t, tr('You said|yes.'), tr('Even so, postgres is [delete:kept for seven days], with its data.'), 'agent');
     }
-    if (answer === 'no') say('You said', 'no.', 'postgres stays. The agent is told not to try another way.');
-    else say('Nobody', 'answered.', 'So it was refused, and nothing was changed.');
+    if (answer === 'no') say(tr('You said|no.'), tr('postgres stays. The agent is told not to try another way.'));
+    else say(tr('Nobody|answered.'), tr('So it was refused, and nothing was changed.'));
     agent.x.go(p.x + p.w / 2 + inner * p.w * 0.3);
     agent.y.go(p.y + p.h + 44);
-    speak('OK. I’ll fix the migration.');
+    speak(tr('OK. I’ll fix the migration.'));
     done('agent');
     await t(2600);
     agent.x.go(x);
@@ -769,7 +774,7 @@
     on[k] = is;
     pane[k].el.classList.toggle('off', !is);
     for (const t of [unit.p, unit.b, shop]) if (t.pane === k) t.el.classList.toggle('off', !is);
-    cable[k].plug.setAttribute('aria-label', `${is ? 'Pull the plug of' : 'Plug in'} ${NAME[k]}`);
+    cable[k].plug.setAttribute('aria-label', tr(is ? 'Pull the plug of {server}' : 'Plug in {server}', { server: NAME[k] }));
     document.documentElement.classList.toggle('out', KEYS.every((x) => !on[x]));
     tell();
     if (who !== play) run((t) => settle(t, k, is));
@@ -780,28 +785,28 @@
     await t(calm.matches ? 0 : 160);
     now.answers = left.length > 1 || !now.auto;
     tell();
-    if (!left.length) return say('That one', 'is on you.', 'Plug one back in.');
-    if (left.length === 1 && now.auto) return say('It takes', 'two.', 'One server alone never decides that the others are gone. Plug one back in.');
+    if (!left.length) return say(tr('That one|is on you.'), tr('Plug one back in.'));
+    if (left.length === 1 && now.auto) return say(tr('It takes|two.'), tr('One server alone never decides that the others are gone. Plug one back in.'));
     if (!on[HOST]) {
-      if ((!now.deleted && !on[now.db]) || !on[shop.pane]) return say('It waits', 'for you.', `Servera itself runs on ${NAME[HOST]}, and moves nothing until that one is back.`);
-      if (!is && k === HOST && !now.copy) return say('Nobody', 'noticed.', 'Only Servera itself runs on that one. What it has started goes on without it.');
+      if ((!now.deleted && !on[now.db]) || !on[shop.pane]) return say(tr('It waits|for you.'), tr('Servera itself runs on {server}, and moves nothing until that one is back.', { server: NAME[HOST] }));
+      if (!is && k === HOST && !now.copy) return say(tr('Nobody|noticed.'), tr('Only Servera itself runs on that one. What it has started goes on without it.'));
     }
     if (!now.deleted && !on[now.db]) {
       if (now.copy && on[now.copy] && now.synced) return takeover(t);
-      return say('It waits', 'for you.', `postgres has its newest rows on ${NAME[now.db]}. Plug that one back in.`);
+      return say(tr('It waits|for you.'), tr('postgres has its newest rows on {server}. Plug that one back in.', { server: NAME[now.db] }));
     }
     if (!on[shop.pane]) return again(t);
-    if (now.deleted && is) return say('It is', 'back.', k === shop.pane ? 'shop starts again, too.' : 'What you delete is kept for seven days, with its data.');
-    if (!is) return now.copy === k ? without(t) : say('Nobody', 'noticed.', 'Nothing ran on that one.');
-    say('It is', 'back.',
-      k === now.old ? 'Its old database stays off: two must never take orders at once.'
-      : k === now.copy ? 'Its copy catches up, and every order waits for it again.'
-      : k === now.db ? 'postgres starts again where it stopped.'
-      : k === shop.pane ? 'shop starts again, too.'
-      : 'Nothing moves back by itself.');
+    if (now.deleted && is) return say(tr('It is|back.'), k === shop.pane ? tr('shop starts again, too.') : tr('What you delete is kept for seven days, with its data.'));
+    if (!is) return now.copy === k ? without(t) : say(tr('Nobody|noticed.'), tr('Nothing ran on that one.'));
+    say(tr('It is|back.'),
+      k === now.old ? tr('Its old database stays off: two must never take orders at once.')
+      : k === now.copy ? tr('Its copy catches up, and every order waits for it again.')
+      : k === now.db ? tr('postgres starts again where it stopped.')
+      : k === shop.pane ? tr('shop starts again, too.')
+      : tr('Nothing moves back by itself.'));
     if (!now.copy || !on[now.copy] || now.synced) return;
     ring(unit[now.copy], 'busy');
-    line(unit[now.copy], 'Catching up');
+    line(unit[now.copy], tr('Catching up'));
     await t(1500);
     line(unit[now.copy]);
     ring(unit[now.copy], 'live');
@@ -812,10 +817,10 @@
   const takeover = async (t) => {
     const from = now.db, to = now.copy;
     now.answers = false;
-    const text = 'One server is gone. The other two agree, and the standby takes over.';
+    const text = tr('One server is gone. The other two agree, and the standby takes over.');
     tell();
-    say('0', 'seconds.', text, text);
-    await tick(t, 37, 72, 15, () => { ring(unit[to], 'busy'); line(unit[to], 'Taking over'); });
+    say(tr('0|seconds.'), text, text);
+    await tick(t, 37, 72, 15, () => { ring(unit[to], 'busy'); line(unit[to], tr('Taking over')); });
     Object.assign(now, { db: to, copy: null, old: from, answers: true });
     hide(unit[from]);
     rename(to, false);
@@ -823,30 +828,30 @@
     ring(unit[to], 'live');
     aim.go(to === 'b' ? 1 : 0);
     tell();
-    say('37', 'seconds.', 'The median of 189 takeovers in a [plug:72-hour test]. No confirmed write was lost. Beta: you turn it on.');
+    say(tr('37|seconds.'), tr('The median of 189 takeovers in a [plug:72-hour test]. No confirmed write was lost. Beta: you turn it on.'));
     done('plug');
     if (!on[shop.pane]) { await t(3000); return again(t); }
     await finale(t);
   };
   const without = async (t) => {
-    const text = now.copy === HOST ? 'Only the copy and Servera itself run on that one. postgres goes on without them.' : 'Only the copy runs on that one. postgres goes on without it.';
+    const text = now.copy === HOST ? tr('Only the copy and Servera itself run on that one. postgres goes on without them.') : tr('Only the copy runs on that one. postgres goes on without it.');
     now.waits = true;
     tell();
-    say('One', 'moment.', text);
+    say(tr('One|moment.'), text);
     await t(1700);
     now.waits = false;
     tell();
-    say('Orders', 'go on.', text, 'Orders go on.');
+    say(tr('Orders|go on.'), text, tr('Orders|go on.'));
     for (; now.held > 0; now.held--) { order(); await t(70); }
     done('plug');
     await finale(t);
   };
   const again = async (t) => {
     const k = [now.copy, now.db, 'p', 'b'].find((x) => x && on[x]), from = shop.pane;
-    const text = `shop keeps nothing on its disk, so it starts again on ${NAME[k]}, from a copy of its image.`;
+    const text = tr('shop keeps nothing on its disk, so it starts again on {server}, from a copy of its image.', { server: NAME[k] });
     now.shop = false;
     tell();
-    say('A few', 'minutes.', text);
+    say(tr('A few|minutes.'), text);
     await t(2400);
     hide(shop);
     pane[k].grow.go(1);
@@ -855,14 +860,14 @@
     shop.el.classList.remove('off');
     stand(shop, k, 1);
     ring(shop, 'busy');
-    line(shop, 'Starting');
+    line(shop, tr('Starting'));
     show(shop, -20);
     await t(900);
     ring(shop, 'live');
     line(shop, address());
     now.shop = true;
     tell();
-    say('Open', 'again.', text, 'Open again.');
+    say(tr('Open|again.'), text, tr('Open|again.'));
     done('plug');
     await finale(t);
   };
@@ -873,7 +878,7 @@
     if (stage.classList.contains('won') || Object.values(ways).some((b) => !b.classList.contains('done'))) return;
     await t(3400);
     const held = $('.ways').contains(document.activeElement);
-    say('Still', 'here.', 'Now put your own on it, or [again:break it again].');
+    say(tr('Still|here.'), tr('Now put your own on it, or [again:break it again].'));
     stage.classList.add('won');
     for (const k of KEYS) if (!cable[k].in) cable[k].lift();
     if (held) $('.line button').focus({ preventScroll: true });
@@ -884,13 +889,13 @@
   let peeps = false;
   const start = {
     ship,
-    delete: async (t) => { await heal(t); await remove(t, 'Gone.', 'For now.', 'What you delete is [delete:kept for seven days], with its data.', 'delete'); },
+    delete: async (t) => { await heal(t); await remove(t, tr('Gone.|For now.'), tr('What you delete is [delete:kept for seven days], with its data.'), 'delete'); },
     agent: loose,
     plug: async (t) => { await heal(t, true); cable.p.tug(500); await t(calm.matches ? 0 : 120); cable.p.out(-120); },
   };
   why.addEventListener('click', (e) => {
     if (!e.target.closest('button')) return;
-    run(async (t) => { await heal(t, true); say('Go ahead.', 'Break it.', first); });
+    run(async (t) => { await heal(t, true); say(opening, first); });
     pressed = Object.values(ways)[0];
     offer(pressed);
   });
@@ -991,7 +996,7 @@
     clock.textContent = new Date(Date.UTC(2000, 0, 1, 14, 2, 7 + n)).toISOString().slice(11, 19);
     time.classList.toggle('lost', !n);
     track.setAttribute('aria-valuenow', n);
-    track.setAttribute('aria-valuetext', `${clock.textContent}, ${n ? num(orders(n)) : 'no'} orders`);
+    track.setAttribute('aria-valuetext', tr(n ? '{time}, {n} orders' : '{time}, no orders', { time: clock.textContent, n: num(orders(n)) }));
     sum.textContent = num(orders(n));
     // All of them are there or none is: the number changes at once, and lands.
     if (turns && !calm.matches) sum.animate([{ opacity: 0, transform: `translateY(${n ? '' : '-'}.22em)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: OUT });
@@ -1009,7 +1014,7 @@
   go.replaceChildren(press);
   // Pressed before the mistake was made: the second before it.
   press.addEventListener('click', () => reach(film ? -1 : at.to - 1));
-  for (const [name, value] of Object.entries({ role: 'slider', tabindex: 0, 'aria-label': 'The second to go back to', 'aria-valuemin': -HOUR, 'aria-valuemax': 0 })) track.setAttribute(name, value);
+  for (const [name, value] of Object.entries({ role: 'slider', tabindex: 0, 'aria-label': tr('The second to go back to'), 'aria-valuemin': -HOUR, 'aria-valuemax': 0 })) track.setAttribute(name, value);
   track.removeAttribute('aria-hidden');
   track.addEventListener('keydown', (e) => {
     const to = { ArrowLeft: at.to - 1, ArrowDown: at.to - 1, ArrowRight: at.to + 1, ArrowUp: at.to + 1, PageDown: at.to - 10, PageUp: at.to + 10, Home: -HOUR, End: 0 }[e.key];
@@ -1071,7 +1076,7 @@
   const copy = $('.line button', yard), wait = { el: $('.unit', yard), o: null };
   const begin = (k, is) => {
     $('.pane', yard).classList.toggle('off', !is);
-    mine.plug.setAttribute('aria-label', is ? 'Unplug your server' : 'Plug in your server');
+    mine.plug.setAttribute('aria-label', tr(is ? 'Unplug your server' : 'Plug in your server'));
     wait.el.animate(is ? [{ opacity: 0, transform: `translateY(${26 * Y.u}px)` }, { opacity: 1, transform: 'none' }] : [{ opacity: 1 }, { opacity: 0 }], { duration: calm.matches ? 0 : is ? 600 : 120, easing: OUT, fill: 'forwards' });
   };
   copy.addEventListener('click', () => mine.back());

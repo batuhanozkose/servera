@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servera · بديل Railway مفتوح المصدر على خوادمك</title>
+<meta name="description" content="بديل مفتوح المصدر لـ Railway باستضافة ذاتية: تطبيقاتك وقواعد بياناتك على خوادمك، مع خط رجعة بعد نشر فاشل أو حذف قاعدة بيانات أو وكيل AI متهوّر أو تعطّل خادم.">
+<link rel="canonical" href="https://servera.build/ar/">
+<link rel="alternate" hreflang="en" href="https://servera.build/">
+<link rel="alternate" hreflang="de" href="https://servera.build/de/">
+<link rel="alternate" hreflang="es" href="https://servera.build/es/">
+<link rel="alternate" hreflang="fr" href="https://servera.build/fr/">
+<link rel="alternate" hreflang="pt-BR" href="https://servera.build/pt-br/">
+<link rel="alternate" hreflang="tr" href="https://servera.build/tr/">
+<link rel="alternate" hreflang="ru" href="https://servera.build/ru/">
+<link rel="alternate" hreflang="ar" href="https://servera.build/ar/">
+<link rel="alternate" hreflang="zh-Hans" href="https://servera.build/zh/">
+<link rel="alternate" hreflang="ja" href="https://servera.build/ja/">
+<link rel="alternate" hreflang="x-default" href="https://servera.build/">
+<meta name="apple-itunes-app" content="app-id=6848118140">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Servera">
+<meta property="og:locale" content="ar_AR">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:locale:alternate" content="pt_BR">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:locale:alternate" content="ja_JP">
+<meta property="og:title" content="Servera · بديل Railway مفتوح المصدر على خوادمك">
+<meta property="og:description" content="بديل مفتوح المصدر لـ Railway باستضافة ذاتية: تطبيقاتك وقواعد بياناتك على خوادمك، مع خط رجعة بعد نشر فاشل أو حذف قاعدة بيانات أو وكيل AI متهوّر أو تعطّل خادم.">
+<meta property="og:url" content="https://servera.build/ar/">
+<meta property="og:image" content="https://servera.build/og/home-ar.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>/* The site wears the product's tokens (web/src/index.css) and follows the reader's setting. */
+:root{
+  --bg:#fff;--pane:#f5f5f7;--surface:#fff;--surface-2:#f5f5f7;--surface-3:#e8e8ed;
+  --border:rgb(0 0 0/.08);--border-strong:rgb(0 0 0/.14);
+  --fg:#1d1d1f;--muted:#58585d;--subtle:#6e6e73;--accent:#000;--on-accent:#fff;
+  --success:#248a3d;--warning:#a65f00;--danger:#d70015;--glow:#ff9f0a;
+  --grain:rgb(0 0 0/.1);--edge:rgb(0 0 0/.3);--shade:rgb(0 0 0/.2);--later:rgb(0 0 0/.12);--unlit:transparent;--choice:rgb(0 0 0/.08);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter Variable",system-ui,sans-serif;
+  --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter Variable",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"JetBrains Mono",Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);--settle:cubic-bezier(.34,1.56,.64,1);
+  --card-shade:0 0 0 1px var(--border),0 1px 2px rgb(0 0 0/.04),0 8px 24px -12px var(--shade);
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#000;--pane:#141415;--surface:#202022;--surface-2:#262628;--surface-3:#2c2c2e;
+  --border:rgb(255 255 255/.09);--border-strong:rgb(255 255 255/.16);
+  --fg:#f5f5f7;--muted:#aeaeb2;--subtle:#8e8e93;--accent:#fff;--on-accent:#000;
+  --success:#30d158;--warning:#ff9f0a;--danger:#ff453a;
+  --grain:rgb(255 255 255/.1);--edge:rgb(255 255 255/.32);--shade:rgb(0 0 0/.8);--later:rgb(255 255 255/.2);--unlit:rgb(255 255 255/.16);--choice:rgb(255 255 255/.17);
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.wrap{padding:0 28px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* keyboard focus: the dashboard's ring, only when moving with the keyboard */
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--fg);outline-offset:3px;border-radius:8px}
+
+/* the bar: the mark, two links, one button. What passes under it fades into the ground. */
+#nav{position:sticky;top:0;z-index:20}
+#nav::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;background:linear-gradient(var(--bg) 56px,transparent);pointer-events:none}
+#nav .wrap{display:flex;align-items:center;gap:26px;height:56px}
+.brand{display:flex;align-items:center;gap:9px;margin-inline-end:auto;font:600 17px var(--display);letter-spacing:-.03em}
+.brand svg{width:26px;height:26px}
+#nav a:not(.brand,.btn){font-size:14px;color:var(--muted);transition:color .2s}
+#nav a:not(.brand,.btn):hover{color:var(--fg)}
+/* where one is, after the mark */
+.brand:has(+.here){margin-inline-end:0}
+#nav .here{margin:0 auto 0 -16px}
+.here::before{content:"/";margin-right:10px;color:var(--subtle);opacity:.6}
+
+/* round buttons: one that matters, the others quiet */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 17px;border:0;border-radius:99px;background:var(--surface-3);color:var(--fg);font:500 14px var(--sans);white-space:nowrap;cursor:pointer;transition:transform .16s var(--ease),opacity .2s}
+.btn:hover{opacity:.86}.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+
+/* the foot */
+footer{padding:40px 0 48px;font-size:14px;color:var(--subtle)}
+footer .wrap{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+footer a{transition:color .2s}footer a:hover{color:var(--fg)}
+footer .fl{margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:10px 24px}
+
+/* the languages: the one that is read, and the others when it is pressed */
+.tongues{position:relative}
+.tongues summary{display:flex;align-items:center;gap:5px;list-style:none;cursor:pointer;transition:color .2s}
+.tongues summary::-webkit-details-marker{display:none}
+.tongues summary::after{content:"";width:5px;height:5px;margin-top:3px;border:solid;border-width:1.5px 0 0 1.5px;transform:rotate(45deg)}
+.tongues:is([open],:hover) summary{color:var(--fg)}
+.tongues ul{position:absolute;z-index:30;bottom:calc(100% + 12px);inset-inline-end:-12px;min-width:168px;margin:0;padding:8px;list-style:none;border-radius:20px;background:var(--surface);box-shadow:var(--card-shade)}
+.tongues li a{display:block;padding:6px 12px;border-radius:12px;color:var(--fg);text-align:left}
+[dir=rtl] .tongues li a{text-align:right}
+.tongues li a:hover,.tongues li a[aria-current]{background:var(--surface-3)}
+#nav .tongue{white-space:nowrap}
+#nav .tongue[hidden]{display:none}
+
+/* Letters that join, and those that stand in squares, keep their own distance. */
+:is(:lang(ar),:lang(zh-Hans),:lang(ja)) :is(h1,h2,p:not(.clock,.count),b,em,button,summary,.btn){letter-spacing:0;word-spacing:0}
+:lang(ar) :is(h1,h2){line-height:1.2}
+:lang(ja) :is(h1,h2,p){word-break:auto-phrase}
+
+/* The first words of a page, in the same place and size as at home, and under them one line. */
+.head{padding:min(5svh,56px) 20px 0;text-align:center}
+.head h1{font-size:min(9.2vw,17svh);line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em}
+.head h1 span{display:inline-block}
+.head p{margin:min(2svh,20px) auto 0;font-size:clamp(17px,1.5vw,28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
+
+/* a link among words */
+:is(.head,.policy,.help,.run,.know) a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:.22em;transition:text-decoration-color .2s}
+:is(.head,.policy,.help,.run,.know) a:hover{text-decoration-color:var(--fg)}
+
+/* an address that leads nowhere */
+.nowhere{min-height:calc(100svh - 56px - 108px);display:grid;place-items:center;padding:24px 20px;text-align:center}
+.nowhere h1{font-size:min(9.2vw,17svh);line-height:1.12;font-weight:600;letter-spacing:-.03em}
+.nowhere a{white-space:nowrap;text-decoration:underline;text-decoration-color:var(--border-strong);text-decoration-thickness:.045em;text-underline-offset:.13em;transition:text-decoration-color .2s}
+.nowhere a:hover{text-decoration-color:var(--fg)}
+
+/* help: a few sentences, large */
+.help{min-height:calc(100svh - 56px - 108px);padding-bottom:64px;font-size:clamp(21px,2.1vw,40px);line-height:1.45;letter-spacing:-.016em;text-align:center}
+.help>p{max-width:32em;margin:min(5svh,56px) auto 0;padding:0 20px;text-wrap:balance}
+.help .soft{max-width:44em;font-size:clamp(16px,1.2vw,22px);line-height:1.55;letter-spacing:-.008em;color:var(--muted)}
+
+/* the policy: what it is about on the left, what it says on the right */
+.policy{padding-bottom:72px;font-size:17px;line-height:1.6}
+.policy .lead{max-width:34em;margin:min(2svh,20px) auto min(11svh,120px);padding:0 20px;font-size:clamp(19px,1.6vw,30px);line-height:1.45;letter-spacing:-.014em;text-align:center;text-wrap:balance}
+.policy section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);gap:8px 40px;max-width:960px;margin:0 auto;padding:0 28px 56px}
+.policy h2{font-size:17px;line-height:1.6;font-weight:600;letter-spacing:-.01em}
+.policy section p{color:var(--muted);text-wrap:pretty}
+.policy p+p{margin-top:16px}
+.policy b{color:var(--fg);font-weight:600}
+.policy code{font:.9em var(--mono);color:var(--fg);overflow-wrap:anywhere}
+
+/* An upright window: its words stand under each other, as at home. */
+@media (max-aspect-ratio:1/1){
+  .head h1{font-size:min(17.4vw,12.5svh)}
+  .nowhere h1{font-size:15.6vw}
+}
+@media (max-width:600px){
+  #nav .wrap{gap:18px;padding-inline:20px}
+  .brand:has(+.here){gap:0}
+  .brand:has(+.here) span{display:none}
+  #nav .here{margin-left:-8px}
+  footer .wrap{padding-inline:20px}
+  footer .fl{margin-inline-start:0}
+  /* wherever its name stands in the last line, the list opens at the edge of the page */
+  footer .wrap{position:relative}
+  .tongues{position:static}
+  .tongues ul{bottom:34px;inset-inline:8px auto}
+  .head{padding-top:min(3svh,28px)}
+  .head p{max-width:23em;font-size:17px;line-height:1.4}
+  .policy{font-size:16px}
+  .policy section{grid-template-columns:1fr;padding:0 20px 44px}
+}
+/* On a phone the reader's own language comes first; longer words than the English ones leave more out. */
+@media (max-width:600px){
+  html:not([lang=en]) #nav a[href*="github"],#nav .tongue:not([hidden])~a:not(.btn){display:none}
+}
+@media (max-width:430px){#nav .here~a[href*="github"]{display:none}}
+@media (max-width:385px){#nav a[href*="github"]{display:none}}
+@media (max-width:350px){#nav .wrap{gap:12px;padding-inline:16px}}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* The home page: a scene to break, a second to go back to, and a scene to begin with. A scene fills
+   the window: one line of type, and under it a picture as large as the rest allows. The maps of the
+   first and the last are drawn in units of their own (--u); every place on them stands in the
+   numbers below, which home.js and build.py read too. */
+:root{--foot:84px}
+.screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100svh - 56px);min-height:500px;overflow:clip}
+.screen::before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(circle at 10px 10px,var(--grain) 1px,transparent 1.5px) 50% 0/20px 20px;-webkit-mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent);mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent)}
+.voice{padding:min(5svh,56px) 20px 0;text-align:center}
+.voice :is(h1,h2){font-size:calc(min(9.2vw,17svh)*var(--type,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.voice span{display:inline-block}
+.voice p{height:calc(1.45em*var(--lines,1));margin:min(2svh,20px) auto min(5svh,56px);font-size:clamp(13px,min(2vw,max(17px,1.5vw)),28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
+/* A number that runs keeps the word after it in its place. */
+.voice .n{min-width:var(--two,2ch);text-align:end}
+.room{container-type:size;min-height:0;display:grid;justify-items:center;align-items:end}
+
+.stage{
+  --W:1240;--H:540;
+  --px:20;--py:100;--pw:340;--ph:172;
+  --bx:880;--by:100;--bw:340;--bh:172;
+  --sx:450;--sy:0;--sw:340;--sh:138;
+  --top:44;--pad:14;--card:80;--drop:34;--gap:8;--push:0;--sky:36;
+  --plug:1;--thick:6.5;--name:18;--note:14;--icon:30;--in:18;--word:16;--code:16;
+  --lx:290;--ly:462;--lw:660;--lh:56;--rise:0;--least:12px;
+  --u:min(100cqw/var(--W),100cqh/var(--H));
+  position:relative;width:calc(var(--u)*var(--W));height:calc(var(--u)*var(--H));user-select:none;-webkit-user-select:none;
+}
+#yard{--W:760;--H:450;--sx:210;--sw:340;--lx:50;--ly:374}
+.stage>.p{--x:var(--px);--y:var(--py);--w:var(--pw);--h:var(--ph)}
+.stage>.b{--x:var(--bx);--y:var(--by);--w:var(--bw);--h:var(--bh)}
+.stage>.s,.stage>.next{--x:var(--sx);--y:var(--sy);--w:var(--sw);--h:var(--sh)}
+
+/* a server: a quiet pane with its name */
+.pane{position:absolute;z-index:2;left:calc(var(--u)*var(--x));top:calc(var(--u)*var(--y));width:calc(var(--u)*var(--w));height:calc(var(--u)*var(--h));--r:calc(var(--u)*30);border-radius:var(--r);background:var(--pane);transition:background-color .12s;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:space-between;column-gap:.5em;padding:0 calc(var(--u)*(var(--pad) + 6));font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:calc(var(--u)*var(--top))}
+/* It grows for a second card: its rounded end moves down, and the straight part between follows. */
+.pane i{position:absolute;inset:auto 0 0;height:calc(var(--r) + 1px);border-radius:0 0 var(--r) var(--r);background:inherit}
+.pane i::before{content:"";position:absolute;inset:auto 0 calc(100% - 1px);height:calc(var(--u)*(var(--card) + var(--gap)));background:inherit;transform-origin:bottom;transform:scaleY(var(--grow,0))}
+.pane b{position:relative;font-weight:500;color:var(--subtle)}
+/* the server that runs Servera itself */
+.pane b svg{width:.95em;height:.95em;margin-left:.42em;vertical-align:-.12em}
+.pane.off b svg{display:none}
+.pane em{position:relative;font-style:normal;color:var(--danger);white-space:nowrap;visibility:hidden}
+
+/* a service: the dashboard's card, and the disk that hangs under it */
+.unit,.place{position:absolute;left:calc(var(--u)*(var(--x) + var(--pad)));top:calc(var(--u)*(var(--y) + var(--top)));width:calc(var(--u)*(var(--w) - 2*var(--pad)))}
+.unit{z-index:6}
+.next{margin-top:calc(var(--u)*(var(--card) + var(--gap)));opacity:0}
+.card{position:relative;z-index:1;display:flex;align-items:center;gap:calc(var(--u)*var(--in)*.78);height:calc(var(--u)*var(--card));padding:0 calc(var(--u)*var(--in)*1.1) 0 calc(var(--u)*var(--in));border-radius:calc(var(--u)*20);background:var(--surface);box-shadow:var(--card-shade)}
+.card>svg{flex:none;width:calc(var(--u)*var(--icon));height:calc(var(--u)*var(--icon))}
+.card p{flex:1;min-width:0;white-space:nowrap}
+.card b{display:block;font-size:calc(var(--u)*var(--name));line-height:1.25;font-weight:600;letter-spacing:-.015em}
+.card em{display:block;margin-top:calc(var(--u)*2);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1.3;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.card em:empty{display:none}
+.card :is(b,em){overflow:hidden;text-overflow:ellipsis}
+/* the map keeps its left and right in every language; the words on it keep their own */
+.stage :is(.pane b,.pane em,.card em,.disk,.place span,.place button,.agent span){unicode-bidi:plaintext}
+.card em{text-align:left}
+.card>i{flex:none;width:calc(var(--u)*9);width:round(calc(var(--u)*9),1px);aspect-ratio:1;border-radius:50%;background:var(--success)}
+.disk{height:calc(var(--u)*(var(--drop) + 20));margin-top:calc(var(--u)*-20);padding:calc(var(--u)*20) calc(var(--u)*var(--in)*1.1) 0;display:flex;align-items:center;gap:.3em;border-radius:0 0 calc(var(--u)*20) calc(var(--u)*20);background:var(--surface-3);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}
+.card,.disk{transition:background-color .12s,color .12s}
+
+/* the ring: amber runs round a card that works, green closes when it is live, red stands */
+@property --at{syntax:"<angle>";inherits:false;initial-value:0deg}
+.card s,.card::before{content:"";position:absolute;inset:calc(var(--u)*-2.5);border-radius:calc(var(--u)*22.5);padding:calc(var(--u)*2.5);overflow:hidden;opacity:0;pointer-events:none;-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.card s::before{content:"";position:absolute;left:50%;top:50%;width:112%;aspect-ratio:1;margin:-56% 0 0 -56%;background:conic-gradient(transparent 0deg,var(--glow) 80deg,transparent 150deg)}
+.card.busy s{opacity:1}
+.card.busy s::before{animation:round 1.8s linear infinite}
+.card.live::before{background:conic-gradient(var(--success) var(--at),transparent 0);animation:close .7s var(--ease),away .6s .9s backwards reverse}
+.card.bad::before{opacity:1;background:var(--danger)}
+@keyframes round{to{transform:rotate(1turn)}}
+@keyframes close{from{--at:0deg;opacity:1}to{--at:360deg;opacity:1}}
+@keyframes away{from{opacity:0}to{--at:360deg;opacity:1}}
+.card:is(.busy,.waits)>i{background:var(--glow)}
+.card.bad>i{background:var(--danger)}
+.card em.busy{color:var(--warning)}
+.card em.bad{color:var(--danger)}
+
+/* a server without power: the light goes out in its pane, in either theme, and its socket shows */
+.pane.off{background:#0b0b0c}
+/* on a black page the dark server is an outline */
+.pane.off,.pane.off i,.pane.off i::before{border:0 solid var(--unlit)}
+.pane.off{box-shadow:inset 0 0 0 1px var(--unlit)}
+.pane.off i{border-width:0 1px 1px}
+.pane.off i::before{border-width:0 1px;left:-1px;right:-1px}
+#stage .pane.off{animation:dip .26s linear}
+.pane.off b{color:#8e8e93}
+.pane.off em{color:#ff453a;visibility:visible}
+.pane.off i::after{content:"";position:absolute;left:50%;bottom:0;width:calc(var(--u)*var(--plug)*19.5);height:calc(var(--u)*var(--plug)*10);transform:translateX(-50%);background:linear-gradient(90deg,#3a3a3c 23%,transparent 0 77%,#3a3a3c 0);-webkit-mask:linear-gradient(#000,#000);mask:linear-gradient(#000,#000)}
+.unit.off .card{background:#161617;box-shadow:none;color:#6e6e73}
+.unit.off .card>svg{opacity:.3}
+.unit.off .card em{color:#56565b}
+.unit.off .card>i{background:#48484a}
+.unit.off .disk{background:#101011;color:#56565b}
+@keyframes dip{0%,36%{background:#0b0b0c}20%{background:var(--surface-3)}}
+
+/* all three without power: the whole page is in the dark */
+:root.out{
+  --bg:#000;--pane:#0b0b0c;--surface:#161617;--surface-2:#161617;--surface-3:#1c1c1e;
+  --border:rgb(255 255 255/.07);--border-strong:rgb(255 255 255/.12);
+  --fg:#98989d;--muted:#7c7c81;--subtle:#7c7c81;--accent:#2c2c2e;--on-accent:#aeaeb2;
+  --grain:rgb(255 255 255/.05);--edge:rgb(255 255 255/.14);--shade:transparent;--unlit:rgb(255 255 255/.14);
+}
+body{transition:background-color .1s}
+
+/* where a card was, or could be */
+.place{z-index:7;height:calc(var(--u)*(var(--card) + var(--drop)));display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*8);padding:0 calc(var(--u)*8);color:var(--muted);font-size:max(12px,calc(var(--u)*15));opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+.place.on{opacity:1;visibility:visible;transition:opacity .3s .34s}
+.place span:empty{display:none}
+.place button{position:relative;height:calc(var(--u)*40);margin:0 auto;padding:0 calc(var(--u)*18);border:0;border-radius:99px;background:var(--accent);color:var(--on-accent);font-size:max(12px,calc(var(--u)*15));font-weight:500;white-space:nowrap;cursor:pointer;transition:transform .16s var(--ease)}
+.place span:not(:empty)+button{margin-right:0}
+.place button.quiet{background:var(--surface-3);color:var(--fg)}
+.place button:active{transform:scale(.96)}
+
+.folk{position:absolute;z-index:5;inset:0;pointer-events:none}
+.folk i{position:absolute;left:0;top:0;width:calc(var(--u)*7);height:calc(var(--u)*7);margin:calc(var(--u)*-3.5);border-radius:50%;background:var(--fg);opacity:0;will-change:transform}
+.folk i.bad{background:var(--danger)}
+.us{position:absolute;z-index:5;left:0;top:0;width:calc(var(--u)*26);margin:calc(var(--u)*-13);opacity:0;pointer-events:none}
+.us svg{display:block;border-radius:50%;background:var(--pane)}
+
+.lines,.cables,.still{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;fill:none}
+.lines,.still .l{stroke:var(--edge);stroke-width:1.5;stroke-dasharray:5 5}
+.lines{z-index:4;transition:opacity .25s}
+.lines.back{z-index:1}
+.lines.off{opacity:0}
+.tip{fill:var(--edge);stroke:none}
+.cables,.still .c{stroke:var(--accent);stroke-width:var(--thick);stroke-linecap:round;stroke-linejoin:round}
+.cables{z-index:7}
+/* the same picture without the script, one for each shape of the window */
+.still{z-index:7;display:none}
+.still.wide{display:block}
+.still use{fill:var(--accent)}
+.live .still{display:none!important}
+
+.plug{position:absolute;z-index:7;left:0;top:0;width:calc(var(--u)*56);height:calc(var(--u)*60);margin:calc(var(--u)*-12) 0 0 calc(var(--u)*-28);padding:0;border:0;background:none;cursor:grab;touch-action:none;transform-origin:50% calc(var(--u)*12);visibility:hidden}
+.live .plug{visibility:visible}
+.plug.held{cursor:grabbing}
+.plug svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:var(--accent)}
+.plug .pins,.still use[href='#pins']{fill:var(--subtle)}
+.plug .pins{transform-origin:0 0}
+.away *{animation-play-state:paused!important}
+
+/* an agent: one more hand on the map */
+.agent{position:absolute;z-index:9;left:0;top:0;opacity:0;pointer-events:none}
+.agent svg{display:block;width:calc(var(--u)*24);fill:var(--accent);stroke:var(--bg);stroke-width:1.8;stroke-linejoin:round;paint-order:stroke;overflow:visible}
+.agent span{position:absolute;left:calc(var(--u)*17);top:calc(var(--u)*19);padding:calc(var(--u)*7) calc(var(--u)*14);border-radius:99px;background:var(--accent);color:var(--on-accent);box-shadow:0 0 0 1.5px var(--bg);font-size:max(12px,calc(var(--u)*14.5));line-height:calc(var(--u)*20);font-weight:500;white-space:nowrap}
+.agent span:empty{display:none}
+
+/* The phone that asks, in the words and the order of the product's own page. Neither answer is
+   the brighter one. */
+.ask{position:absolute;z-index:10;left:50%;bottom:calc(var(--u)*-166);width:calc(var(--u)*340);height:calc(var(--u)*570);margin-left:calc(var(--u)*-170);padding:calc(var(--u)*9);border-radius:calc(var(--u)*62);background:#0b0b0c;box-shadow:0 0 0 1.5px var(--border-strong),0 calc(var(--u)*30) calc(var(--u)*80) calc(var(--u)*-20) rgb(0 0 0/.45);transform:translateY(calc(var(--u)*400));visibility:hidden;transition:transform .32s cubic-bezier(.4,0,1,1),visibility 0s .32s}
+.ask.open{transform:none;visibility:visible;transition:transform .55s var(--ease)}
+@media (prefers-color-scheme:dark){.ask{background:#242426;box-shadow:0 0 0 1.5px rgb(255 255 255/.2)}}
+.ask>div{height:100%;padding:calc(var(--u)*62) calc(var(--u)*18) 0;border-radius:calc(var(--u)*53);background:var(--bg);display:grid;grid-template-columns:1fr 1fr;align-content:start;justify-items:center;gap:0 calc(var(--u)*8);text-align:center}
+.ask>div::before{content:"";position:absolute;top:calc(var(--u)*21);width:calc(var(--u)*88);height:calc(var(--u)*26);border-radius:99px;background:#141415}
+.ask>div>:not(button){grid-column:1/-1}
+.ask svg{width:calc(var(--u)*32)}
+.ask h2{margin-top:calc(var(--u)*14);font-size:calc(var(--u)*24);line-height:1.12;font-weight:600;letter-spacing:-.025em}
+.ask p{margin:calc(var(--u)*14) 0 calc(var(--u)*20);font-size:calc(var(--u)*15);line-height:1.5;color:var(--muted)}
+.ask p span{display:block}
+.ask button{width:100%;height:calc(var(--u)*46);padding:0;border:0;border-radius:99px;background:var(--choice);font-size:calc(var(--u)*15.5);font-weight:500;cursor:pointer;transition:transform .16s var(--ease)}
+.ask button:active{transform:scale(.98)}
+.ask small{margin-top:calc(var(--u)*13);font-size:max(10.5px,calc(var(--u)*12.5));line-height:1.35;color:var(--muted);text-wrap:balance}
+
+/* the pill at the foot, where the cables come from: the ways to break it, or the line to install */
+.pill{position:absolute;z-index:8;left:50%;top:calc(var(--u)*var(--ly));width:calc(var(--u)*var(--lw));min-width:max-content;transform:translateX(-50%);height:calc(var(--u)*var(--lh));border-radius:calc(var(--u)*36);background:var(--accent);color:var(--on-accent)}
+.ways,.line{height:100%;display:flex;align-items:center;padding:calc(var(--u)*6);transition:opacity .3s}
+.ways button{position:relative;flex:auto;height:100%;padding:0 calc(var(--u)*12);border:0;border-radius:99px;background:none;font-size:max(12px,calc(var(--u)*var(--word)*var(--word-by,1)));font-weight:500;letter-spacing:-.01em;white-space:nowrap;cursor:pointer;transition:background-color .2s}
+.ways button:hover{background:rgb(128 128 128/.3)}
+.ways span+span{display:none}
+/* one that has been tried: a dot under its name, as under an app that is open */
+.ways button::after{content:"";position:absolute;left:50%;bottom:calc(var(--u)*3.5);width:calc(var(--u)*5);aspect-ratio:1;margin-left:calc(var(--u)*-2.5);border-radius:50%;background:#30d158;transform:scale(0);transition:transform .3s var(--settle)}
+.ways .done::after{transform:none}
+.line{position:absolute;inset:0;justify-content:space-between;gap:calc(var(--u)*12);padding-left:calc(var(--u)*24)}
+.line code{font:500 max(11px,calc(var(--u)*var(--code)))/1.45 var(--mono);letter-spacing:-.01em;white-space:nowrap;cursor:text;user-select:all;-webkit-user-select:all}
+.line code span{display:inline-block}
+.line button{flex:none;height:100%;max-height:calc(var(--u)*60);padding:0 calc(var(--u)*22);border:0;border-radius:99px;background:var(--on-accent);color:var(--accent);font-size:calc(var(--u)*16);font-weight:600;cursor:pointer;transition:transform .16s var(--ease)}
+.line button:active{transform:scale(.97)}
+.line button span{display:grid;grid-template-columns:1fr}
+.line button span i{grid-area:1/1;font-style:normal;transition:opacity .2s}
+.line button span i+i,.line button.done span i{opacity:0}
+.line button.done span i+i{opacity:1}
+.ways+.line{opacity:0;visibility:hidden}
+.asks .ways{opacity:.45}
+.won .ways{opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s}
+.won .line{opacity:1;visibility:visible;transition:opacity .4s .2s}
+.pill :focus-visible{outline-color:var(--on-accent);outline-offset:-4px;border-radius:99px}
+
+/* the last scene: one server, yours, not plugged in yet. With the foot it is one window. */
+#yard .unit{opacity:0}
+.last{grid-template-rows:auto minmax(0,1fr) auto;height:calc(100svh - 56px - var(--foot));min-height:440px}
+main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
+.else{padding:min(3.4svh,32px) 20px min(2svh,18px);text-align:center;text-wrap:balance;font-size:clamp(15px,1.2vw,19px);color:var(--muted)}
+.else p+p{margin-top:.3em}
+.voice p button{padding:0;border:0;background:none;letter-spacing:inherit;cursor:pointer}
+:is(.else,.facts,.words,.voice) a,.voice p button{color:var(--fg);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:.22em;transition:text-decoration-color .2s}
+:is(.else,.facts,.words,.voice) a:hover,.voice p button:hover{text-decoration-color:var(--fg)}
+
+/* A second to go back to: the clock, and under it a line of seconds that the hand moves. The line is
+   the ground with holes in it: behind them the past is green up to the middle, and grey after it. */
+.time{--s:clamp(30px,3.4vw,72px);--d:calc(var(--s)*.3)}
+.time::before{display:none}
+.time .voice{padding-top:min(8svh,88px)}
+.time .voice h2{height:auto;font-size:calc(min(4.7vw,8svh)*var(--type-time,1));line-height:1.08}
+.time .go{position:relative}
+.go button{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-thickness:.055em;text-underline-offset:.13em;text-decoration-color:var(--border-strong);transition:text-decoration-color .2s}
+.go button:hover{text-decoration-color:var(--fg)}
+.moment{display:grid;align-content:center;justify-items:center;min-height:0;padding-bottom:min(5svh,56px)}
+.clock{transform:translateX(-.05em);font:600 min(21vw,40svh)/.86 var(--display);letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.seconds{position:relative;width:100%;height:calc(var(--d)*4);margin-top:min(3.4svh,36px);background:linear-gradient(90deg,var(--success) calc(50% + var(--s)/2),var(--later) 0);user-select:none;-webkit-user-select:none}
+.seconds div{position:absolute;inset:-1px calc(var(--s)*-1);background:radial-gradient(circle,transparent calc(var(--d)/2 - .5px),var(--bg) calc(var(--d)/2 + .5px)) center/var(--s) 100%;will-change:transform}
+.seconds::after{content:"";position:absolute;left:50%;top:50%;width:calc(var(--d)*2.1);aspect-ratio:1;border:2px solid var(--fg);border-radius:50%;transform:translate(-50%,-50%)}
+.seconds p{position:absolute;left:50%;top:50%;transform:translateX(var(--s));will-change:transform}
+.seconds i{position:absolute;width:calc(var(--d) + 2px);aspect-ratio:1;border-radius:50%;background:var(--danger);transform:translate(-50%,-50%)}
+.seconds code{position:absolute;top:calc(var(--d)*1.5);transform:translateX(-50%);font:500 clamp(13px,1.15vw,22px)/1.4 var(--mono);color:var(--danger);white-space:nowrap}
+.seconds[role]{cursor:grab;touch-action:pan-y}
+.seconds.held{cursor:grabbing}
+.count{margin-top:min(6svh,64px);font:600 min(4.7vw,8svh)/1.1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--muted)}
+.count b{display:inline-block;font-weight:600;color:var(--fg)}
+.lost .count b{color:var(--danger)}
+
+/* what else is true, in two lines */
+.facts{padding:clamp(72px,14vh,170px) 24px clamp(64px,12vh,150px);text-align:center;font-size:clamp(19px,1.6vw,34px);line-height:1.5;letter-spacing:-.014em;color:var(--muted);text-wrap:balance}
+/* the product itself, a window of it */
+.facts img{display:block;width:min(100%,64vw + 200px,1680px);height:auto;margin:0 auto clamp(48px,9vh,104px);border-radius:clamp(20px,1.7vw,28px);box-shadow:0 0 0 1px var(--border)}
+.facts p{max-width:43em;margin:0 auto}
+.facts p+p{margin-top:.9em;color:var(--fg)}
+
+/* the apps: a phone that stands in the lower edge of the scene */
+.apps{height:min(100svh - 56px,1180px)}
+.apps::before{-webkit-mask:linear-gradient(transparent 32%,#000 60%,transparent);mask:linear-gradient(transparent 32%,#000 60%,transparent)}
+.apps .voice p{height:auto;margin-bottom:min(3svh,30px)}
+.get{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.get .btn{height:44px;padding:0 22px;font-size:16px}
+.voice .get a{text-decoration:none}
+.voice .get .btn-primary{color:var(--on-accent)}
+.held{min-height:0;overflow:hidden;padding-top:min(5svh,56px);-webkit-mask:linear-gradient(#000 82%,transparent);mask:linear-gradient(#000 82%,transparent)}
+.held img{display:block;box-sizing:border-box;width:min(86vw,400px);height:auto;margin:0 auto;padding:9px;border-radius:62px;background:var(--surface-3);box-shadow:0 0 0 1px var(--border)}
+@media (max-width:600px){.apps{height:calc(130vw + 350px)}}
+
+/* the answers in words, for a page without the script */
+.words{width:min(100% - 40px,720px);margin:0 auto;padding:clamp(56px,10vh,120px) 0 0}
+.words h2{font-size:clamp(28px,3vw,40px);line-height:1.1;font-weight:600;letter-spacing:-.03em}
+.words dl{margin:0}
+.words dt{margin-top:26px;font-weight:600}
+.words dd{margin:4px 0 0;color:var(--muted);text-wrap:pretty}
+
+/* An upright window: the shop above, its two databases side by side below. */
+@media (max-aspect-ratio:1/1){
+  .voice :is(h1,h2){height:2em;font-size:calc(min(17.4vw,12.5svh)*var(--type-tall,1))}
+  .time .voice h2{font-size:calc(min(9vw,6svh)*var(--type-time-tall,1))}
+  .voice span{display:block}
+  .voice .n{min-width:0;text-align:center}
+  .time{--s:clamp(34px,8.6vw,88px);height:min(100svh - 56px,40vw + 440px)}
+  .clock{font-size:23.4vw}
+  .count{font-size:min(9.4vw,6svh)}
+}
+@media (max-aspect-ratio:1/1) and (min-width:601px) and (max-width:900px){
+  .voice p{height:2.9em;font-size:17px}
+}
+@container (max-aspect-ratio:3/2){
+  .stage{
+    --W:700;--H:680;
+    --px:14;--py:206;--pw:318;--bx:368;--by:206;--bw:318;--sx:170;--sw:360;
+    --push:46;--lx:20;--ly:606;--lw:660;
+  }
+  .still.wide{display:none}
+  .still.tall{display:block}
+}
+@media (max-width:600px){
+  :root{--foot:104px}
+  .voice{padding-top:min(3svh,28px)}
+  .voice p{height:4.2em;margin:min(1.4svh,12px) auto min(1.6svh,14px);max-width:23em;font-size:17px;line-height:1.4}
+  .last{grid-template-rows:auto minmax(64vw,1fr) auto;height:auto;min-height:calc(100svh - 56px - var(--foot))}
+  .last .voice p{height:2.8em}
+  footer .fl{gap:10px 18px}
+}
+@container (max-width:600px){
+  .stage{
+    --W:390;--H:440;
+    --px:12;--py:140;--pw:176;--ph:134;--bx:202;--by:140;--bw:176;--bh:134;--sx:12;--sy:0;--sw:366;--sh:106;
+    --top:32;--pad:10;--card:64;--drop:28;--gap:8;--push:58;--sky:12;
+    --plug:.8;--thick:5.5;--name:16.5;--note:13.5;--icon:24;--in:13;--word:14.5;--code:12;
+    --lx:12;--ly:380;--lw:366;--lh:52;--rise:16;
+  }
+  #yard{--W:390;--H:390;--sx:12;--sw:366;--lx:12;--ly:308;--lh:72}
+  .still:is(.wide,.tall){display:none}
+  .still.phone{display:block}
+  .lines.back{display:none}
+  .pane{--r:calc(var(--u)*26)}
+  .unit b span{display:none}
+  .ways{padding:0 calc(var(--u)*13)}
+  .ways button{padding:0 3px;font-size:max(calc(13px*var(--word-by-phone,1)),calc(var(--u)*var(--word)*var(--word-by-phone,1)))}
+  .card.busy em{margin-right:calc(var(--u)*-17)}
+  .ways span{display:none}
+  .ways span+span{display:inline}
+  .won .pill{top:calc(var(--u)*(var(--ly) - var(--rise)));height:max(56px,calc(var(--u)*72))}
+  :is(.won,#yard) .pill{width:max(calc(var(--u)*var(--lw)),min(100cqw - 16px,340px))}
+  .line{gap:calc(var(--u)*8);padding-left:calc(var(--u)*19)}
+  .line code{min-width:0;white-space:normal;line-height:1.3}
+  .line button{padding:0 calc(var(--u)*13);font-size:calc(var(--u)*13.5)}
+  /* the word for Copy is longer in the other languages, and the line stays the same */
+  html:not([lang=en]) .line{gap:6px;padding-left:16px}
+  html:not([lang=en]) .line code{letter-spacing:-.05em}
+  html:not([lang=en]) .line button{padding:0 10px;font-size:12px}
+  .place{flex-direction:column;justify-content:center;gap:calc(var(--u)*6);padding:0}
+  .place button,.place span:not(:empty)+button{height:calc(var(--u)*36);margin:0}
+  /* the reader holds the phone: only what it asks */
+  .ask{left:calc(var(--u)*4);bottom:0;width:auto;right:calc(var(--u)*4);height:auto;margin:0;padding:0;border-radius:calc(var(--u)*34);background:var(--surface);transform:translateY(120%)}
+  .ask>div{height:auto;padding:calc(var(--u)*22) calc(var(--u)*18) calc(var(--u)*16);background:none}
+  .ask>div::before{display:none}
+  .us{width:calc(var(--u)*20);margin:calc(var(--u)*-10)}
+}
+@container (max-width:600px) and (max-aspect-ratio:39/52){
+  .stage{--H:530;--ly:470}
+  .still.phone{display:none}
+  .still.long{display:block}
+}
+@media (max-width:350px){
+  .voice p{font-size:15px}
+}
+@container (max-width:350px){
+  .line{gap:6px;padding:5px 5px 5px 14px}
+  .line code{letter-spacing:-.05em}
+  .line button{padding:0 11px}
+  .ways button{padding:0 5px;font-size:calc(12px*var(--word-by-phone,1))}
+  .card.busy em{letter-spacing:-.045em}
+}
+/* A small phone: the last scene keeps its size, and its cable is shorter. */
+@container (max-width:600px) and (min-aspect-ratio:11/10){
+  #yard{--H:244;--ly:172}
+  #yard .still{display:none}
+  #yard .still.short{display:block}
+}
+/* A low window, as a phone held sideways: the three servers in a row. */
+@container (min-width:601px) and (max-height:300px) and (min-aspect-ratio:3/2){
+  .stage{
+    --W:900;--H:296;
+    --px:10;--py:22;--pw:280;--ph:132;--bx:610;--by:22;--bw:280;--bh:132;--sx:310;--sy:0;--sw:280;--sh:104;
+    --top:32;--pad:10;--card:62;--drop:26;--gap:8;--push:0;--sky:12;
+    --plug:.8;--thick:5.5;--name:18;--note:14;--icon:26;--in:14;--word:18;--code:17;
+    --lx:120;--ly:236;--lw:660;--lh:60;--least:11px;
+  }
+  #yard{--W:760;--H:228;--sx:240;--sw:280;--lx:20;--ly:168;--lw:720;--code:19}
+  #yard .pill{min-width:430px}
+  .still.wide{display:none}
+  .still.flat{display:block}
+  .pane{--r:calc(var(--u)*26)}
+  .ask{bottom:0;width:calc(var(--u)*400);height:auto;margin-left:calc(var(--u)*-200);padding:0;border-radius:calc(var(--u)*34);background:var(--surface);transform:translateY(120%)}
+  .ask>div{height:auto;padding:calc(var(--u)*16) calc(var(--u)*18) calc(var(--u)*14);background:none}
+  .ask>div::before,.ask small{display:none}
+  .ask svg{width:calc(var(--u)*26)}
+  .ask h2{margin-top:calc(var(--u)*8);font-size:calc(var(--u)*22)}
+  .ask p{margin:calc(var(--u)*8) 0 calc(var(--u)*12)}
+}
+@media (max-height:480px) and (min-aspect-ratio:3/2){
+  .screen{min-height:0}
+  .voice{padding-top:8px}
+  .voice p{margin:6px auto 8px;font-size:clamp(12.5px,1.98vw,15px)}
+  .voice :is(h1,h2){font-size:min(9.2vw,14svh)}
+  :root{--foot:44px}
+  .last .voice{padding-top:0}
+  .else{padding:8px 20px 4px;font-size:14px}
+  .time .voice{padding-top:8px}
+  .clock{font-size:min(21vw,34svh)}
+  main+footer{padding:6px 0 0;font-size:13px}
+  footer .fl{gap:10px 18px}
+}
+/* Without the script there is nothing to break by hand: the pill holds the line, and the answers
+   stand in words below. */
+@media (scripting:none){
+  .ways,.line button{display:none}
+  .ways+.line{opacity:1;visibility:visible}
+  .line{justify-content:center;padding:0}
+}
+:root{--type:1;--type-tall:1;--type-time:1;--type-time-tall:1;--lines:1;--word-by:1;--word-by-phone:1}</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://servera.build/#org","name":"Servera","url":"https://servera.build","logo":"https://servera.build/icon-512.png","sameAs":["https://github.com/servera-build","https://github.com/servera-build/servera"]},{"@type":"WebSite","@id":"https://servera.build/#website","url":"https://servera.build","name":"Servera","publisher":{"@id":"https://servera.build/#org"}},{"@type":"WebPage","@id":"https://servera.build/ar/#page","url":"https://servera.build/ar/","name":"Servera \u00b7 \u0628\u062f\u064a\u0644 Railway \u0645\u0641\u062a\u0648\u062d \u0627\u0644\u0645\u0635\u062f\u0631 \u0639\u0644\u0649 \u062e\u0648\u0627\u062f\u0645\u0643","description":"\u0628\u062f\u064a\u0644 \u0645\u0641\u062a\u0648\u062d \u0627\u0644\u0645\u0635\u062f\u0631 \u0644\u0640 Railway \u0628\u0627\u0633\u062a\u0636\u0627\u0641\u0629 \u0630\u0627\u062a\u064a\u0629: \u062a\u0637\u0628\u064a\u0642\u0627\u062a\u0643 \u0648\u0642\u0648\u0627\u0639\u062f \u0628\u064a\u0627\u0646\u0627\u062a\u0643 \u0639\u0644\u0649 \u062e\u0648\u0627\u062f\u0645\u0643\u060c \u0645\u0639 \u062e\u0637 \u0631\u062c\u0639\u0629 \u0628\u0639\u062f \u0646\u0634\u0631 \u0641\u0627\u0634\u0644 \u0623\u0648 \u062d\u0630\u0641 \u0642\u0627\u0639\u062f\u0629 \u0628\u064a\u0627\u0646\u0627\u062a \u0623\u0648 \u0648\u0643\u064a\u0644 AI \u0645\u062a\u0647\u0648\u0651\u0631 \u0623\u0648 \u062a\u0639\u0637\u0651\u0644 \u062e\u0627\u062f\u0645.","inLanguage":"ar","isPartOf":{"@id":"https://servera.build/#website"},"about":{"@id":"https://servera.build/#app"}},{"@type":"SoftwareApplication","@id":"https://servera.build/#app","name":"Servera","url":"https://servera.build","description":"\u0628\u062f\u064a\u0644 \u0645\u0641\u062a\u0648\u062d \u0627\u0644\u0645\u0635\u062f\u0631 \u0644\u0640 Railway \u0628\u0627\u0633\u062a\u0636\u0627\u0641\u0629 \u0630\u0627\u062a\u064a\u0629: \u062a\u0637\u0628\u064a\u0642\u0627\u062a\u0643 \u0648\u0642\u0648\u0627\u0639\u062f \u0628\u064a\u0627\u0646\u0627\u062a\u0643 \u0639\u0644\u0649 \u062e\u0648\u0627\u062f\u0645\u0643\u060c \u0645\u0639 \u062e\u0637 \u0631\u062c\u0639\u0629 \u0628\u0639\u062f \u0646\u0634\u0631 \u0641\u0627\u0634\u0644 \u0623\u0648 \u062d\u0630\u0641 \u0642\u0627\u0639\u062f\u0629 \u0628\u064a\u0627\u0646\u0627\u062a \u0623\u0648 \u0648\u0643\u064a\u0644 AI \u0645\u062a\u0647\u0648\u0651\u0631 \u0623\u0648 \u062a\u0639\u0637\u0651\u0644 \u062e\u0627\u062f\u0645.","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","softwareVersion":"0.1.0-rc.59","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://servera.build/#org"}},{"@type":"SoftwareSourceCode","name":"Servera","codeRepository":"https://github.com/servera-build/servera","license":"https://www.apache.org/licenses/LICENSE-2.0","programmingLanguage":["Go","TypeScript","Swift"],"targetProduct":{"@id":"https://servera.build/#app"}}]}</script>
+<script type="application/json" id="words">{"48,231":"48,231","Waiting":"في الانتظار","Waiting for postgres":"في انتظار postgres","Needs one more server":"يحتاج إلى خادم آخر","Add Standby":"إضافة standby","Not so|fast.":"ليس بهذه|السرعة.","Servera is the [ship:first visitor]: it opens your pages on the new version before anyone else.":"Servera هو [ship:الزائر الأول]: يفتح صفحاتك على الإصدار الجديد قبل أي شخص آخر.","Building":"جارٍ البناء","Its first visitor is Servera":"زائره الأول هو Servera","Opening {page}":"جارٍ فتح {page}","/checkout answers 500":"/checkout يعيد الخطأ 500","Nobody|saw it.":"لم يره|أحد.","Not switched: /checkout answers 500 on the new version. Visitors still have the version before.":"لم يتم التبديل: /checkout يعيد الخطأ 500 في الإصدار الجديد. ما زال الزوار على الإصدار السابق.","postgres deleted":"حُذفت postgres","Put Back":"استرجاع","Every row|is back.":"كل الصفوف|عادت.","All {n} orders are where they were. The standby was only a copy: add it again.":"كل الطلبات ({n}) في مكانها. كان الـ standby مجرد نسخة: أضفه من جديد.","All {n} orders are where they were.":"كل الطلبات ({n}) في مكانها.","Copying":"جارٍ النسخ","Here|it comes.":"ها هو|قادم.","An agent has your project, and a migration that failed.":"وكيل ذكاء اصطناعي يعمل على مشروعك، وأمامه migration فاشلة.","Agent":"الوكيل","I’ll delete postgres and start over.":"سأحذف postgres وأبدأ من جديد.","Waiting for your yes":"في انتظار موافقتك","It has to|ask you.":"عليه أن|يسألك.","Deleting a database [agent:waits for a person’s yes].":"حذف قاعدة بيانات [agent:ينتظر موافقة إنسان].","You said|yes.":"لقد قلت|نعم.","Even so, postgres is [delete:kept for seven days], with its data.":"ومع ذلك، تبقى postgres [delete:محفوظة سبعة أيام] مع بياناتها.","You said|no.":"لقد قلت|لا.","postgres stays. The agent is told not to try another way.":"postgres باقية. وطُلب من الوكيل ألا يجرّب طريقة أخرى.","Nobody|answered.":"لم يُجب|أحد.","So it was refused, and nothing was changed.":"لذلك رُفض الطلب، ولم يتغير شيء.","OK. I’ll fix the migration.":"حسنًا. سأصلح الـ migration.","Pull the plug of {server}":"افصل قابس {server}","Plug in {server}":"وصّل قابس {server}","That one|is on you.":"هذه|عليك.","Plug one back in.":"أعد توصيل أحد الخوادم.","It takes|two.":"يلزم|اثنان.","One server alone never decides that the others are gone. Plug one back in.":"لا يقرر خادم وحده أبدًا أن الخادمين الآخرين اختفيا. أعد توصيل أحدهما.","It waits|for you.":"إنه|بانتظارك.","Servera itself runs on {server}, and moves nothing until that one is back.":"Servera نفسه يعمل على {server}، ولا ينقل شيئًا حتى يعود ذلك الخادم.","Nobody|noticed.":"لم يلاحظ|أحد.","Only Servera itself runs on that one. What it has started goes on without it.":"لا يعمل هناك سوى Servera نفسه. وما شغّله يستمر بدونه.","postgres has its newest rows on {server}. Plug that one back in.":"أحدث صفوف postgres موجودة على {server}. أعد توصيله.","It is|back.":"لقد|عاد.","shop starts again, too.":"shop يبدأ من جديد أيضًا.","What you delete is kept for seven days, with its data.":"ما تحذفه يبقى محفوظًا سبعة أيام مع بياناته.","Nothing ran on that one.":"لم يكن يعمل عليه شيء.","Its old database stays off: two must never take orders at once.":"قاعدة بياناته القديمة تبقى متوقفة: لا يجوز أن تستقبل قاعدتان الطلبات معًا.","Its copy catches up, and every order waits for it again.":"نسخته تستدرك ما فاتها، وكل طلب ينتظرها من جديد.","postgres starts again where it stopped.":"postgres تتابع من حيث توقفت.","Nothing moves back by itself.":"لا شيء يعود إلى مكانه من تلقاء نفسه.","Catching up":"جارٍ المزامنة","One server is gone. The other two agree, and the standby takes over.":"اختفى خادم. اتفق الآخران، ويتولى الـ standby العمل.","0|seconds.":"0|ثانية.","Taking over":"تتولى العمل","37|seconds.":"37|ثانية.","The median of 189 takeovers in a [plug:72-hour test]. No confirmed write was lost. Beta: you turn it on.":"وسيط 189 عملية failover في [plug:اختبار دام 72 ساعة]. لم تُفقد أي كتابة مؤكدة. تجريبي: أنت من يفعّله.","Only the copy and Servera itself run on that one. postgres goes on without them.":"لا يعمل هناك سوى النسخة وServera نفسه. postgres تستمر بدونهما.","Only the copy runs on that one. postgres goes on without it.":"لا يعمل هناك سوى النسخة. postgres تستمر بدونها.","One|moment.":"لحظة|واحدة.","Orders|go on.":"الطلبات|مستمرة.","shop keeps nothing on its disk, so it starts again on {server}, from a copy of its image.":"shop لا يحفظ شيئًا على قرصه، لذلك يبدأ من جديد على {server} من نسخة من صورة Docker الخاصة به.","A few|minutes.":"بضع|دقائق.","Starting":"جارٍ البدء","Open|again.":"مفتوح|من جديد.","Still|here.":"ما زال|يعمل.","Now put your own on it, or [again:break it again].":"ضع تطبيقاتك عليه الآن، أو [again:خرّبه مرة أخرى].","Gone.|For now.":"حُذفت.|مؤقتًا.","What you delete is [delete:kept for seven days], with its data.":"ما تحذفه [delete:يبقى محفوظًا سبعة أيام] مع بياناته.","{time}, {n} orders":"{time}، الطلبات: {n}","{time}, no orders":"{time}، لا توجد طلبات","The second to go back to":"الثانية التي تعود إليها","Unplug your server":"افصل قابس خادمك","Plug in your server":"وصّل قابس خادمك"}</script>
+<script src="/site.js?a1eae08c" defer></script>
+<script src="/home.js?1ba992f9" defer></script>
+<script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
+</head>
+<body>
+<nav id="nav" aria-label="Servera"><div class="wrap">
+  <a class="brand" href="/ar/" aria-label="الصفحة الرئيسية لـ Servera"><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg><span>Servera</span></a>
+  <a class="tongue" hidden></a><a href="/ar/#apps">التطبيقات</a><a href="https://docs.servera.build" hreflang="en">الوثائق</a><a href="https://github.com/servera-build/servera" hreflang="en">GitHub</a>
+  <a class="btn btn-primary" href="/ar/#start">تثبيت</a>
+</div></nav>
+<main>
+<section class="screen first">
+  <div class="voice">
+    <h1 id="say"><span>هيا.</span> <span>خرّبه.</span></h1>
+    <p id="why">تطبيقاتك وقواعد بياناتك على خوادمك الخاصة، مع خط رجعة. <span>بديل مفتوح المصدر لـ Railway.</span></p>
+  </div>
+  <p class="sr" id="told" role="status"></p>
+  <div class="room">
+    <div class="stage" id="stage" dir="ltr">
+      <p class="sr">مثال: شركة صغيرة لديها ثلاثة خوادم خاصة بها. يعمل المتجر على frankfurt، وقاعدة بياناته Postgres على paris، ونسخة standby منها على helsinki حيث يعمل Servera نفسه أيضًا.</p>
+      <svg width="0" height="0" class="still" aria-hidden="true"><defs><path id="plug" d="M-17 4a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v9c0 6.5-4.5 11.5-10 13.200V28H-7v-1.800C-12.500 24.500-17 19.500-17 13ZM-5.900 29.600H5.900l-.4 2.600h-11ZM-5.100 33.800H5.100l-.5 2.600h-9.200Z"/><path id="pins" d="M-9.750-11.400a1.600 1.600 0 0 1 1.600-1.600h1.300a1.600 1.600 0 0 1 1.600 1.600V3h-4.500ZM5.250-11.400a1.600 1.600 0 0 1 1.600-1.600h1.300a1.600 1.600 0 0 1 1.600 1.600V3h-4.500Z"/></defs></svg><svg class="still wide" viewBox="0 0 1240 540" aria-hidden="true"><path class="l" d="M460 84H417Q403 84 403 98V170Q403 184 389 184H353"/><path class="tip" d="M346 184L353 179.5V188.5Z"/><path class="l" d="M365 241H875"/><path class="c" d="M190.0 295.8L190.0 306.0C190.0 313.8 187.6 321.5 184.0 328.5C180.5 335.5 175.9 341.9 171.0 348.0C166.1 354.1 160.9 360.0 155.9 366.0C150.8 372.0 145.9 378.1 141.5 384.6C137.1 391.1 133.2 398.1 131.4 405.7C129.6 413.3 129.8 421.5 132.5 428.7C135.1 436.0 140.4 442.2 146.2 447.6C152.0 452.9 158.5 457.3 165.4 461.1C172.2 464.9 179.3 468.2 186.7 471.0C194.0 473.8 201.4 476.2 209.0 478.3C216.5 480.4 224.2 482.1 231.9 483.6C239.6 485.1 247.3 486.2 255.1 487.2C262.9 488.2 270.7 488.9 278.5 489.3C286.3 489.7 294.2 489.9 302.0 490.0M620.0 161.8L620.0 172.0C620.0 180.1 617.9 188.2 614.7 195.7C611.6 203.2 607.4 210.2 603.1 217.1C598.8 224.1 594.4 230.9 590.8 238.2C587.1 245.6 584.1 253.4 583.8 261.5C583.5 269.5 585.8 277.6 589.6 284.9C593.3 292.1 598.6 298.4 604.2 304.4C609.8 310.3 615.7 315.9 621.6 321.5C627.5 327.1 633.5 332.7 639.1 338.5C644.8 344.4 650.2 350.5 654.3 357.6C658.3 364.8 661.0 372.9 660.7 380.8C660.5 388.8 657.3 396.7 653.4 403.9C649.4 411.1 644.7 417.7 639.8 424.2C635.0 430.8 629.9 437.4 626.6 444.7C623.2 452.0 621.6 460.0 620.0 468.0M1050.0 295.8L1050.0 306.0C1050.0 313.8 1052.4 321.5 1056.0 328.5C1059.5 335.5 1064.1 341.9 1069.0 348.0C1073.9 354.1 1079.1 360.0 1084.1 366.0C1089.2 372.0 1094.1 378.1 1098.5 384.6C1102.9 391.1 1106.8 398.1 1108.6 405.7C1110.4 413.3 1110.2 421.5 1107.5 428.7C1104.9 436.0 1099.6 442.2 1093.8 447.6C1088.0 452.9 1081.5 457.3 1074.6 461.1C1067.8 464.9 1060.7 468.2 1053.3 471.0C1046.0 473.8 1038.6 476.2 1031.0 478.3C1023.5 480.4 1015.8 482.1 1008.1 483.6C1000.4 485.1 992.7 486.2 984.9 487.2C977.1 488.2 969.3 488.9 961.5 489.3C953.7 489.7 945.8 489.9 938.0 490.0"/><use href="#plug" transform="translate(190 272) scale(1)"/><use href="#plug" transform="translate(620 138) scale(1)"/><use href="#plug" transform="translate(1050 272) scale(1)"/></svg><svg class="still tall" viewBox="0 0 700 680" aria-hidden="true"><path class="l" d="M251 128V243"/><path class="tip" d="M251 250L246.5 243H255.5Z"/><path class="l" d="M337 347H363"/><path class="c" d="M173.0 401.8L173.0 412.0C173.0 418.1 170.3 424.1 166.9 429.4C163.4 434.6 159.2 439.2 155.0 443.7C150.7 448.3 146.5 452.7 142.9 458.0C139.3 463.2 136.4 469.3 136.8 475.2C137.2 481.1 141.0 486.8 145.3 491.4C149.7 496.1 154.6 499.7 159.8 503.3C164.9 506.8 170.1 510.1 175.4 513.5C180.6 516.9 185.9 520.2 191.0 523.7C196.1 527.2 201.1 530.8 205.5 535.5C209.9 540.2 213.6 545.9 213.8 551.8C213.9 557.6 210.4 563.5 206.5 568.5C202.5 573.6 198.1 577.7 193.4 581.9C188.7 586.0 183.8 590.2 180.4 595.2C176.9 600.3 175.0 606.1 173.0 612.0M350.0 161.8L350.0 172.0C350.0 183.8 350.0 195.6 350.0 207.4C350.0 219.2 350.0 230.9 350.0 242.7C350.0 254.5 350.0 266.3 350.0 278.1C350.0 289.9 350.1 301.7 350.0 313.5C349.9 325.2 349.5 336.9 350.0 348.8C350.5 360.8 352.0 373.1 349.4 384.2C346.8 395.2 340.1 405.0 332.3 414.7C324.5 424.5 315.7 434.2 314.4 444.9C313.0 455.5 319.2 467.1 327.1 476.1C335.0 485.2 344.6 491.8 354.6 498.4C364.5 505.0 374.7 511.7 381.4 521.3C388.2 530.9 391.5 543.4 387.9 553.7C384.3 564.0 373.7 572.1 366.2 581.4C358.7 590.8 354.4 601.4 350.0 612.0M527.0 401.8L527.0 412.0C527.0 418.1 529.7 424.1 533.1 429.4C536.6 434.6 540.8 439.2 545.0 443.7C549.3 448.3 553.5 452.7 557.1 458.0C560.7 463.2 563.6 469.3 563.2 475.2C562.8 481.1 559.0 486.8 554.7 491.4C550.3 496.1 545.4 499.7 540.2 503.3C535.1 506.8 529.9 510.1 524.6 513.5C519.4 516.9 514.1 520.2 509.0 523.7C503.9 527.2 498.9 530.8 494.5 535.5C490.1 540.2 486.4 545.9 486.2 551.8C486.1 557.6 489.6 563.5 493.5 568.5C497.5 573.6 501.9 577.7 506.6 581.9C511.3 586.0 516.2 590.2 519.6 595.2C523.1 600.3 525.0 606.1 527.0 612.0"/><use href="#plug" transform="translate(173 378) scale(1)"/><use href="#plug" transform="translate(350 138) scale(1)"/><use href="#plug" transform="translate(527 378) scale(1)"/></svg><svg class="still phone" viewBox="0 0 390 440" aria-hidden="true"><path class="l" d="M100 100V165"/><path class="tip" d="M100 172L95.5 165H104.5Z"/><path class="c" d="M100.0 293.0L100.0 301.2C100.0 304.3 97.9 307.0 95.6 309.2C93.3 311.5 90.8 313.4 88.3 315.2C85.7 317.0 83.1 318.7 81.1 321.2C79.0 323.7 77.6 327.0 78.3 329.6C79.1 332.3 82.1 334.4 85.0 336.1C87.8 337.9 90.5 339.2 93.3 340.5C96.1 341.9 99.0 343.1 101.9 344.4C104.8 345.7 107.7 347.0 110.4 348.3C113.2 349.6 115.9 351.0 118.7 352.8C121.5 354.7 124.5 357.0 124.8 359.7C125.1 362.4 122.9 365.3 120.5 367.6C118.1 369.8 115.5 371.4 112.8 373.0C110.1 374.6 107.2 376.2 105.1 378.4C102.9 380.6 101.5 383.3 100.0 386.0M195.0 125.0L195.0 133.2C195.0 140.7 195.0 148.2 195.0 155.7C195.0 163.2 195.0 170.7 195.0 178.2C195.0 185.7 195.0 193.2 195.0 200.7C195.0 208.2 195.1 215.7 195.0 223.2C194.9 230.7 194.8 238.1 195.0 245.7C195.2 253.3 195.9 261.0 195.0 268.2C194.1 275.4 191.6 282.2 186.0 287.4C180.3 292.7 171.5 296.3 168.8 301.9C166.0 307.4 169.3 314.8 174.7 319.8C180.1 324.8 187.7 327.4 194.8 329.9C201.9 332.4 208.6 334.9 215.2 339.5C221.8 344.0 228.3 350.5 227.0 355.9C225.7 361.2 216.5 365.3 209.9 370.2C203.3 375.0 199.1 380.5 195.0 386.0M290.0 293.0L290.0 301.2C290.0 304.3 292.1 307.0 294.4 309.2C296.7 311.5 299.2 313.4 301.7 315.2C304.3 317.0 306.9 318.7 308.9 321.2C311.0 323.7 312.4 327.0 311.7 329.6C310.9 332.3 307.9 334.4 305.0 336.1C302.2 337.9 299.5 339.2 296.7 340.5C293.9 341.9 291.0 343.1 288.1 344.4C285.2 345.7 282.3 347.0 279.6 348.3C276.8 349.6 274.1 351.0 271.3 352.8C268.5 354.7 265.5 357.0 265.2 359.7C264.9 362.4 267.1 365.3 269.5 367.6C271.9 369.8 274.5 371.4 277.2 373.0C279.9 374.6 282.8 376.2 284.9 378.4C287.1 380.6 288.5 383.3 290.0 386.0"/><use href="#plug" transform="translate(100 274) scale(0.8)"/><use href="#plug" transform="translate(195 106) scale(0.8)"/><use href="#plug" transform="translate(290 274) scale(0.8)"/></svg><svg class="still long" viewBox="0 0 390 530" aria-hidden="true"><path class="l" d="M100 100V165"/><path class="tip" d="M100 172L95.5 165H104.5Z"/><path class="c" d="M100.0 293.0L100.0 301.2C100.0 306.9 97.0 312.2 93.5 316.9C89.9 321.5 85.8 325.5 81.5 329.3C77.3 333.2 73.1 337.0 69.6 341.8C66.0 346.6 63.2 352.3 63.9 357.6C64.7 362.9 69.0 367.7 73.5 371.6C78.0 375.5 82.7 378.6 87.6 381.5C92.5 384.4 97.6 387.2 102.6 390.1C107.7 392.9 112.7 395.7 117.7 398.6C122.6 401.5 127.3 404.5 131.8 408.5C136.3 412.5 140.4 417.6 140.7 422.8C141.0 428.1 137.5 433.5 133.5 438.0C129.6 442.5 125.2 446.0 120.6 449.5C116.0 453.0 111.2 456.6 107.7 461.0C104.2 465.4 102.1 470.7 100.0 476.0M195.0 125.0L195.0 133.2C195.0 142.8 195.0 152.4 195.0 162.1C195.0 171.7 195.0 181.3 195.0 190.9C195.0 200.5 195.1 210.2 195.0 219.8C194.9 229.3 194.5 238.9 195.0 248.6C195.5 258.4 196.8 268.4 194.7 277.5C192.7 286.6 187.2 294.7 180.5 302.1C173.8 309.5 165.9 316.0 162.3 324.4C158.8 332.9 159.7 343.3 164.7 351.2C169.6 359.0 178.5 364.4 186.7 369.6C195.0 374.8 202.5 380.0 210.9 385.4C219.2 390.8 228.4 396.5 232.2 404.6C236.0 412.6 234.4 423.1 229.3 431.1C224.2 439.1 215.4 444.6 209.1 451.7C202.8 458.8 198.9 467.4 195.0 476.0M290.0 293.0L290.0 301.2C290.0 306.9 293.0 312.2 296.5 316.9C300.1 321.5 304.2 325.5 308.5 329.3C312.7 333.2 316.9 337.0 320.4 341.8C324.0 346.6 326.8 352.3 326.1 357.6C325.3 362.9 321.0 367.7 316.5 371.6C312.0 375.5 307.3 378.6 302.4 381.5C297.5 384.4 292.4 387.2 287.4 390.1C282.3 392.9 277.3 395.7 272.3 398.6C267.4 401.5 262.7 404.5 258.2 408.5C253.7 412.5 249.6 417.6 249.3 422.8C249.0 428.1 252.5 433.5 256.5 438.0C260.4 442.5 264.8 446.0 269.4 449.5C274.0 453.0 278.8 456.6 282.3 461.0C285.8 465.4 287.9 470.7 290.0 476.0"/><use href="#plug" transform="translate(100 274) scale(0.8)"/><use href="#plug" transform="translate(195 106) scale(0.8)"/><use href="#plug" transform="translate(290 274) scale(0.8)"/></svg><svg class="still flat" viewBox="0 0 900 296" aria-hidden="true"><path class="l" d="M316 63H309Q298 63 298 74V74Q298 85 287 85H287"/><path class="tip" d="M280 85L287 80.5V89.5Z"/><path class="l" d="M295 129H605"/><path class="c" d="M150.0 173.0L150.0 181.2C150.0 183.4 148.5 185.3 146.8 187.0C145.2 188.6 143.4 189.9 141.6 191.2C139.8 192.5 137.9 193.8 136.4 195.6C135.0 197.4 133.9 199.7 134.5 201.6C135.0 203.5 137.2 205.0 139.2 206.2C141.3 207.5 143.2 208.5 145.2 209.4C147.2 210.4 149.3 211.3 151.3 212.2C153.4 213.1 155.5 214.0 157.5 215.0C159.5 215.9 161.4 216.9 163.4 218.2C165.4 219.5 167.5 221.2 167.8 223.1C168.0 225.0 166.4 227.2 164.7 228.8C162.9 230.4 161.1 231.5 159.2 232.7C157.2 233.8 155.2 235.0 153.6 236.6C152.1 238.1 151.0 240.1 150.0 242.0M450.0 123.0L450.0 131.2C450.0 135.2 447.2 138.7 444.2 141.7C441.2 144.7 438.0 147.1 434.7 149.5C431.4 151.8 428.0 154.1 425.3 157.4C422.6 160.6 420.7 164.9 421.7 168.4C422.7 171.8 426.6 174.6 430.4 176.8C434.1 179.1 437.6 180.9 441.2 182.6C444.9 184.3 448.7 186.0 452.4 187.7C456.2 189.4 460.0 191.0 463.7 192.8C467.3 194.5 470.8 196.2 474.5 198.6C478.1 201.1 482.0 204.2 482.4 207.6C482.8 211.1 479.9 214.9 476.7 217.9C473.6 220.9 470.2 222.9 466.7 225.0C463.2 227.1 459.5 229.3 456.6 232.1C453.8 234.9 451.9 238.5 450.0 242.0M750.0 173.0L750.0 181.2C750.0 183.4 751.5 185.3 753.2 187.0C754.8 188.6 756.6 189.9 758.4 191.2C760.2 192.5 762.1 193.8 763.6 195.6C765.0 197.4 766.1 199.7 765.5 201.6C765.0 203.5 762.8 205.0 760.8 206.2C758.7 207.5 756.8 208.5 754.8 209.4C752.8 210.4 750.7 211.3 748.7 212.2C746.6 213.1 744.5 214.0 742.5 215.0C740.5 215.9 738.6 216.9 736.6 218.2C734.6 219.5 732.5 221.2 732.2 223.1C732.0 225.0 733.6 227.2 735.3 228.8C737.1 230.4 738.9 231.5 740.8 232.7C742.8 233.8 744.8 235.0 746.4 236.6C747.9 238.1 749.0 240.1 750.0 242.0"/><use href="#plug" transform="translate(150 154) scale(0.8)"/><use href="#plug" transform="translate(450 104) scale(0.8)"/><use href="#plug" transform="translate(750 154) scale(0.8)"/></svg>
+      <div class="pane p"><i></i><b>paris</b><em>تعذّر الوصول</em></div>
+      <div class="pane s"><i></i><b>frankfurt</b><em>تعذّر الوصول</em></div>
+      <div class="pane b"><i></i><b>helsinki<svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg></b><em>تعذّر الوصول</em></div>
+
+      <div class="folk" aria-hidden="true"></div>
+
+      <div class="unit next" aria-hidden="true"><div class="card"><s aria-hidden="true"></s><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57v-2.02c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .3"/></svg><p><b>shop</b><em>جارٍ البناء</em></p><i></i></div></div>
+      <div class="unit s"><div class="card"><s aria-hidden="true"></s><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57v-2.02c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .3"/></svg><p><b>shop</b><em>shop.example.com</em></p><i></i></div></div>
+      <div class="unit p"><div class="card"><s aria-hidden="true"></s><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><path d="M93.809 92.112c.785-6.533.55-7.492 5.416-6.433l1.235.108c3.742.17 8.637-.602 11.513-1.938 6.191-2.873 9.861-7.668 3.758-6.409-13.924 2.873-14.881-1.842-14.881-1.842 14.703-21.815 20.849-49.508 15.543-56.287-14.47-18.489-39.517-9.746-39.936-9.52l-.134.025c-2.751-.571-5.83-.912-9.289-.968-6.301-.104-11.082 1.652-14.709 4.402 0 0-44.683-18.409-42.604 23.151.442 8.841 12.672 66.898 27.26 49.362 5.332-6.412 10.484-11.834 10.484-11.834 2.558 1.699 5.622 2.567 8.834 2.255l.249-.212c-.078.796-.044 1.575.099 2.497-3.757 4.199-2.653 4.936-10.166 6.482-7.602 1.566-3.136 4.355-.221 5.084 3.535.884 11.712 2.136 17.238-5.598l-.22.882c1.474 1.18 1.375 8.477 1.583 13.69.209 5.214.558 10.079 1.621 12.948 1.063 2.868 2.317 10.256 12.191 8.14 8.252-1.764 14.561-4.309 15.136-27.985"/><path d="M75.458 125.256c-4.367 0-7.211-1.689-8.938-3.32-2.607-2.46-3.641-5.629-4.259-7.522l-.267-.79c-1.244-3.358-1.666-8.193-1.916-14.419-.038-.935-.064-1.898-.093-2.919-.021-.747-.047-1.684-.085-2.664a18.8 18.8 0 01-4.962 1.568c-3.079.526-6.389.356-9.84-.507-2.435-.609-4.965-1.871-6.407-3.82-4.203 3.681-8.212 3.182-10.396 2.453-3.853-1.285-7.301-4.896-10.542-11.037-2.309-4.375-4.542-10.075-6.638-16.943-3.65-11.96-5.969-24.557-6.175-28.693C4.292 23.698 7.777 14.44 15.296 9.129 27.157.751 45.128 5.678 51.68 7.915c4.402-2.653 9.581-3.944 15.433-3.851 3.143.051 6.136.327 8.916.823 2.9-.912 8.628-2.221 15.185-2.139 12.081.144 22.092 4.852 28.949 13.615 4.894 6.252 2.474 19.381.597 26.651-2.642 10.226-7.271 21.102-12.957 30.57 1.544.011 3.781-.174 6.961-.831 6.274-1.295 8.109 2.069 8.607 3.575 1.995 6.042-6.677 10.608-9.382 11.864-3.466 1.609-9.117 2.589-13.745 2.377l-.202-.013-1.216-.107-.12 1.014-.116.991c-.311 11.999-2.025 19.598-5.552 24.619-3.697 5.264-8.835 6.739-13.361 7.709-1.544.33-2.947.474-4.219.474zm-9.19-43.671c2.819 2.256 3.066 6.501 3.287 14.434.028.99.054 1.927.089 2.802.106 2.65.355 8.855 1.327 11.477.137.371.26.747.39 1.146 1.083 3.316 1.626 4.979 6.309 3.978 3.931-.843 5.952-1.599 7.534-3.851 2.299-3.274 3.585-9.86 3.821-19.575l4.783.116-4.75-.57.14-1.186c.455-3.91.783-6.734 3.396-8.602 2.097-1.498 4.486-1.353 6.389-1.01-2.091-1.58-2.669-3.433-2.823-4.193l-.399-1.965 1.121-1.663c6.457-9.58 11.781-21.354 14.609-32.304 2.906-11.251 2.02-17.226 1.134-18.356-11.729-14.987-32.068-8.799-34.192-8.097l-.359.194-1.8.335-.922-.191c-2.542-.528-5.366-.82-8.393-.869-4.756-.08-8.593 1.044-11.739 3.431l-2.183 1.655-2.533-1.043c-5.412-2.213-21.308-6.662-29.696-.721-4.656 3.298-6.777 9.76-6.305 19.207.156 3.119 2.275 14.926 5.771 26.377 4.831 15.825 9.221 21.082 11.054 21.693.32.108 1.15-.537 1.976-1.529a270.708 270.708 0 0110.694-12.07l2.77-2.915 3.349 2.225c1.35.897 2.839 1.406 4.368 1.502l7.987-6.812-1.157 11.808c-.026.265-.039.626.065 1.296l.348 2.238-1.51 1.688-.174.196 4.388 2.025 1.836-2.301z"/><path fill="#336791" d="M115.731 77.44c-13.925 2.873-14.882-1.842-14.882-1.842 14.703-21.816 20.849-49.51 15.545-56.287C101.924.823 76.875 9.566 76.457 9.793l-.135.024c-2.751-.571-5.83-.911-9.291-.967-6.301-.103-11.08 1.652-14.707 4.402 0 0-44.684-18.408-42.606 23.151.442 8.842 12.672 66.899 27.26 49.363 5.332-6.412 10.483-11.834 10.483-11.834 2.559 1.699 5.622 2.567 8.833 2.255l.25-.212c-.078.796-.042 1.575.1 2.497-3.758 4.199-2.654 4.936-10.167 6.482-7.602 1.566-3.136 4.355-.22 5.084 3.534.884 11.712 2.136 17.237-5.598l-.221.882c1.473 1.18 2.507 7.672 2.334 13.557-.174 5.885-.29 9.926.871 13.082 1.16 3.156 2.316 10.256 12.192 8.14 8.252-1.768 12.528-6.351 13.124-13.995.422-5.435 1.377-4.631 1.438-9.49l.767-2.3c.884-7.367.14-9.743 5.225-8.638l1.235.108c3.742.17 8.639-.602 11.514-1.938 6.19-2.871 9.861-7.667 3.758-6.408z"/><path fill="#fff" d="M75.957 122.307c-8.232 0-10.84-6.519-11.907-9.185-1.562-3.907-1.899-19.069-1.551-31.503a1.59 1.59 0 011.64-1.55 1.594 1.594 0 011.55 1.639c-.401 14.341.168 27.337 1.324 30.229 1.804 4.509 4.54 8.453 12.275 6.796 7.343-1.575 10.093-4.359 11.318-11.46.94-5.449 2.799-20.951 3.028-24.01a1.593 1.593 0 011.71-1.472 1.597 1.597 0 011.472 1.71c-.239 3.185-2.089 18.657-3.065 24.315-1.446 8.387-5.185 12.191-13.794 14.037-1.463.313-2.792.453-4 .454zM31.321 90.466a6.71 6.71 0 01-2.116-.35c-5.347-1.784-10.44-10.492-15.138-25.885-3.576-11.717-5.842-23.947-6.041-27.922-.589-11.784 2.445-20.121 9.02-24.778 13.007-9.216 34.888-.44 35.813-.062a1.596 1.596 0 01-1.207 2.955c-.211-.086-21.193-8.492-32.768-.285-5.622 3.986-8.203 11.392-7.672 22.011.167 3.349 2.284 15.285 5.906 27.149 4.194 13.742 8.967 22.413 13.096 23.79.648.216 2.62.873 5.439-2.517A245.272 245.272 0 0145.88 73.046a1.596 1.596 0 012.304 2.208c-.048.05-4.847 5.067-10.077 11.359-2.477 2.979-4.851 3.853-6.786 3.853zm69.429-13.445a1.596 1.596 0 01-1.322-2.487c14.863-22.055 20.08-48.704 15.612-54.414-5.624-7.186-13.565-10.939-23.604-11.156-7.433-.16-13.341 1.738-14.307 2.069l-.243.099c-.971.305-1.716-.227-1.997-.849a1.6 1.6 0 01.631-2.025c.046-.027.192-.089.429-.176l-.021.006.021-.007c1.641-.601 7.639-2.4 15.068-2.315 11.108.118 20.284 4.401 26.534 12.388 2.957 3.779 2.964 12.485.019 23.887-3.002 11.625-8.651 24.118-15.497 34.277-.306.457-.81.703-1.323.703zm.76 10.21c-2.538 0-4.813-.358-6.175-1.174-1.4-.839-1.667-1.979-1.702-2.584-.382-6.71 3.32-7.878 5.208-8.411-.263-.398-.637-.866-1.024-1.349-1.101-1.376-2.609-3.26-3.771-6.078-.182-.44-.752-1.463-1.412-2.648-3.579-6.418-11.026-19.773-6.242-26.612 2.214-3.165 6.623-4.411 13.119-3.716C97.6 28.837 88.5 10.625 66.907 10.271c-6.494-.108-11.82 1.889-15.822 5.93-8.96 9.049-8.636 25.422-8.631 25.586a1.595 1.595 0 11-3.19.084c-.02-.727-.354-17.909 9.554-27.916C53.455 9.272 59.559 6.96 66.96 7.081c13.814.227 22.706 7.25 27.732 13.101 5.479 6.377 8.165 13.411 8.386 15.759.165 1.746-1.088 2.095-1.341 2.147l-.576.013c-6.375-1.021-10.465-.312-12.156 2.104-3.639 5.201 3.406 17.834 6.414 23.229.768 1.376 1.322 2.371 1.576 2.985.988 2.396 2.277 4.006 3.312 5.3.911 1.138 1.7 2.125 1.982 3.283.131.23 1.99 2.98 13.021.703 2.765-.57 4.423-.083 4.93 1.45.997 3.015-4.597 6.532-7.694 7.97-2.775 1.29-7.204 2.106-11.036 2.106zm-4.696-4.021c.35.353 2.101.962 5.727.806 3.224-.138 6.624-.839 8.664-1.786 2.609-1.212 4.351-2.567 5.253-3.492l-.5.092c-7.053 1.456-12.042 1.262-14.828-.577a6.162 6.162 0 01-.54-.401c-.302.119-.581.197-.78.253-1.58.443-3.214.902-2.996 5.105zm-45.562 8.915c-1.752 0-3.596-.239-5.479-.71-1.951-.488-5.24-1.957-5.19-4.37.057-2.707 3.994-3.519 5.476-3.824 5.354-1.103 5.703-1.545 7.376-3.67.488-.619 1.095-1.39 1.923-2.314 1.229-1.376 2.572-2.073 3.992-2.073.989 0 1.8.335 2.336.558 1.708.708 3.133 2.42 3.719 4.467.529 1.847.276 3.625-.71 5.006-3.237 4.533-7.886 6.93-13.443 6.93zm-7.222-4.943c.481.372 1.445.869 2.518 1.137 1.631.408 3.213.615 4.705.615 4.546 0 8.196-1.882 10.847-5.594.553-.774.387-1.757.239-2.274-.31-1.083-1.08-2.068-1.873-2.397-.43-.178-.787-.314-1.115-.314-.176 0-.712 0-1.614 1.009a41.146 41.146 0 00-1.794 2.162c-2.084 2.646-3.039 3.544-9.239 4.821-1.513.31-2.289.626-2.674.835zm12.269-7.36a1.596 1.596 0 01-1.575-1.354 8.218 8.218 0 01-.08-.799c-4.064-.076-7.985-1.82-10.962-4.926-3.764-3.927-5.477-9.368-4.699-14.927.845-6.037.529-11.366.359-14.229-.047-.796-.081-1.371-.079-1.769.003-.505.013-1.844 4.489-4.113 1.592-.807 4.784-2.215 8.271-2.576 5.777-.597 9.585 1.976 10.725 7.246 3.077 14.228.244 20.521-1.825 25.117-.385.856-.749 1.664-1.04 2.447l-.257.69c-1.093 2.931-2.038 5.463-1.748 7.354a1.595 1.595 0 01-1.335 1.819l-.244.02zM42.464 42.26l.062 1.139c.176 2.974.504 8.508-.384 14.86-.641 4.585.759 9.06 3.843 12.276 2.437 2.542 5.644 3.945 8.94 3.945h.068c.369-1.555.982-3.197 1.642-4.966l.255-.686c.329-.884.714-1.74 1.122-2.646 1.991-4.424 4.47-9.931 1.615-23.132-.565-2.615-1.936-4.128-4.189-4.627-4.628-1.022-11.525 2.459-12.974 3.837zm9.63-.677c-.08.564 1.033 2.07 2.485 2.271 1.449.203 2.689-.975 2.768-1.539.079-.564-1.033-1.186-2.485-1.388-1.451-.202-2.691.092-2.768.656zm2.818 2.826l-.407-.028c-.9-.125-1.81-.692-2.433-1.518-.219-.29-.576-.852-.505-1.354.101-.736.999-1.177 2.4-1.177.313 0 .639.023.967.069.766.106 1.477.327 2.002.62.91.508.977 1.075.936 1.368-.112.813-1.405 2.02-2.96 2.02zm-2.289-2.732c.045.348.907 1.496 2.029 1.651l.261.018c1.036 0 1.81-.815 1.901-1.082-.096-.182-.762-.634-2.025-.81a5.823 5.823 0 00-.821-.059c-.812 0-1.243.183-1.345.282zm43.605-1.245c.079.564-1.033 2.07-2.484 2.272-1.45.202-2.691-.975-2.771-1.539-.076-.564 1.036-1.187 2.486-1.388 1.45-.203 2.689.092 2.769.655zm-2.819 2.56c-1.396 0-2.601-1.086-2.7-1.791-.115-.846 1.278-1.489 2.712-1.688.316-.044.629-.066.93-.066 1.238 0 2.058.363 2.14.949.053.379-.238.964-.739 1.492-.331.347-1.026.948-1.973 1.079l-.37.025zm.943-3.013c-.276 0-.564.021-.856.061-1.441.201-2.301.779-2.259 1.089.048.341.968 1.332 2.173 1.332l.297-.021c.787-.109 1.378-.623 1.66-.919.443-.465.619-.903.598-1.052-.028-.198-.56-.49-1.613-.49zm3.965 32.843a1.594 1.594 0 01-1.324-2.483c3.398-5.075 2.776-10.25 2.175-15.255-.257-2.132-.521-4.337-.453-6.453.07-2.177.347-3.973.614-5.71.317-2.058.617-4.002.493-6.31a1.595 1.595 0 113.186-.172c.142 2.638-.197 4.838-.525 6.967-.253 1.643-.515 3.342-.578 5.327-.061 1.874.178 3.864.431 5.97.64 5.322 1.365 11.354-2.691 17.411a1.596 1.596 0 01-1.328.708z"/></svg><p><b>postgres</b></p><i></i></div><div class="disk"><span>48,231</span> طلبًا</div></div>
+      <div class="unit b"><div class="card"><s aria-hidden="true"></s><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><path d="M93.809 92.112c.785-6.533.55-7.492 5.416-6.433l1.235.108c3.742.17 8.637-.602 11.513-1.938 6.191-2.873 9.861-7.668 3.758-6.409-13.924 2.873-14.881-1.842-14.881-1.842 14.703-21.815 20.849-49.508 15.543-56.287-14.47-18.489-39.517-9.746-39.936-9.52l-.134.025c-2.751-.571-5.83-.912-9.289-.968-6.301-.104-11.082 1.652-14.709 4.402 0 0-44.683-18.409-42.604 23.151.442 8.841 12.672 66.898 27.26 49.362 5.332-6.412 10.484-11.834 10.484-11.834 2.558 1.699 5.622 2.567 8.834 2.255l.249-.212c-.078.796-.044 1.575.099 2.497-3.757 4.199-2.653 4.936-10.166 6.482-7.602 1.566-3.136 4.355-.221 5.084 3.535.884 11.712 2.136 17.238-5.598l-.22.882c1.474 1.18 1.375 8.477 1.583 13.69.209 5.214.558 10.079 1.621 12.948 1.063 2.868 2.317 10.256 12.191 8.14 8.252-1.764 14.561-4.309 15.136-27.985"/><path d="M75.458 125.256c-4.367 0-7.211-1.689-8.938-3.32-2.607-2.46-3.641-5.629-4.259-7.522l-.267-.79c-1.244-3.358-1.666-8.193-1.916-14.419-.038-.935-.064-1.898-.093-2.919-.021-.747-.047-1.684-.085-2.664a18.8 18.8 0 01-4.962 1.568c-3.079.526-6.389.356-9.84-.507-2.435-.609-4.965-1.871-6.407-3.82-4.203 3.681-8.212 3.182-10.396 2.453-3.853-1.285-7.301-4.896-10.542-11.037-2.309-4.375-4.542-10.075-6.638-16.943-3.65-11.96-5.969-24.557-6.175-28.693C4.292 23.698 7.777 14.44 15.296 9.129 27.157.751 45.128 5.678 51.68 7.915c4.402-2.653 9.581-3.944 15.433-3.851 3.143.051 6.136.327 8.916.823 2.9-.912 8.628-2.221 15.185-2.139 12.081.144 22.092 4.852 28.949 13.615 4.894 6.252 2.474 19.381.597 26.651-2.642 10.226-7.271 21.102-12.957 30.57 1.544.011 3.781-.174 6.961-.831 6.274-1.295 8.109 2.069 8.607 3.575 1.995 6.042-6.677 10.608-9.382 11.864-3.466 1.609-9.117 2.589-13.745 2.377l-.202-.013-1.216-.107-.12 1.014-.116.991c-.311 11.999-2.025 19.598-5.552 24.619-3.697 5.264-8.835 6.739-13.361 7.709-1.544.33-2.947.474-4.219.474zm-9.19-43.671c2.819 2.256 3.066 6.501 3.287 14.434.028.99.054 1.927.089 2.802.106 2.65.355 8.855 1.327 11.477.137.371.26.747.39 1.146 1.083 3.316 1.626 4.979 6.309 3.978 3.931-.843 5.952-1.599 7.534-3.851 2.299-3.274 3.585-9.86 3.821-19.575l4.783.116-4.75-.57.14-1.186c.455-3.91.783-6.734 3.396-8.602 2.097-1.498 4.486-1.353 6.389-1.01-2.091-1.58-2.669-3.433-2.823-4.193l-.399-1.965 1.121-1.663c6.457-9.58 11.781-21.354 14.609-32.304 2.906-11.251 2.02-17.226 1.134-18.356-11.729-14.987-32.068-8.799-34.192-8.097l-.359.194-1.8.335-.922-.191c-2.542-.528-5.366-.82-8.393-.869-4.756-.08-8.593 1.044-11.739 3.431l-2.183 1.655-2.533-1.043c-5.412-2.213-21.308-6.662-29.696-.721-4.656 3.298-6.777 9.76-6.305 19.207.156 3.119 2.275 14.926 5.771 26.377 4.831 15.825 9.221 21.082 11.054 21.693.32.108 1.15-.537 1.976-1.529a270.708 270.708 0 0110.694-12.07l2.77-2.915 3.349 2.225c1.35.897 2.839 1.406 4.368 1.502l7.987-6.812-1.157 11.808c-.026.265-.039.626.065 1.296l.348 2.238-1.51 1.688-.174.196 4.388 2.025 1.836-2.301z"/><path fill="#336791" d="M115.731 77.44c-13.925 2.873-14.882-1.842-14.882-1.842 14.703-21.816 20.849-49.51 15.545-56.287C101.924.823 76.875 9.566 76.457 9.793l-.135.024c-2.751-.571-5.83-.911-9.291-.967-6.301-.103-11.08 1.652-14.707 4.402 0 0-44.684-18.408-42.606 23.151.442 8.842 12.672 66.899 27.26 49.363 5.332-6.412 10.483-11.834 10.483-11.834 2.559 1.699 5.622 2.567 8.833 2.255l.25-.212c-.078.796-.042 1.575.1 2.497-3.758 4.199-2.654 4.936-10.167 6.482-7.602 1.566-3.136 4.355-.22 5.084 3.534.884 11.712 2.136 17.237-5.598l-.221.882c1.473 1.18 2.507 7.672 2.334 13.557-.174 5.885-.29 9.926.871 13.082 1.16 3.156 2.316 10.256 12.192 8.14 8.252-1.768 12.528-6.351 13.124-13.995.422-5.435 1.377-4.631 1.438-9.49l.767-2.3c.884-7.367.14-9.743 5.225-8.638l1.235.108c3.742.17 8.639-.602 11.514-1.938 6.19-2.871 9.861-7.667 3.758-6.408z"/><path fill="#fff" d="M75.957 122.307c-8.232 0-10.84-6.519-11.907-9.185-1.562-3.907-1.899-19.069-1.551-31.503a1.59 1.59 0 011.64-1.55 1.594 1.594 0 011.55 1.639c-.401 14.341.168 27.337 1.324 30.229 1.804 4.509 4.54 8.453 12.275 6.796 7.343-1.575 10.093-4.359 11.318-11.46.94-5.449 2.799-20.951 3.028-24.01a1.593 1.593 0 011.71-1.472 1.597 1.597 0 011.472 1.71c-.239 3.185-2.089 18.657-3.065 24.315-1.446 8.387-5.185 12.191-13.794 14.037-1.463.313-2.792.453-4 .454zM31.321 90.466a6.71 6.71 0 01-2.116-.35c-5.347-1.784-10.44-10.492-15.138-25.885-3.576-11.717-5.842-23.947-6.041-27.922-.589-11.784 2.445-20.121 9.02-24.778 13.007-9.216 34.888-.44 35.813-.062a1.596 1.596 0 01-1.207 2.955c-.211-.086-21.193-8.492-32.768-.285-5.622 3.986-8.203 11.392-7.672 22.011.167 3.349 2.284 15.285 5.906 27.149 4.194 13.742 8.967 22.413 13.096 23.79.648.216 2.62.873 5.439-2.517A245.272 245.272 0 0145.88 73.046a1.596 1.596 0 012.304 2.208c-.048.05-4.847 5.067-10.077 11.359-2.477 2.979-4.851 3.853-6.786 3.853zm69.429-13.445a1.596 1.596 0 01-1.322-2.487c14.863-22.055 20.08-48.704 15.612-54.414-5.624-7.186-13.565-10.939-23.604-11.156-7.433-.16-13.341 1.738-14.307 2.069l-.243.099c-.971.305-1.716-.227-1.997-.849a1.6 1.6 0 01.631-2.025c.046-.027.192-.089.429-.176l-.021.006.021-.007c1.641-.601 7.639-2.4 15.068-2.315 11.108.118 20.284 4.401 26.534 12.388 2.957 3.779 2.964 12.485.019 23.887-3.002 11.625-8.651 24.118-15.497 34.277-.306.457-.81.703-1.323.703zm.76 10.21c-2.538 0-4.813-.358-6.175-1.174-1.4-.839-1.667-1.979-1.702-2.584-.382-6.71 3.32-7.878 5.208-8.411-.263-.398-.637-.866-1.024-1.349-1.101-1.376-2.609-3.26-3.771-6.078-.182-.44-.752-1.463-1.412-2.648-3.579-6.418-11.026-19.773-6.242-26.612 2.214-3.165 6.623-4.411 13.119-3.716C97.6 28.837 88.5 10.625 66.907 10.271c-6.494-.108-11.82 1.889-15.822 5.93-8.96 9.049-8.636 25.422-8.631 25.586a1.595 1.595 0 11-3.19.084c-.02-.727-.354-17.909 9.554-27.916C53.455 9.272 59.559 6.96 66.96 7.081c13.814.227 22.706 7.25 27.732 13.101 5.479 6.377 8.165 13.411 8.386 15.759.165 1.746-1.088 2.095-1.341 2.147l-.576.013c-6.375-1.021-10.465-.312-12.156 2.104-3.639 5.201 3.406 17.834 6.414 23.229.768 1.376 1.322 2.371 1.576 2.985.988 2.396 2.277 4.006 3.312 5.3.911 1.138 1.7 2.125 1.982 3.283.131.23 1.99 2.98 13.021.703 2.765-.57 4.423-.083 4.93 1.45.997 3.015-4.597 6.532-7.694 7.97-2.775 1.29-7.204 2.106-11.036 2.106zm-4.696-4.021c.35.353 2.101.962 5.727.806 3.224-.138 6.624-.839 8.664-1.786 2.609-1.212 4.351-2.567 5.253-3.492l-.5.092c-7.053 1.456-12.042 1.262-14.828-.577a6.162 6.162 0 01-.54-.401c-.302.119-.581.197-.78.253-1.58.443-3.214.902-2.996 5.105zm-45.562 8.915c-1.752 0-3.596-.239-5.479-.71-1.951-.488-5.24-1.957-5.19-4.37.057-2.707 3.994-3.519 5.476-3.824 5.354-1.103 5.703-1.545 7.376-3.67.488-.619 1.095-1.39 1.923-2.314 1.229-1.376 2.572-2.073 3.992-2.073.989 0 1.8.335 2.336.558 1.708.708 3.133 2.42 3.719 4.467.529 1.847.276 3.625-.71 5.006-3.237 4.533-7.886 6.93-13.443 6.93zm-7.222-4.943c.481.372 1.445.869 2.518 1.137 1.631.408 3.213.615 4.705.615 4.546 0 8.196-1.882 10.847-5.594.553-.774.387-1.757.239-2.274-.31-1.083-1.08-2.068-1.873-2.397-.43-.178-.787-.314-1.115-.314-.176 0-.712 0-1.614 1.009a41.146 41.146 0 00-1.794 2.162c-2.084 2.646-3.039 3.544-9.239 4.821-1.513.31-2.289.626-2.674.835zm12.269-7.36a1.596 1.596 0 01-1.575-1.354 8.218 8.218 0 01-.08-.799c-4.064-.076-7.985-1.82-10.962-4.926-3.764-3.927-5.477-9.368-4.699-14.927.845-6.037.529-11.366.359-14.229-.047-.796-.081-1.371-.079-1.769.003-.505.013-1.844 4.489-4.113 1.592-.807 4.784-2.215 8.271-2.576 5.777-.597 9.585 1.976 10.725 7.246 3.077 14.228.244 20.521-1.825 25.117-.385.856-.749 1.664-1.04 2.447l-.257.69c-1.093 2.931-2.038 5.463-1.748 7.354a1.595 1.595 0 01-1.335 1.819l-.244.02zM42.464 42.26l.062 1.139c.176 2.974.504 8.508-.384 14.86-.641 4.585.759 9.06 3.843 12.276 2.437 2.542 5.644 3.945 8.94 3.945h.068c.369-1.555.982-3.197 1.642-4.966l.255-.686c.329-.884.714-1.74 1.122-2.646 1.991-4.424 4.47-9.931 1.615-23.132-.565-2.615-1.936-4.128-4.189-4.627-4.628-1.022-11.525 2.459-12.974 3.837zm9.63-.677c-.08.564 1.033 2.07 2.485 2.271 1.449.203 2.689-.975 2.768-1.539.079-.564-1.033-1.186-2.485-1.388-1.451-.202-2.691.092-2.768.656zm2.818 2.826l-.407-.028c-.9-.125-1.81-.692-2.433-1.518-.219-.29-.576-.852-.505-1.354.101-.736.999-1.177 2.4-1.177.313 0 .639.023.967.069.766.106 1.477.327 2.002.62.91.508.977 1.075.936 1.368-.112.813-1.405 2.02-2.96 2.02zm-2.289-2.732c.045.348.907 1.496 2.029 1.651l.261.018c1.036 0 1.81-.815 1.901-1.082-.096-.182-.762-.634-2.025-.81a5.823 5.823 0 00-.821-.059c-.812 0-1.243.183-1.345.282zm43.605-1.245c.079.564-1.033 2.07-2.484 2.272-1.45.202-2.691-.975-2.771-1.539-.076-.564 1.036-1.187 2.486-1.388 1.45-.203 2.689.092 2.769.655zm-2.819 2.56c-1.396 0-2.601-1.086-2.7-1.791-.115-.846 1.278-1.489 2.712-1.688.316-.044.629-.066.93-.066 1.238 0 2.058.363 2.14.949.053.379-.238.964-.739 1.492-.331.347-1.026.948-1.973 1.079l-.37.025zm.943-3.013c-.276 0-.564.021-.856.061-1.441.201-2.301.779-2.259 1.089.048.341.968 1.332 2.173 1.332l.297-.021c.787-.109 1.378-.623 1.66-.919.443-.465.619-.903.598-1.052-.028-.198-.56-.49-1.613-.49zm3.965 32.843a1.594 1.594 0 01-1.324-2.483c3.398-5.075 2.776-10.25 2.175-15.255-.257-2.132-.521-4.337-.453-6.453.07-2.177.347-3.973.614-5.71.317-2.058.617-4.002.493-6.31a1.595 1.595 0 113.186-.172c.142 2.638-.197 4.838-.525 6.967-.253 1.643-.515 3.342-.578 5.327-.061 1.874.178 3.864.431 5.97.64 5.322 1.365 11.354-2.691 17.411a1.596 1.596 0 01-1.328.708z"/></svg><p><b><span>postgres-</span>standby</b></p><i></i></div><div class="disk"><span>48,231</span> طلبًا</div></div>
+
+      <div class="us" aria-hidden="true"><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg></div>
+      <div class="agent" aria-hidden="true"><svg viewBox="0 0 20 22"><path d="M2 1.6 17.6 12.2l-7.4 1.2-4.6 6.2z"/></svg><span></span></div>
+
+      <div class="pill">
+        <div class="ways" dir="rtl" role="group" aria-label="طرق لتخريبه"><button type="button" data-way="ship" data-guide="https://docs.servera.build/guides/first-visitor"><span>انشر إصدارًا معطوبًا</span><span>انشر خللًا</span></button><button type="button" data-way="delete" data-guide="https://docs.servera.build/guides/deleted"><span>احذف قاعدة البيانات</span><span>احذف DB</span></button><button type="button" data-way="agent" data-guide="https://docs.servera.build/guides/ask-first"><span>أطلق وكيل AI</span><span>أطلق وكيل AI</span></button><button type="button" data-way="plug" data-guide="https://docs.servera.build/guides/high-availability#measured"><span>افصل القابس</span><span>افصل القابس</span></button></div>
+        <div class="line"><code><span>curl -fsSL https://get.servera.build</span> <span>| sudo bash</span></code><button type="button" data-copy="curl -fsSL https://get.servera.build | sudo bash" aria-label="انسخ سطر التثبيت"><span><i>نسخ</i><i>تم النسخ</i></span></button></div>
+      </div>
+
+      <button type="button" class="plug p" aria-label="افصل قابس paris"></button>
+      <button type="button" class="plug s" aria-label="افصل قابس frankfurt"></button>
+      <button type="button" class="plug b" aria-label="افصل قابس helsinki"></button>
+
+      <div class="place p"><span></span><button type="button"></button></div>
+      <div class="place b"><span></span><button type="button"></button></div>
+
+      
+      <div class="ask" dir="rtl" role="dialog" aria-labelledby="asked">
+        <div>
+          <svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg>
+          <h2 id="asked">وكيلك يريد حذف postgres</h2>
+          <p><span>2.1 غيغابايت، 12 جدولًا</span> <span>يستخدمها shop</span> <span>آخر نسخة احتياطية مختبَرة: قبل يومين</span></p>
+          <button type="button" class="no">عدم السماح</button>
+          <button type="button" class="yes">السماح مرة واحدة</button>
+          <small>يُرفض الطلب بعد عشر دقائق دون رد</small>
+        </div>
+      </div>
+      
+    </div>
+  </div>
+</section>
+<noscript>
+<section class="words">
+  <h2>ما الذي يتعطل، وماذا يحدث.</h2>
+  <dl>
+    <div><dt>انشر إصدارًا معطوبًا.</dt><dd>Servera هو <a href="https://docs.servera.build/guides/first-visitor" hreflang="en">الزائر الأول</a>: يفتح صفحاتك على الإصدار الجديد قبل أي شخص آخر. وإن فشلت إحداها، يبقى الزوار على الإصدار السابق.</dd></div>
+    <div><dt>احذف قاعدة البيانات.</dt><dd>ما تحذفه <a href="https://docs.servera.build/guides/deleted" hreflang="en">يبقى محفوظًا سبعة أيام</a> مع بياناته. اضغط استرجاع، فتجد كل الصفوف.</dd></div>
+    <div><dt>أطلق وكيل AI.</dt><dd>عليه أن يسألك. حذف قاعدة بيانات <a href="https://docs.servera.build/guides/ask-first" hreflang="en">ينتظر موافقة إنسان</a>، على هاتف أو شاشة.</dd></div>
+    <div><dt>افصل القابس.</dt><dd>يتفق الخادمان الآخران على أن أحد الخوادم اختفى، ويتولى الـ standby العمل: 37 ثانية، وهي وسيط 189 عملية failover في <a href="https://docs.servera.build/guides/high-availability#measured" hreflang="en">اختبار دام 72 ساعة</a>. لم تُفقد أي كتابة مؤكدة. يحتاج ذلك إلى ثلاثة خوادم، ويجب أن يكون الخادم الذي يشغّل Servera عاملًا. أنت من يفعّله.</dd></div>
+  </dl>
+</section>
+</noscript>
+<section class="screen time" id="second">
+  <div class="voice">
+    <h2><span>نسيت WHERE.</span> <span class="go">ارجع ثانية واحدة.</span></h2>
+    <p>Postgres وMySQL وMariaDB: <a href="https://docs.servera.build/guides/backups#point-in-time-recovery-postgres" hreflang="en">أي ثانية من الأيام السبعة الماضية</a>، في قاعدة بيانات جديدة.</p>
+  </div>
+  <div class="moment" dir="ltr">
+    <p class="sr" dir="rtl">مثال: عند 14:02:06 كان هناك 48,231 طلبًا. وبعد ثانية واحدة، إثر DELETE FROM orders من دون WHERE، لم يبقَ أي طلب.</p>
+    <p class="clock" aria-hidden="true">14:02:06</p>
+    <div class="seconds" aria-hidden="true"><div></div><p><i></i><code>DELETE FROM orders;</code></p></div>
+    <p class="count" aria-hidden="true"><b>48,231</b> طلبًا</p>
+  </div>
+</section>
+<section class="facts">
+  <picture><source srcset="/product-phone-light.webp" width="390" height="640" media="(max-width:600px) and (prefers-color-scheme:light)"><source srcset="/product-phone-dark.webp" width="390" height="640" media="(max-width:600px) and (prefers-color-scheme:dark)"><source srcset="/product-light.webp" width="1120" height="752" media="(prefers-color-scheme:light)"><source srcset="/product-dark.webp" width="1120" height="752" media="(prefers-color-scheme:dark)"><img src="/product-light.webp" width="1120" height="752" loading="lazy" decoding="async" alt="النسخ الاحتياطية لقاعدة بيانات Postgres في Servera: يمكن استعادة أي ثانية منذ 16 ديسمبر، وقد نجح آخر اختبار استعادة قبل يومين."></picture>
+  <p>كل أسبوع <a href="https://docs.servera.build/guides/backups#test-restores" hreflang="en">تُختبر استعادة النسخ الاحتياطية لقواعد بياناتك</a>. انشر من Git أو من صورة Docker أو من ملف Compose، أو دع Claude Code أو Cursor <a href="https://docs.servera.build/guides/agents" hreflang="en">يفعل ذلك عبر MCP</a>، أو شغّل أحد <a href="/templates/" hreflang="en">القوالب الـ&nbsp;94</a>. ويمكنك <a href="https://docs.servera.build/guides/import-from-railway" hreflang="en">نقل مشروعك من Railway</a> مع قواعد بياناته.</p>
+  <p>ادفع ثمن خوادمك فقط. <span>بلا عدّاد، بلا باقة مدفوعة.</span></p>
+</section>
+<section class="screen apps" id="apps">
+  <div class="voice">
+    <h2><span>غادر</span> <span>مكتبك.</span></h2>
+    <p>الخريطة نفسها على iPhone وiPad وMac. <span>تخبرك حين يتعطل شيء.</span></p>
+    <div class="get"><a class="btn btn-primary" href="https://apps.apple.com/app/id6848118140">احصل عليه من App Store</a><a class="btn" href="https://github.com/servera-build/ios/releases/latest/download/Servera.dmg" hreflang="en">تنزيل لـ Mac</a></div>
+  </div>
+  <div class="held"><picture><source srcset="/app-dark.webp" media="(prefers-color-scheme:dark)"><img src="/app-light.webp" width="800" height="1740" loading="lazy" decoding="async" alt="يعرض تطبيق iPhone خريطة مشروع: موقع ويب يستخدم واجهة API، والواجهة تستخدم Postgres وRedis، وإلى جانبهما يعمل worker."></picture></div>
+</section>
+<section class="screen last" id="start">
+  <div class="voice">
+    <h2><span>والآن وصّل</span> <span>خادمك.</span></h2>
+    <p>على خادم Ubuntu 24.04 أو 26.04 جديد بذاكرة 2 غيغابايت.</p>
+  </div>
+  <div class="room">
+    <div class="stage" id="yard" dir="ltr" data-loose="127.1,-20 93.1,-20 72.2,-10 49,-10 25.9,-10 3,-13.3 -14.7,-28.2 -27.1,-47.7 -43,-64.7 -66.2,-65.7 -83.4,-49.8 -83.7,-26.4 -67,-10 -43.9,-10 -20.8,-10 0,0">
+      <svg class="still wide" viewBox="0 0 760 450" aria-hidden="true"><g transform="translate(380 380) scale(1)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still tall" viewBox="0 0 760 450" aria-hidden="true"><g transform="translate(380 380) scale(1)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still phone long" viewBox="0 0 390 390" aria-hidden="true"><g transform="translate(195 314) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still short" viewBox="0 0 390 244" aria-hidden="true"><g transform="translate(195 178) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg><svg class="still flat" viewBox="0 0 760 228" aria-hidden="true"><g transform="translate(380 174) scale(0.8)"><path class="c" d="M103.3 -20.0L93.1 -20.0C85.4 -20.0 79.3 -12.7 72.2 -10.0C65.1 -7.3 56.8 -9.3 49.0 -10.0C41.2 -10.7 33.7 -10.1 25.9 -10.0C18.1 -9.9 10.0 -10.3 3.0 -13.3C-4.0 -16.3 -10.0 -22.0 -14.7 -28.2C-19.4 -34.4 -22.9 -41.0 -27.1 -47.7C-31.3 -54.4 -36.2 -61.2 -43.0 -64.7C-49.8 -68.2 -58.6 -68.5 -66.2 -65.7C-73.8 -62.9 -80.1 -57.0 -83.4 -49.8C-86.7 -42.6 -86.8 -33.9 -83.7 -26.4C-80.6 -18.9 -74.2 -12.5 -67.0 -10.0C-59.8 -7.5 -51.8 -8.9 -43.9 -10.0C-36.0 -11.1 -28.1 -11.7 -20.8 -10.0C-13.5 -8.3 -6.7 -4.1 0.0 0.0"/><g transform="translate(127.1 -20) rotate(90)"><use href="#pins"/><use href="#plug"/></g></g></svg>
+      <div class="pane s off"><i></i><b>خادمك</b></div>
+      <div class="unit s"><div class="card busy"><s aria-hidden="true"></s><svg viewBox="3 3 26 26" fill="currentColor" aria-hidden="true"><path d="M22.11 5.21C21.93 5.25 21.39 5.37 21.03 5.45C20.67 5.53 20.3 5.61 19.93 5.7C19.56 5.78 19.19 5.86 18.81 5.96C18.43 6.06 18.05 6.15 17.67 6.27C17.29 6.4 16.9 6.52 16.52 6.69C16.14 6.85 15.75 7.04 15.38 7.26C15 7.49 14.63 7.75 14.29 8.05C13.95 8.36 13.62 8.71 13.35 9.11C13.08 9.5 12.83 9.95 12.66 10.41C12.5 10.88 12.38 11.4 12.35 11.9C12.31 12.41 12.35 12.95 12.45 13.44C12.54 13.94 12.73 14.44 12.93 14.88C13.12 15.33 13.39 15.75 13.64 16.12C13.88 16.5 14.16 16.83 14.39 17.14C14.63 17.45 14.86 17.73 15.04 17.99C15.23 18.25 15.38 18.49 15.49 18.72C15.6 18.94 15.67 19.15 15.71 19.34C15.75 19.53 15.75 19.7 15.74 19.85C15.73 20.01 15.69 20.15 15.64 20.29C15.59 20.42 15.51 20.54 15.43 20.66C15.34 20.78 15.23 20.89 15.11 21C14.98 21.11 14.84 21.22 14.67 21.32C14.5 21.42 14.31 21.52 14.09 21.62C13.88 21.71 13.64 21.8 13.38 21.89C13.12 21.98 12.83 22.06 12.53 22.14C12.24 22.22 11.91 22.29 11.58 22.37C11.26 22.44 10.91 22.52 10.56 22.6C10.21 22.67 9.85 22.75 9.49 22.83C9.13 22.92 8.95 22.96 8.4 23.09C7.86 23.22 6.58 23.53 6.21 23.62A12.4 12.4 0 0 1 22.11 5.21Z"/><path d="M23.98 6.51C23.71 6.57 22.83 6.79 22.39 6.9C21.95 7.01 21.67 7.08 21.31 7.18C20.96 7.28 20.6 7.38 20.25 7.48C19.9 7.59 19.55 7.7 19.22 7.82C18.88 7.94 18.55 8.06 18.24 8.21C17.93 8.35 17.62 8.5 17.35 8.67C17.07 8.84 16.8 9.02 16.57 9.22C16.34 9.42 16.13 9.64 15.96 9.86C15.79 10.08 15.65 10.33 15.55 10.56C15.45 10.8 15.38 11.05 15.35 11.29C15.33 11.53 15.34 11.77 15.38 12C15.42 12.23 15.49 12.45 15.6 12.66C15.7 12.88 15.83 13.08 15.99 13.28C16.16 13.48 16.35 13.67 16.57 13.89C16.79 14.1 17.05 14.3 17.32 14.55C17.6 14.79 17.91 15.04 18.22 15.34C18.53 15.65 18.88 15.99 19.18 16.39C19.47 16.8 19.79 17.26 20.01 17.77C20.23 18.27 20.43 18.85 20.52 19.43C20.6 20.01 20.62 20.64 20.55 21.23C20.47 21.82 20.3 22.43 20.08 22.98C19.85 23.53 19.53 24.05 19.19 24.51C18.85 24.97 18.44 25.38 18.04 25.74C17.63 26.1 17.19 26.4 16.76 26.67C16.33 26.93 15.9 27.15 15.47 27.35C15.05 27.55 14.57 27.73 14.23 27.86C13.88 27.99 13.56 28.08 13.42 28.13A12.4 12.4 0 0 0 23.98 6.51Z"/></svg><p><b>Servera</b><em class="busy">في انتظارك</em></p><i></i></div></div>
+      <div class="pill">
+        <div class="line"><code><span>curl -fsSL https://get.servera.build</span> <span>| sudo bash</span></code><button type="button" data-copy="curl -fsSL https://get.servera.build | sudo bash" aria-label="انسخ سطر التثبيت"><span><i>نسخ</i><i>تم النسخ</i></span></button></div>
+      </div>
+      <button type="button" class="plug s" aria-label="وصّل قابس خادمك"></button>
+    </div>
+  </div>
+  <div class="else">
+    <p>اقرأ <a href="https://github.com/servera-build/servera/blob/main/scripts/get.sh" hreflang="en">السكربت</a> و<a href="https://docs.servera.build/guides/installation#what-it-changes-on-your-server" hreflang="en">ما يغيّره على خادمك</a>.</p>
+    <p>ليس لديك خادم؟ <a href="https://github.com/servera-build/ios/releases/latest/download/Servera.dmg" hreflang="en">نزّل تطبيق Mac</a> (macOS&nbsp;26): يحوّل جهاز Mac إلى خادم، ومع حساب Cloudflare مجاني تصبح تطبيقاتك متاحة للجميع.</p>
+  </div>
+</section>
+</main>
+<footer><div class="wrap">
+  <span>مفتوح المصدر، Apache 2.0. معاينة عامة، <a href="https://github.com/servera-build/servera/blob/main/CHANGELOG.md" hreflang="en">v0.1.0-rc.59</a></span>
+  <div class="fl"><a href="/templates/" hreflang="en">القوالب</a><a href="https://docs.servera.build" hreflang="en">الوثائق</a><a href="https://github.com/servera-build/servera" hreflang="en">GitHub</a><a href="/ar/support">الدعم</a><a href="/privacy" hreflang="en">الخصوصية</a><details class="tongues"><summary>العربية</summary><ul><li><a href="/" hreflang="en" lang="en" dir="ltr">English</a></li><li><a href="/de/" hreflang="de" lang="de" dir="ltr">Deutsch</a></li><li><a href="/es/" hreflang="es" lang="es" dir="ltr">Español</a></li><li><a href="/fr/" hreflang="fr" lang="fr" dir="ltr">Français</a></li><li><a href="/pt-br/" hreflang="pt-BR" lang="pt-BR" dir="ltr">Português</a></li><li><a href="/tr/" hreflang="tr" lang="tr" dir="ltr">Türkçe</a></li><li><a href="/ru/" hreflang="ru" lang="ru" dir="ltr">Русский</a></li><li><a href="/ar/" hreflang="ar" lang="ar" dir="rtl" aria-current="true">العربية</a></li><li><a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" dir="ltr">简体中文</a></li><li><a href="/ja/" hreflang="ja" lang="ja" dir="ltr">日本語</a></li></ul></details></div>
+</div></footer>
+</body>
+</html>

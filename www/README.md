@@ -6,6 +6,7 @@ App Store links to.
 | Path | Page |
 |---|---|
 | `/` | Home: a small company to break, the second before a mistake, and the line that installs it |
+| `/tr/`, `/de/`, … and `/tr/support`, … | The same two pages, `/` and `/support`, in nine other languages, see below |
 | `/templates/` | Every template on one wall; "Run what?" is finished by typing and the names that answer stand out |
 | `/templates/<key>/` | One page per template: the map of what it creates, the command that starts it, how the first sign-in works |
 | `/privacy` | Privacy policy for the app, the push relay and this site |
@@ -17,6 +18,7 @@ App Store links to.
 `build.py` writes everything in `public/` from:
 
 - `src/home.html`, `src/home.css` and `src/home.js`: the home page, see below;
+- `src/words/<language>.json`: the home page and the support page in another language;
 - `src/site.css` and `src/site.js`: what every page shares, with the dashboard's tokens for light and
   dark, which follow the reader's setting;
 - `src/templates.css` and `src/templates.js`: the list of templates and a template's page;
@@ -35,8 +37,25 @@ python3 www/build.py
 
 `--og` also renders the social previews of the list and of every template (`public/og/`), which are their
 first screens, with headless Chrome; `--og=n8n,ghost` only those named (`templates` is the list). A new
-template shows the home page's preview until its own is rendered. The home page's, `public/og.png`, is a
+template shows the home page's preview until its own is rendered. `--og=home-tr` renders the home page's in Turkish, and so
+for each language: do it when its first headline changes. The English home page's, `public/og.png`, is a
 picture of its map with one plug out and is made by hand.
+
+## The languages
+
+The home page and the support page speak ten languages ([ADR 0141](../docs/adr/0141-languages.md)). English stands at
+`/`; each other language has a path of its own.
+
+- **A sentence is known by its English words.** In `home.html`, `support.html` and the texts of `build.py` it stands in
+  `[[double brackets]]` or in a call of `tongue()`, in `home.js` in a call of `tr()`; `|` parts a headline into its two
+  halves, and `{n}` is a place for a value. `src/words/<language>.json` holds each sentence and what it is in that language.
+- **Change a sentence, and all nine need it.** The build names what is missing, left over, or has lost a link, and stops.
+  `python3 www/build.py --words` prints every sentence, for a new language.
+- **To add a language,** write its file, add its line to `TONGUES` in `build.py` and its path to `nginx.conf`, then look at
+  the page in a wide window, an upright one and a phone. The numbers in its line make the headlines and the names in
+  the pill smaller where that language needs more letters; every headline of `home.js` has to fit, not only the first.
+- **The map keeps its left and right** in Arabic; the words around it run from right to left.
+- **No reader is redirected.** `site.js` shows the name of the reader's own language in the bar where there is one.
 
 ## The templates
 
@@ -71,7 +90,7 @@ Three scenes, each one moved by the reader's hand and none by scrolling, and the
   [high availability](../docs/guides/high-availability.md) and
   [several servers](../docs/guides/servers.md), and the guides of the first visitor (a broken
   version) and of what an agent has to ask for. When one of them changes, change the sentence in
-  `home.js`, and the same answer in `home.html`, where it stands in words for a reader without the
+  `home.js` (and in the other languages), and the same answer in `home.html`, where it stands in words for a reader without the
   script and for `index.md`.
 - **A way is one line** in the `{{WAYS}}` block of `home.html`: its key, its name, its name on a
   phone, its answer in words and the guide that proves it. Words in `[brackets]` lead to that guide

@@ -6,11 +6,11 @@
 .screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100svh - 56px);min-height:500px;overflow:clip}
 .screen::before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(circle at 10px 10px,var(--grain) 1px,transparent 1.5px) 50% 0/20px 20px;-webkit-mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent);mask:linear-gradient(transparent 32%,#000 48%,#000 88%,transparent)}
 .voice{padding:min(5svh,56px) 20px 0;text-align:center}
-.voice :is(h1,h2){font-size:min(9.2vw,17svh);line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.voice :is(h1,h2){font-size:calc(min(9.2vw,17svh)*var(--type,1));line-height:1;font-weight:600;letter-spacing:-.03em;word-spacing:.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .voice span{display:inline-block}
-.voice p{height:1.45em;margin:min(2svh,20px) auto min(5svh,56px);font-size:clamp(13px,min(2vw,max(17px,1.5vw)),28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
+.voice p{height:calc(1.45em*var(--lines,1));margin:min(2svh,20px) auto min(5svh,56px);font-size:clamp(13px,min(2vw,max(17px,1.5vw)),28px);line-height:1.45;letter-spacing:-.012em;color:var(--muted);text-wrap:balance}
 /* A number that runs keeps the word after it in its place. */
-.voice .n{min-width:var(--two,2ch);text-align:right}
+.voice .n{min-width:var(--two,2ch);text-align:end}
 .room{container-type:size;min-height:0;display:grid;justify-items:center;align-items:end}
 
 .stage{
@@ -51,6 +51,9 @@
 .card em{display:block;margin-top:calc(var(--u)*2);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1.3;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
 .card em:empty{display:none}
 .card :is(b,em){overflow:hidden;text-overflow:ellipsis}
+/* the map keeps its left and right in every language; the words on it keep their own */
+.stage :is(.pane b,.pane em,.card em,.disk,.place span,.place button,.agent span){unicode-bidi:plaintext}
+.card em{text-align:left}
 .card>i{flex:none;width:calc(var(--u)*9);width:round(calc(var(--u)*9),1px);aspect-ratio:1;border-radius:50%;background:var(--success)}
 .disk{height:calc(var(--u)*(var(--drop) + 20));margin-top:calc(var(--u)*-20);padding:calc(var(--u)*20) calc(var(--u)*var(--in)*1.1) 0;display:flex;align-items:center;gap:.3em;border-radius:0 0 calc(var(--u)*20) calc(var(--u)*20);background:var(--surface-3);font-size:max(var(--least),calc(var(--u)*var(--note)));line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}
 .card,.disk{transition:background-color .12s,color .12s}
@@ -160,7 +163,7 @@ body{transition:background-color .1s}
 /* the pill at the foot, where the cables come from: the ways to break it, or the line to install */
 .pill{position:absolute;z-index:8;left:50%;top:calc(var(--u)*var(--ly));width:calc(var(--u)*var(--lw));min-width:max-content;transform:translateX(-50%);height:calc(var(--u)*var(--lh));border-radius:calc(var(--u)*36);background:var(--accent);color:var(--on-accent)}
 .ways,.line{height:100%;display:flex;align-items:center;padding:calc(var(--u)*6);transition:opacity .3s}
-.ways button{position:relative;flex:auto;height:100%;padding:0 calc(var(--u)*12);border:0;border-radius:99px;background:none;font-size:max(12px,calc(var(--u)*var(--word)));font-weight:500;letter-spacing:-.01em;white-space:nowrap;cursor:pointer;transition:background-color .2s}
+.ways button{position:relative;flex:auto;height:100%;padding:0 calc(var(--u)*12);border:0;border-radius:99px;background:none;font-size:max(12px,calc(var(--u)*var(--word)*var(--word-by,1)));font-weight:500;letter-spacing:-.01em;white-space:nowrap;cursor:pointer;transition:background-color .2s}
 .ways button:hover{background:rgb(128 128 128/.3)}
 .ways span+span{display:none}
 /* one that has been tried: a dot under its name, as under an app that is open */
@@ -196,7 +199,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
 .time{--s:clamp(30px,3.4vw,72px);--d:calc(var(--s)*.3)}
 .time::before{display:none}
 .time .voice{padding-top:min(8svh,88px)}
-.time .voice h2{height:auto;font-size:min(4.7vw,8svh);line-height:1.08}
+.time .voice h2{height:auto;font-size:calc(min(4.7vw,8svh)*var(--type-time,1));line-height:1.08}
 .time .go{position:relative}
 .go button{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-thickness:.055em;text-underline-offset:.13em;text-decoration-color:var(--border-strong);transition:text-decoration-color .2s}
 .go button:hover{text-decoration-color:var(--fg)}
@@ -242,8 +245,8 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
 
 /* An upright window: the shop above, its two databases side by side below. */
 @media (max-aspect-ratio:1/1){
-  .voice :is(h1,h2){height:2em;font-size:min(17.4vw,12.5svh)}
-  .time .voice h2{font-size:min(9vw,6svh)}
+  .voice :is(h1,h2){height:2em;font-size:calc(min(17.4vw,12.5svh)*var(--type-tall,1))}
+  .time .voice h2{font-size:calc(min(9vw,6svh)*var(--type-time-tall,1))}
   .voice span{display:block}
   .voice .n{min-width:0;text-align:center}
   .time{--s:clamp(34px,8.6vw,88px);height:min(100svh - 56px,40vw + 440px)}
@@ -285,16 +288,19 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   .pane{--r:calc(var(--u)*26)}
   .unit b span{display:none}
   .ways{padding:0 calc(var(--u)*13)}
-  .ways button{padding:0 3px;font-size:max(13px,calc(var(--u)*var(--word)))}
+  .ways button{padding:0 3px;font-size:max(calc(13px*var(--word-by-phone,1)),calc(var(--u)*var(--word)*var(--word-by-phone,1)))}
   .card.busy em{margin-right:calc(var(--u)*-17)}
   .ways span{display:none}
   .ways span+span{display:inline}
   .won .pill{top:calc(var(--u)*(var(--ly) - var(--rise)));height:max(56px,calc(var(--u)*72))}
   :is(.won,#yard) .pill{width:max(calc(var(--u)*var(--lw)),min(100cqw - 16px,340px))}
   .line{gap:calc(var(--u)*8);padding-left:calc(var(--u)*19)}
-  .line code{white-space:normal}
-  .line code span{white-space:nowrap}
+  .line code{min-width:0;white-space:normal;line-height:1.3}
   .line button{padding:0 calc(var(--u)*13);font-size:calc(var(--u)*13.5)}
+  /* the word for Copy is longer in the other languages, and the line stays the same */
+  html:not([lang=en]) .line{gap:6px;padding-left:16px}
+  html:not([lang=en]) .line code{letter-spacing:-.05em}
+  html:not([lang=en]) .line button{padding:0 10px;font-size:12px}
   .place{flex-direction:column;justify-content:center;gap:calc(var(--u)*6);padding:0}
   .place button,.place span:not(:empty)+button{height:calc(var(--u)*36);margin:0}
   /* the reader holds the phone: only what it asks */
@@ -315,7 +321,7 @@ main+footer{box-sizing:border-box;min-height:var(--foot);padding:22px 0 0}
   .line{gap:6px;padding:5px 5px 5px 14px}
   .line code{letter-spacing:-.05em}
   .line button{padding:0 11px}
-  .ways button{padding:0 5px;font-size:12px}
+  .ways button{padding:0 5px;font-size:calc(12px*var(--word-by-phone,1))}
   .card.busy em{letter-spacing:-.045em}
 }
 /* A small phone: the last scene keeps its size, and its cable is shorter. */

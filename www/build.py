@@ -9,7 +9,10 @@ comes from web/src/app/mark.ts. Run it after changing any of them, and commit wh
 
 `--og` also renders the social previews of the list of templates and of each template, which are their
 first screens, with headless Chrome (set CHROME if it is not in /Applications). `--og=n8n,ghost` renders
-only the ones named (`templates`, or a template's key). The home page's, og.png, is made by hand.
+only the ones named (`templates`, a template's key, or `home-tr` for the home page in Turkish). The English
+home page's, og.png, is made by hand.
+
+`--words` prints every sentence of the home page and the support page, for a translation (www/src/words/).
 """
 from __future__ import annotations
 
@@ -121,26 +124,129 @@ def load_templates() -> list[dict]:
 
 TEMPLATES = load_templates()
 
+# --- the languages -----------------------------------------------------------------------------
+# The home page and the support page speak all of these; everything else is in English. English stands
+# at the root, each other language under a path of its own. A sentence is known by its English words:
+# www/src/words/<path>.json says each of them, and the build stops when one is missing, left over, or
+# has lost a link. "type" makes the headlines smaller where a language needs more letters: in a wide
+# window, in an upright one, and the same for the headline of the clock. "lines" is how many the
+# sentence under a headline may take in a wide window, "word" the size of the names in the pill.
+
+
+class Tongue:
+    seen: dict[str, None] = {}
+
+    def __init__(self, path: str, lang: str, name: str, locale: str, *, way: str = "ltr",
+                 type: tuple = (1, 1, 1, 1), lines: int = 1, word: tuple = (1, 1)):
+        self.path, self.lang, self.name, self.locale, self.way = path, lang, name, locale, way
+        self.home = f"/{path}/" if path else "/"
+        self.between = "" if lang[:2] in ("zh", "ja") else " "
+        self.words = json.loads((SRC / "words" / f"{path}.json").read_text()) if path else None
+        self.css = "" if not path else (
+            ":root{" + "".join(f"--{k}:{v:g};" for k, v in zip(("type", "type-tall", "type-time", "type-time-tall"), type))
+            + f"--lines:{lines};--word-by:{word[0]:g};--word-by-phone:{word[1]:g}}}")
+
+    def __call__(self, text: str) -> str:
+        Tongue.seen[text] = None
+        return text if self.words is None else self.words.get(text, text)
+
+    def at(self, page: str) -> str:
+        """The address of a page that every language has: "" (home) or "support"."""
+        return self.home + page
+
+    def fill(self, text: str) -> str:
+        """Says every [[sentence]] of a page; one with a | is a headline in two halves."""
+        def say(m: re.Match) -> str:
+            half, bar, other = self(m[1]).partition("|")
+            return f"<span>{half}</span>{self.between}<span>{other}</span>" if bar else half
+        return re.sub(r"\[\[(.*?)\]\]", say, text, flags=re.S)
+
+
+EN = Tongue("", "en", "English", "en_US")
+TONGUES = [
+    EN,
+    Tongue("de", "de", "Deutsch", "de_DE", type=(1, .83, 1, .9), word=(.96, .95)),
+    Tongue("es", "es", "Español", "es_ES", type=(1, .96, 1, .92), word=(.95, 1)),
+    Tongue("fr", "fr", "Français", "fr_FR", type=(1, .92, 1, .98)),
+    Tongue("pt-br", "pt-BR", "Português", "pt_BR", type=(1, .87, 1, 1), word=(.91, .96)),
+    Tongue("tr", "tr", "Türkçe", "tr_TR", type=(1, .92, 1, 1)),
+    Tongue("ru", "ru", "Русский", "ru_RU", type=(1, .92, 1, 1), word=(.85, 1)),
+    Tongue("ar", "ar", "العربية", "ar_AR", way="rtl"),
+    Tongue("zh", "zh-Hans", "简体中文", "zh_CN"),
+    Tongue("ja", "ja", "日本語", "ja_JP", type=(.93, .86, 1, 1)),
+]
+
+
+def in_script(text: str) -> list[str]:
+    """The sentences a script says: every string inside a call of tr()."""
+    out = []
+    for m in re.finditer(r"\btr\(", text):
+        depth, i = 1, m.end()
+        while depth:
+            c = text[i]
+            if c == "'":
+                end = i + 1
+                while text[end] != "'":
+                    end += 1
+                out.append(text[i + 1:end])
+                i = end
+            depth += (c == "(") - (c == ")")
+            i += 1
+    return list(dict.fromkeys(out))
+
+
+SAID = in_script((SRC / "home.js").read_text())
+for sentence in SAID:
+    EN(sentence)
+
+
+def check_words() -> None:
+    """Every language says every sentence, with the same links, places and halves."""
+    kept = lambda text: sorted(re.findall(r"<[^>]+>|\{+\w+\}+|\||\[(?:\w+:)?", text))
+    wrong = []
+    for tongue in TONGUES[1:]:
+        for text in Tongue.seen:
+            said = tongue.words.get(text)
+            if not said:
+                wrong.append(f"{tongue.path}: not said yet: {text}")
+            elif kept(said) != kept(text):
+                wrong.append(f"{tongue.path}: lost or gained a link, a place or a half: {text}")
+            elif '"' in re.sub(r"<[^>]+>", "", said):
+                wrong.append(f"{tongue.path}: a straight quotation mark: {text}")
+        wrong += [f"{tongue.path}: nobody says this any more: {text}" for text in tongue.words if text not in Tongue.seen]
+    if wrong:
+        sys.exit("www/src/words does not fit the pages:\n  " + "\n  ".join(wrong))
+
+
 # --- the page frame ----------------------------------------------------------------------------
 
 CSS = (SRC / "site.css").read_text()
 
 
-def nav(place: str = "", path: str = "") -> str:
-    """The bar. Among the templates it says so beside the mark, as the dashboard's bar says where one is."""
+def nav(place: str = "", path: str = "", tongue: Tongue = EN) -> str:
+    """The bar. Among the templates it says so beside the mark, as the dashboard's bar says where one is.
+    The empty link is for site.js: a reader's own language, where there is one."""
     current = ' aria-current="page"' if path == "templates/" else ""
     here = f'<a class="here" href="/templates/"{current}>{place}</a>' if place else ""
     return f"""<nav id="nav" aria-label="Servera"><div class="wrap">
-  <a class="brand" href="/" aria-label="Servera home">{MARK}<span>Servera</span></a>{here}
-  <a href="/#apps">Apps</a><a href="{DOCS}">Docs</a><a href="{GITHUB_URL}">GitHub</a>
-  <a class="btn btn-primary" href="/#start">Install</a>
+  <a class="brand" href="{tongue.home}" aria-label="{tongue("Servera home")}">{MARK}<span>Servera</span></a>{here}
+  <a class="tongue" hidden></a><a href="{tongue.home}#apps">{tongue("Apps")}</a><a href="{DOCS}">{tongue("Docs")}</a><a href="{GITHUB_URL}">GitHub</a>
+  <a class="btn btn-primary" href="{tongue.home}#start">{tongue("Install")}</a>
 </div></nav>"""
 
 
-FOOTER = f"""<footer><div class="wrap">
-  <span>Open source, Apache 2.0. Public preview, <a href="{GITHUB_URL}/blob/main/CHANGELOG.md">{VERSION}</a></span>
-  <div class="fl"><a href="/templates/">Templates</a><a href="{DOCS}">Docs</a><a href="{GITHUB_URL}">GitHub</a><a href="/support">Support</a><a href="/privacy">Privacy</a></div>
+def footer(tongue: Tongue = EN, page: str | None = None) -> str:
+    """The foot. A page that every language has (page) lists them there, as plain links."""
+    release = f'<a href="{GITHUB_URL}/blob/main/CHANGELOG.md">{VERSION}</a>'
+    others = "" if page is None else (
+        f'<details class="tongues"><summary>{tongue.name}</summary><ul>' + "".join(
+            f'<li><a href="{t.at(page)}" hreflang="{t.lang}" lang="{t.lang}" dir="{t.way}"' + ' aria-current="true"' * (t is tongue) + f">{t.name}</a></li>"
+            for t in TONGUES) + "</ul></details>")
+    return f"""<footer><div class="wrap">
+  <span>{tongue("Open source, Apache 2.0. Public preview, {release}").replace("{release}", release)}</span>
+  <div class="fl"><a href="/templates/">{tongue("Templates")}</a><a href="{DOCS}">{tongue("Docs")}</a><a href="{GITHUB_URL}">GitHub</a><a href="{tongue.at("support")}">{tongue("Support")}</a><a href="/privacy">{tongue("Privacy")}</a>{others}</div>
 </div></footer>"""
+
 
 ORG = {"@type": "Organization", "@id": f"{SITE}/#org", "name": "Servera", "url": SITE,
        "logo": f"{SITE}/icon-512.png", "sameAs": ["https://github.com/servera-build", GITHUB_URL]}
@@ -153,17 +259,31 @@ def write(path: str, text: str) -> None:
 
 
 def frame(path: str, title: str, description: str, body: str, *, script: bool = False, ld: list | None = None,
-          markdown: str | None = None, og: str = "/og.png", css: str = "", js: str = "", place: str = "") -> str:
+          markdown: str | None = None, og: str = "/og.png", css: str = "", js: str = "", place: str = "",
+          tongue: Tongue = EN, page: str | None = None) -> str:
     """A whole page: its head (title, description, canonical address, social preview, structured
-    data), the navigation, the body and the footer."""
+    data), the navigation, the body and the footer. A page that every language has says its name
+    (page) instead of a path, and names all its languages to search engines, itself included."""
+    if page is not None:
+        path = tongue.at(page)[1:]
     url = f"{SITE}/{path}"
     graph = json.dumps({"@context": "https://schema.org", "@graph": [ORG, *(ld or [])]}, separators=(",", ":"))
     alt = f'\n<link rel="alternate" type="text/markdown" href="{markdown}">' if markdown else ""
+    if page is not None:
+        alt += "".join(f'\n<link rel="alternate" hreflang="{code}" href="{SITE}{t.at(page)}">'
+                       for code, t in [*((t.lang, t) for t in TONGUES), ("x-default", EN)])
+        locales = f'\n<meta property="og:locale" content="{tongue.locale}">' + "".join(
+            f'\n<meta property="og:locale:alternate" content="{t.locale}">' for t in TONGUES if t is not tongue)
+    else:
+        locales = ""
     # The script's address changes with it, so that a page never runs with the script of another day.
     scripts = "".join(f'\n<script src="/{name}?{hashlib.sha256((SRC / name).read_bytes()).hexdigest()[:8]}" defer></script>'
                       for name in ["site.js"] * script + [js] * bool(js))
-    return f"""<!doctype html>
-<html lang="en">
+    if js == "home.js" and tongue is not EN:
+        said = json.dumps({text: tongue(text) for text in SAID}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        scripts = f'\n<script type="application/json" id="words">{said}</script>' + scripts
+    text = f"""<!doctype html>
+<html lang="{tongue.lang}"{' dir="rtl"' if tongue.way == "rtl" else ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -174,7 +294,7 @@ def frame(path: str, title: str, description: str, body: str, *, script: bool = 
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Servera">
+<meta property="og:site_name" content="Servera">{locales}
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="{url}">
@@ -184,17 +304,20 @@ def frame(path: str, title: str, description: str, body: str, *, script: bool = 
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<style>{CSS}{css}</style>
+<style>{CSS}{css}{tongue.css}</style>
 <script type="application/ld+json">{graph}</script>{scripts}
 <script defer src="https://stats.servera.build/script.js" data-website-id="b889ff53-2dc8-44b9-80c3-c29e756568b6" data-domains="servera.build" data-do-not-track="true"></script>
 </head>
 <body>
-{nav(place, path)}
+{nav(place, path, tongue)}
 {body.strip()}
-{FOOTER}
+{footer(tongue, page)}
 </body>
 </html>
 """
+    # What another language leads to in English says so.
+    return text if tongue is EN else re.sub(
+        r'(<a (?:class="[^"]*" )?href="(?:https://docs\.servera\.build|https://github\.com|/templates/|/privacy)[^"]*")', r'\1 hreflang="en"', text)
 
 
 def fill(text: str, **values: str) -> str:
@@ -212,10 +335,12 @@ write("privacy/index.html", frame("privacy", "Privacy Policy · Servera", "What 
 {fill((SRC / "privacy.html").read_text(), UPDATED="28 December 2026")}
 </main>"""))
 
-write("support/index.html", frame("support", "Support · Servera", "Help with Servera and the Servera app: the docs, the discussions, and where to report a problem.", f"""
-<main class="help"><div class="head"><h1><span>Stuck?</span> <span>Ask.</span></h1></div>
-{fill((SRC / "support.html").read_text(), DOCS=DOCS, GITHUB=GITHUB_URL)}
-</main>"""))
+for tongue in TONGUES:
+    write(tongue.at("support")[1:] + "/index.html", frame(
+        "", tongue("Support · Servera"), tongue("Help with Servera and the Servera app: the docs, the discussions, and where to report a problem."), f"""
+<main class="help"><div class="head"><h1>{tongue.fill("[[Stuck?|Ask.]]")}</h1></div>
+{fill(tongue.fill((SRC / "support.html").read_text()), DOCS=DOCS, GITHUB=GITHUB_URL)}
+</main>""", script=True, tongue=tongue, page="support"))
 
 write("404.html", frame("404", "Not found · Servera", "Nothing lives at this address.", """
 <main class="nowhere"><h1>Nothing here but <a href="/">a way back.</a></h1></main>
@@ -352,42 +477,60 @@ STILL = (f'<svg width="0" height="0" class="still" aria-hidden="true"><defs><pat
          + "".join(still(name, g) for name, (g, _) in SHAPES.items() if name != "short"))
 LAST = "".join(loose(names, SHAPES[names.split()[0]][1]) for names in ("wide", "tall", "phone long", "short", "flat"))
 curl, _, shell = INSTALL.partition(" | ")
-LINE = (f'<div class="line"><code><span>{curl}</span> <span>| {shell}</span></code>'
-        f'<button type="button" data-copy="{INSTALL}" aria-label="Copy the install line"><span><i>Copy</i><i>Copied</i></span></button></div>')
+
+
+def line_in(tongue: Tongue) -> str:
+    return (f'<div class="line"><code><span>{curl}</span> <span>| {shell}</span></code>'
+            f'<button type="button" data-copy="{INSTALL}" aria-label="{tongue("Copy the install line")}"><span><i>{tongue("Copy")}</i><i>{tongue("Copied")}</i></span></button></div>')
+
 
 # The product itself, in the reader's light or dark and for the width of the window.
 PRODUCT = ("<picture>" + "".join(
     f'<source srcset="/product{phone}-{look}.webp" width="{w}" height="{h}" media="{narrow}(prefers-color-scheme:{look})">'
     for phone, narrow, w, h in (("-phone", "(max-width:600px) and ", 390, 640), ("", "", 1120, 752)) for look in ("light", "dark"))
-    + '<img src="/product-light.webp" width="1120" height="752" loading="lazy" decoding="async" alt="The backups of a Postgres database '
-    'in Servera: any second since 16 December can be restored, and the last test restore passed two days ago."></picture>')
+    + '<img src="/product-light.webp" width="1120" height="752" loading="lazy" decoding="async" alt="[[The backups of a Postgres database '
+    'in Servera: any second since 16 December can be restored, and the last test restore passed two days ago.]]"></picture>')
 
 # The iPhone app, with the map of its demo.
 PHONE = ('<picture><source srcset="/app-dark.webp" media="(prefers-color-scheme:dark)">'
-         '<img src="/app-light.webp" width="800" height="1740" loading="lazy" decoding="async" alt="The iPhone app shows the map of a '
-         'project: a website uses an API, the API uses Postgres and Redis, and a worker runs beside them."></picture>')
+         '<img src="/app-light.webp" width="800" height="1740" loading="lazy" decoding="async" alt="[[The iPhone app shows the map of a '
+         'project: a website uses an API, the API uses Postgres and Redis, and a worker runs beside them.]]"></picture>')
 
-home = re.sub(r"\s*<!--.*?-->", "", (SRC / "home.html").read_text(), flags=re.S)
-# The ways to break the map: what the pill says, and the answers in words.
-WAYS, UNWRITTEN = {}, []
-for row in re.search(r"\{\{WAYS\n(.*?)\n\s*\}\}", home, re.S)[1].splitlines():
-    key, name, short, answer, guide = re.split(r"\s*\|\s*", row.strip())
-    link = f"{DOCS}/guides/{guide}"
-    if not (REPO / "docs/guides" / f"{guide.split('#')[0]}.md").exists():
-        link = ""
-        UNWRITTEN.append(f"“{name}”: docs/guides/{guide}.md")
-    WAYS[key] = name, short, re.sub(r"\[(.*?)\]", rf'<a href="{link}">\1</a>' if link else r"\1", answer), link
-home = re.sub(r"\{\{WAYS.*?\}\}", lambda _: '<div class="ways" role="group" aria-label="Ways to break it">' + "".join(
-    f'<button type="button" data-way="{key}"' + f' data-guide="{link}"' * bool(link) + f'><span>{name}</span><span>{short}</span></button>'
-    for key, (name, short, _, link) in WAYS.items()) + "</div>", home, count=1, flags=re.S)
-home = re.sub(r"\{\{WITH (\w+)\}\}(.*?)\{\{/WITH\}\}", lambda m: m[2] if m[1] in WAYS else "", home, flags=re.S)
-home = home.replace("{{ANSWERS}}", "\n    ".join(f"<div><dt>{name}.</dt><dd>{answer}</dd></div>" for name, _, answer, _ in WAYS.values()))
-for key, value in {"MARK": MARK, "GITHUB": GITHUB, "PG": scope_svg(PG, "a"), "PG2": scope_svg(PG, "b"), "DOCS": DOCS, "MAC": MAC, "STORE": STORE, "PHONE": PHONE,
-                   "GITHUB_URL": GITHUB_URL, "PRODUCT": PRODUCT,
-                   "COUNT": str(len(TEMPLATES)), "STILL": STILL, "LAST": LAST, "LINE": LINE,
-                   "LOOSE": " ".join(f"{x:g},{y:g}" for x, y in LOOSE)}.items():
-    home = home.replace("{{" + key + "}}", value)
-assert "{{" not in home, re.findall(r"\{\{\w+\}\}", home)
+HOME = re.sub(r"\s*<!--.*?-->", "", (SRC / "home.html").read_text(), flags=re.S)
+UNWRITTEN: dict[str, None] = {}
+
+
+def ways_in(tongue: Tongue) -> dict[str, tuple]:
+    """The ways to break the map: what the pill says, and the answers in words."""
+    ways = {}
+    for row in re.search(r"\{\{WAYS\n(.*?)\n\s*\}\}", HOME, re.S)[1].splitlines():
+        key, name, short, answer, guide = re.split(r"\s*\|\s*", row.strip())
+        link = f"{DOCS}/guides/{guide}"
+        if not (REPO / "docs/guides" / f"{guide.split('#')[0]}.md").exists():
+            link = ""
+            UNWRITTEN[f"“{name}”: docs/guides/{guide}.md"] = None
+        ways[key] = tongue(name), tongue(short), re.sub(r"\[(.*?)\]", rf'<a href="{link}">\1</a>' if link else r"\1", tongue(answer)), link
+    return ways
+
+
+def home_in(tongue: Tongue) -> str:
+    """The home page's body in a language."""
+    ways = ways_in(tongue)
+    home = re.sub(r"\{\{WAYS.*?\}\}", lambda _: f'<div class="ways" dir="{tongue.way}" role="group" aria-label="{tongue("Ways to break it")}">' + "".join(
+        f'<button type="button" data-way="{key}"' + f' data-guide="{link}"' * bool(link) + f'><span>{name}</span><span>{short}</span></button>'
+        for key, (name, short, _, link) in ways.items()) + "</div>", HOME, count=1, flags=re.S)
+    home = re.sub(r"\{\{WITH (\w+)\}\}(.*?)\{\{/WITH\}\}", lambda m: m[2] if m[1] in ways else "", home, flags=re.S)
+    home = home.replace("{{ANSWERS}}", "\n    ".join(f"<div><dt>{name}.</dt><dd>{answer}</dd></div>" for name, _, answer, _ in ways.values()))
+    home = re.sub(r"\{\{PULL (\w+)\}\}", lambda m: tongue("Pull the plug of {server}").replace("{server}", m[1]), home)
+    home = tongue.fill(home.replace("{{PRODUCT}}", PRODUCT).replace("{{PHONE}}", PHONE))
+    for key, value in {"MARK": MARK, "GITHUB": GITHUB, "PG": scope_svg(PG, "a"), "PG2": scope_svg(PG, "b"), "DOCS": DOCS, "MAC": MAC, "STORE": STORE,
+                       "GITHUB_URL": GITHUB_URL, "DIR": tongue.way,
+                       "COUNT": str(len(TEMPLATES)), "STILL": STILL, "LAST": LAST, "LINE": line_in(tongue),
+                       "LOOSE": " ".join(f"{x:g},{y:g}" for x, y in LOOSE)}.items():
+        home = home.replace("{{" + key + "}}", value)
+    assert "{{" not in home and "[[" not in home, re.findall(r"\{\{\w+\}\}|\[\[.*", home)
+    return home
+
 
 APP = {"@type": "SoftwareApplication", "@id": f"{SITE}/#app", "name": "Servera", "url": SITE,
        "description": DESCRIPTION, "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux",
@@ -397,8 +540,32 @@ CODE = {"@type": "SoftwareSourceCode", "name": "Servera", "codeRepository": GITH
         "license": "https://www.apache.org/licenses/LICENSE-2.0", "programmingLanguage": ["Go", "TypeScript", "Swift"],
         "targetProduct": {"@id": f"{SITE}/#app"}}
 WEBSITE = {"@type": "WebSite", "@id": f"{SITE}/#website", "url": SITE, "name": "Servera", "publisher": {"@id": f"{SITE}/#org"}}
-write("index.html", frame("", TITLE, DESCRIPTION, home, script=True, ld=[WEBSITE, APP, CODE], markdown="/index.md",
-                          css=HOME_CSS, js="home.js"))
+# Which pictures --og renders, and which page has one of its own.
+OG = next((a.partition("=")[2].split(",") if "=" in a else [""] for a in sys.argv if a.split("=")[0] == "--og"), None)
+
+
+def rendering(name: str) -> bool:
+    return OG is not None and (OG == [""] or name in OG)
+
+
+def og_of(key: str) -> str:
+    """The page's own preview when it has one (or is about to be rendered), else the site's."""
+    path = f"/og/{key}.png"
+    return path if rendering(key.split("/")[-1]) or (PUBLIC / path.lstrip("/")).exists() else "/og.png"
+
+
+for tongue in TONGUES:
+    page = {"@type": "WebPage", "@id": f"{SITE}{tongue.home}#page", "url": f"{SITE}{tongue.home}", "name": tongue(TITLE), "description": tongue(DESCRIPTION),
+            "inLanguage": tongue.lang, "isPartOf": {"@id": f"{SITE}/#website"}, "about": {"@id": f"{SITE}/#app"}}
+    write(tongue.home[1:] + "index.html", frame(
+        "", tongue(TITLE), tongue(DESCRIPTION), home_in(tongue), script=True, ld=[WEBSITE, page, {**APP, "description": tongue(DESCRIPTION)}, CODE],
+        markdown="/index.md" if tongue is EN else None, og="/og.png" if tongue is EN else og_of(f"home-{tongue.path}"),
+        css=HOME_CSS, js="home.js", tongue=tongue, page=""))
+if "--words" in sys.argv:
+    print(json.dumps(list(Tongue.seen), ensure_ascii=False, indent=1))
+    sys.exit()
+check_words()
+home, WAYS = home_in(EN), ways_in(EN)
 for name in ("site.js", "home.js"):
     write(name, (SRC / name).read_text())
 
@@ -671,19 +838,6 @@ def ems(text: str) -> float:
     return sum(NARROW.get(c, .58) for c in text)
 
 
-OG = next((a.partition("=")[2].split(",") if "=" in a else [""] for a in sys.argv if a.split("=")[0] == "--og"), None)
-
-
-def rendering(name: str) -> bool:
-    return OG is not None and (OG == [""] or name in OG)
-
-
-def og_of(key: str) -> str:
-    """The page's own preview when it has one (or is about to be rendered), else the site's."""
-    path = f"/og/{key}.png"
-    return path if rendering(key.split("/")[-1]) or (PUBLIC / path.lstrip("/")).exists() else "/og.png"
-
-
 def template_page(t: dict) -> None:
     key, name = t["key"], t["name"]
     url = f"templates/{key}/"
@@ -784,10 +938,21 @@ dashboard and type its name. Each has a page of its own in Markdown, `/templates
 # --- what crawlers read ------------------------------------------------------------------------
 
 GUIDE = changed(SIGN_IN_GUIDE)
-PAGES = {"": changed("www/src/home.html", "www/src/home.js"), "templates/": changed("templates", "www/src/templates.js"),
+PAGES = {"templates/": changed("templates", "www/src/templates.js"),
          **{f"templates/{t['key']}/": max(t["changed"], GUIDE) for t in TEMPLATES},
-         "support": changed("www/src/support.html"), "privacy": changed("www/src/privacy.html")}
-write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+         "privacy": changed("www/src/privacy.html")}
+
+
+def in_all(page: str, *sources: str) -> str:
+    """A page that every language has: an entry for each, and in each of them all the others."""
+    links = "".join(f'<xhtml:link rel="alternate" hreflang="{code}" href="{SITE}{t.at(page)}"/>'
+                    for code, t in [*((t.lang, t) for t in TONGUES), ("x-default", EN)])
+    return "".join(f"  <url><loc>{SITE}{t.at(page)}</loc><lastmod>{changed(*sources, *[f'www/src/words/{t.path}.json'] * bool(t.path))}</lastmod>{links}</url>\n"
+                   for t in TONGUES)
+
+
+write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+      + in_all("", "www/src/home.html", "www/src/home.js") + in_all("support", "www/src/support.html")
       + "".join(f"  <url><loc>{SITE}/{p}</loc><lastmod>{d}</lastmod></url>\n" for p, d in PAGES.items()) + "</urlset>\n")
 
 # Search engines, AI search and AI training are all welcome: an open-source project wants to be
@@ -845,6 +1010,9 @@ def picture(page: str, out: str, css: str) -> None:
     print("rendered", out)
 
 
+for tongue in TONGUES[1:]:
+    if rendering(f"home-{tongue.path}"):
+        picture(f"{tongue.path}/index.html", f"og/home-{tongue.path}.png", ".first{height:448px!important}")
 if rendering("templates"):
     picture("templates/index.html", "og/templates.png", ".all{height:448px;min-height:0;overflow:hidden}.all .head{padding-top:6px}.all ul{margin-top:24px;font-size:16.5px}.ask{display:none!important}")
 for t in TEMPLATES:
