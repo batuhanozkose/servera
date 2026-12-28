@@ -204,8 +204,15 @@ vmsh "$OLDAPI/auth/login -d '{\"email\":\"owner@example.com\",\"password\":\"pat
 check "$V0 reads the project and its variables" "kept-across-upgrades" "$OLDAPI/services/$SVC/variables?environment=$ENV"
 vmsh "docker rm -f path-old >/dev/null"
 
-step "Upgrade $V1 → $V2: a new upgrade script and a new edge"
+step "An image of the stack that cannot be fetched stops the upgrade before anything changes"
 vmsh "docker load -q -i /tmp/servera-$V2.tar >/dev/null"
+WAS=$(vmsh "docker ps --format '{{.ID}} {{.Names}}' | grep servera- | sort; md5sum /opt/servera/compose.yaml")
+OUT=$(vmsh "cp -p /opt/servera/.env /tmp/env.missing; echo SERVERA_EDGE_IMAGE=127.0.0.1:1/nowhere:1 >>/opt/servera/.env
+  /opt/servera/upgrade.sh --version $V2 --no-pull; echo \"exit \$?\"; cat /tmp/env.missing >/opt/servera/.env; rm /tmp/env.missing" 2>&1)
+grep -q "exit 1" <<<"$OUT" && grep -q "cannot pull 127.0.0.1:1/nowhere:1" <<<"$OUT" && ok "it names the image" || { echo "$OUT"; fail "no word about the missing image"; }
+[ "$(vmsh "docker ps --format '{{.ID}} {{.Names}}' | grep servera- | sort; md5sum /opt/servera/compose.yaml")" = "$WAS" ] && ok "nothing was touched" || fail "the upgrade changed something first"
+
+step "Upgrade $V1 → $V2: a new upgrade script and a new edge"
 probe_start
 OUT=$(vmsh "/opt/servera/upgrade.sh --version $V2 --no-pull" 2>&1) || { echo "$OUT"; fail "upgrade to $V2"; }
 read -r FAILED TOTAL GAP <<<"$(probe_stop)"

@@ -62,7 +62,7 @@ rollback included.
   A server that cannot reach the registry for a moment (a laptop just woken or on another network)
   keeps trying for about a minute and a half before it gives up. One that is asleep or offline is
   passed over and listed as running an older version; **Update Servers** takes it on once it is back.
-- A deploy running at the time starts over: the question before the upgrade says so. Its pre-deploy
+- A deploy running at the time starts over, also on another server when its turn comes: the question before the upgrade says so. Its pre-deploy
   command, when that is still at work, ends before it runs again. A backup, a
   restore, a rebuild, a move or a cron run would be broken off instead, so the update does not start
   while one runs, and says which it is. A cron run is waited for up to 50 minutes, and not at all when

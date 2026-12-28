@@ -18,11 +18,13 @@ case "$1 $2" in
   "compose --project-directory")
     shift 7
     case $1 in
-      config) [ "$2" = --hash ] || printf 'services:\n  servera-db:\n    image: postgres:18\n' ;;
+      config) [ "$2 $3" != "--hash servera-buildkit" ] || echo "$3 $BUILDER"
+        [ "$2" = --hash ] || printf 'services:\n  servera-db:\n    image: postgres:18\n' ;;
       up) note "$* agent=$(sed -n 's/^SERVERA_AGENT_IMAGE=//p' "$STATE/.env")"
         case $* in *servera-agent*) echo 2 >"$STATE/polls" ;; *servera-db*) ;; *) echo "server 2026-12-23T10:00:09.5Z" >"$STATE/run" ;; esac ;;
       stop) note "$*" ;;
     esac ;;
+  "stop servera-agent") note "$*"; [ "$DROPPED" != 1 ] || kill -HUP $PPID ;;
   "image inspect")
     case $* in *image.version*) case $* in *:v2) echo v2 ;; *) echo v1 ;; esac ;; *.Id*) echo "id-${!#}" ;; esac ;;
   "inspect -f")
@@ -43,6 +45,7 @@ case "$1 $2" in
     [ "$n" = 0 ] && { note "edge has its new configuration"; exit 1; }
     [ "$n" = 99 ] || echo $((n - 1)) >"$STATE/polls" ;;
   "exec servera-db")
+    [ "$DROPPED" != back ] || case $* in *dropdb*) note "dropped"; kill -HUP $PPID ;; esac
     case $* in *PG_MAJOR*) echo "$PG" ;; *string_agg*) echo "'d1','d2'" ;; *"UPDATE deployments"*"IN ('d1','d2')"*) note "deploys start over" ;; *pg_dump*) echo dump ;; *table_schema*) echo "public.nodes 1" ;; esac ;;
   "exec -i") cat >/dev/null ;;
 esac
@@ -120,6 +123,30 @@ func TestUpgradeReplacesTheAgentFirst(t *testing.T) {
 	}
 	if want := []string{"up -d --remove-orphans agent=x-agent:v1", "deploys start over"}; !slices.Equal(did[len(did)-2:], want) || !strings.Contains(env, "SERVERA_AGENT_IMAGE=x-agent:v1") {
 		t.Errorf("went back with %q\n%s", did, env)
+	}
+}
+
+// A new builder: the agent stops first, so that a build under way starts over instead of failing. A connection that
+// drops just then leaves the server with the version it had, and its agent running.
+func TestUpgradeStopsTheAgentBeforeTheBuilder(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	t.Setenv("BUILDER", "another")
+	did, said, _, err := upgrade(t, "18", "v2", "", "SERVERA_UPGRADE_REGISTRY=")
+	if want := []string{"stop servera-agent", "up -d --remove-orphans agent=x-agent:v2"}; err != nil || !slices.Equal(did, want) {
+		t.Errorf("did %q, want %q (%v)\n%s", did, want, err, said)
+	}
+	t.Setenv("DROPPED", "1")
+	did, said, env, err := upgrade(t, "18", "v1", "", "SERVERA_UPGRADE_REGISTRY=")
+	if err == nil || !slices.Contains(did, "up -d --remove-orphans agent=x-agent:v1") || slices.Contains(did, "up -d --remove-orphans agent=x-agent:v2") || !strings.Contains(env, "SERVERA_AGENT_IMAGE=x-agent:v1") {
+		t.Errorf("after a dropped connection: did %q (%v)\n%s", did, err, said)
+	}
+	// Also one that drops while it goes back already.
+	t.Setenv("DROPPED", "back")
+	did, said, env, err = upgrade(t, "18", "v1", "", "SERVERA_UPGRADE_REGISTRY=")
+	if err == nil || !strings.Contains(said, "rolled back to x-server:v1") || !slices.Contains(did, "dropped") || !slices.Contains(did, "up -d --remove-orphans agent=x-agent:v1") || !strings.Contains(env, "SERVERA_AGENT_IMAGE=x-agent:v1") {
+		t.Errorf("dropped while going back: did %q (%v)\n%s", did, err, said)
 	}
 }
 

@@ -153,9 +153,15 @@ image_version() { docker image inspect -f '{{index .Config.Labels "org.openconta
 # stack files, images and database come back, as when the new version does not become healthy.
 CLEANUP_STACK=0
 SWITCHING=0
+# undisturbed: going back is finished whatever happens. The terminal may be gone, and writing to it fails.
+undisturbed() {
+  set +e
+  trap '' HUP INT TERM PIPE
+}
 on_exit() {
   local rc=$?
   trap - EXIT
+  undisturbed
   if [ "$rc" -ne 0 ] && [ "$SWITCHING" = 1 ]; then
     SWITCHING=0
     warn "the upgrade stopped half way (exit $rc); going back to the previous version"
@@ -169,6 +175,10 @@ on_exit() {
   exit "$rc"
 }
 trap on_exit EXIT
+# Without these a dropped connection ends the script as if all was well.
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
 
 OLD_SERVER=$(env_get SERVERA_SERVER_IMAGE)
 OLD_AGENT=$(env_get SERVERA_AGENT_IMAGE)
@@ -313,6 +323,32 @@ if [ "$KEEP_STACK" -eq 0 ]; then
   fi
 fi
 
+# The other images the new stack names (the builder, the edge, the database) are here before anything changes:
+# one that cannot be fetched would stop the upgrade half way. --no-pull is no word on them: a hand-over has it too.
+stack_images() {
+  local file=$COMPOSE_FILE envs
+  if [ -n "$STACK_NEW" ]; then
+    file=$STACK_NEW/compose.yaml
+    [ "$AGENT_ONLY" -eq 0 ] || file=$STACK_NEW/node-compose.yaml
+  fi
+  envs=$(mktemp) # the settings as move_registry will leave them
+  cat "$ENV_FILE" >"$envs"
+  (
+    ENV_FILE=$envs
+    move_registry
+    env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
+    [ -z "$NEW_SERVER" ] || env_set SERVERA_SERVER_IMAGE "$NEW_SERVER"
+    docker compose --project-directory "$DIR" -f "$file" --env-file "$envs" config --images 2>/dev/null | sort -u
+  ) || true
+  rm -f "$envs"
+}
+for img in $(stack_images); do
+  docker image inspect "$img" >/dev/null 2>&1 && continue
+  log "Pulling $img"
+  docker pull -q "$img" >/dev/null ||
+    die "cannot pull $img, which this version needs; nothing was changed. On a server without internet, load it first (docs/guides/installation.md, \"Offline install\")"
+done
+
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 STACK_OLD="$BACKUP_DIR/$STAMP-stack"
 mkdir -p "$BACKUP_DIR"
@@ -348,16 +384,24 @@ restore_stack() {
     rm -f "$DIR/rotate-secrets.sh"
   fi
 }
-# edge_restarts tells whether the edge's definition differs from the running edge: then compose
-# recreates it, and public requests are refused while it restarts.
-edge_restarts() {
+# restarts tells whether a container's definition differs from the one that runs: then compose recreates it.
+restarts() { # service
   local now new
-  now=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' servera-edge 2>/dev/null) || return 1
-  new=$(compose config --hash servera-edge 2>/dev/null | awk '{print $2}')
+  now=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$1" 2>/dev/null) || return 1
+  new=$(compose config --hash "$1" 2>/dev/null | awk '{print $2}')
   [ -n "$new" ] && [ "$now" != "$new" ]
 }
+# before_builder stops the agent when the builder is replaced. Compose replaces that first: a build under way
+# would fail for the agent that still runs, while one the agent breaks off itself starts over.
+before_builder() {
+  if restarts servera-buildkit; then
+    log "This version changes the builder: builds under way start over"
+    docker stop servera-agent >/dev/null 2>&1 || true
+  fi
+}
 announce_edge() {
-  if edge_restarts; then
+  # Public requests are refused while it restarts.
+  if restarts servera-edge; then
     warn "this version changes the edge (Caddy): it restarts, and public requests are refused for about a second"
     # On its own and first: within the whole stack, compose would start it only once every old
     # container has stopped, the control plane included (ADR 0063). The old edge is stopped with
@@ -498,6 +542,7 @@ if [ "$AGENT_ONLY" -eq 1 ]; then
   install_stack
   move_registry
   announce_edge
+  before_builder
   env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
   up --remove-orphans
   if wait_healthy "" "$since"; then
@@ -505,6 +550,7 @@ if [ "$AGENT_ONLY" -eq 1 ]; then
     log "Agent upgraded to $NEW_AGENT"
     exit 0
   fi
+  undisturbed
   SWITCHING=0
   warn "the agent did not reconnect; rolling back to $OLD_AGENT"
   roll_back
@@ -611,6 +657,7 @@ if [ -n "$OLD_PG" ] && [ -n "$NEW_PG" ] && [ "$NEW_PG" -gt "$OLD_PG" ]; then
 fi
 move_registry
 announce_edge
+before_builder
 env_set SERVERA_SERVER_IMAGE "$NEW_SERVER"
 env_set SERVERA_AGENT_IMAGE "$NEW_AGENT"
 STARTED=1
@@ -627,6 +674,7 @@ if wait_healthy "$EXPECTED" "$since"; then
   log "Servera is healthy on ${EXPECTED:-$NEW_SERVER}; the pre-upgrade backup is $DUMP"
   exit 0
 fi
+undisturbed
 SWITCHING=0
 
 # ---- 6. roll back ----------------------------------------------------------------------------------
