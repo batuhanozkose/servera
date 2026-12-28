@@ -39,7 +39,7 @@ func newTestStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() {
 		// t.Context is canceled before cleanup. The pool closes before the drop.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		if _, err := admin.Exec(ctx, "DROP DATABASE "+ident); err != nil {
 			t.Errorf("drop test database: %v", err)
