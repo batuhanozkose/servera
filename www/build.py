@@ -16,6 +16,7 @@ home page's, og.png, is made by hand.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import html
 import json
@@ -57,7 +58,10 @@ VERSION = (re.search(r"^## (v\d[^ ]*) \(", (REPO / "CHANGELOG.md").read_text(), 
 
 
 def changed(*paths: str) -> str:
-    """When any of these files last changed in git, as a date (for sitemap.xml)."""
+    """When any of these files last changed, as a date (for sitemap.xml): today, when the change is
+    not in git yet, as the built page is committed with it."""
+    if git("status", "--porcelain", "--", *paths):
+        return datetime.date.today().isoformat()
     dates = [git("log", "-1", "--format=%cs", "--", p) for p in paths]
     return max([d for d in dates if d] or ["2026-12-20"])
 
