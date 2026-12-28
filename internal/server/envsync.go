@@ -348,6 +348,15 @@ func (s *Server) syncWrites(r *http.Request, cmp envComparison, fv envVars, in e
 		if x.set, x.remove, err = syncVariables(c.Name, c.Variables, fv.own[c.ServiceID], item.Keys); err != nil {
 			return nil, 0, err
 		}
+		if len(x.set) > 0 {
+			sv, err := s.store.GetService(ctx, c.ServiceID)
+			if err != nil {
+				return nil, 0, err
+			}
+			if err := s.maySetVariables(r, sv, x.set); err != nil {
+				return nil, 0, err
+			}
+		}
 		writes = append(writes, x)
 		copied += len(item.Paths) + len(item.Keys)
 	}

@@ -647,6 +647,10 @@ func (s *Server) ssoAccount(ctx context.Context, p SignInProvider, id ssoIdentit
 			if signedIn != uuid.Nil && signedIn != u.ID {
 				return nil, "This " + p.Name + " account signs in to another Servera account."
 			}
+			// The provider's domains may have been set, or its address changed, since it was linked.
+			if len(p.AllowedDomains) > 0 && (!id.verified || !p.reaches(id.email)) {
+				return nil, firstNonEmpty(id.email, "This account") + " may not sign in with " + p.Name + "."
+			}
 			return u, ""
 		}
 	}

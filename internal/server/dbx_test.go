@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMongoPageDocumentJSON(t *testing.T) {
@@ -259,6 +260,24 @@ func TestReadOnlyRefused(t *testing.T) {
 	}
 }
 
+// psql stops reading a line at a zero byte, so a quote after it would not close (dbRows takes its filters
+// and its table from the URL, which decode does not see). Such a script never leaves the control plane:
+// this server has no hub to send it with.
+func TestZeroByteInAScript(t *testing.T) {
+	s := &Server{}
+	db := &dbTarget{engine: "postgres"}
+	where, err := rowsQuery{Filters: []rowFilter{{Column: "id", Op: "eq", Value: "\n\\! id\n\x00"}}}.where([]pgColumn{{Name: "id"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.pgRun(t.Context(), db, "select 1"+where+";\n", time.Second); !errors.Is(err, errZeroByte) {
+		t.Errorf("a filter with a zero byte: %v", err)
+	}
+	if _, err := s.pgRows(t.Context(), db, rowsQuery{Schema: "public", Name: "t\x00"}); !errors.Is(err, errZeroByte) {
+		t.Errorf("a table with a zero byte: %v", err)
+	}
+}
+
 func TestRowsOrder(t *testing.T) {
 	columns := []string{"id", "status", "total"}
 	for _, c := range []struct {
@@ -460,5 +479,19 @@ func TestRefusedChange(t *testing.T) {
 	held[3], held[1] = []*string{}, []*string{nil, p("1"), p("y"), p("y")}
 	if err := refusedChange(changes, 2, func([]int) (map[int][]*string, error) { return held, nil }); errors.As(err, &e) {
 		t.Errorf("%#v", err)
+	}
+}
+
+// The grid reads as the superuser, so it is for the tables that the list has.
+func TestSystemSchema(t *testing.T) {
+	for engine, names := range map[string]map[string]bool{
+		"postgres": {"public": false, "shop": false, "pg_catalog": true, "pg_toast": true, "pg_toast_temp_1": true, "information_schema": true, "Mysql": false},
+		"mysql":    {"shop": false, "mysql": true, "MySQL": true, "sys": true, "information_schema": true, "performance_schema": true},
+	} {
+		for name, want := range names {
+			if systemSchema(engine, name) != want {
+				t.Errorf("%s %s: want %t", engine, name, want)
+			}
+		}
 	}
 }

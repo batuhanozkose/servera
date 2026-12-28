@@ -1881,6 +1881,22 @@ func (s *Store) HostnameTakenByOther(ctx context.Context, host string, serviceID
 	return err != nil || taken // unsure: as taken, so the long name is used
 }
 
+// underOthersWildcard is why a name was refused by UnderOthersWildcard.
+const underOthersWildcard = "another workspace has the wildcard that covers this name; the installation's administrator can add it"
+
+// UnderOthersWildcard says whether a service of another workspace has the wildcard that serves host now.
+// Whoever took the name would be sent that service's visitors, with their cookies.
+func (s *Store) UnderOthersWildcard(ctx context.Context, host string, workspaceID uuid.UUID) bool {
+	_, parent, ok := strings.Cut(host, ".")
+	if !ok || strings.HasPrefix(host, "*.") {
+		return false
+	}
+	var others bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM domains d JOIN services s ON s.id=d.service_id JOIN projects p ON p.id=s.project_id
+		WHERE (d.hostname=lower($1) OR d.previous_hostname=lower($1)) AND p.workspace_id<>$2)`, "*."+parent, workspaceID).Scan(&others)
+	return err != nil || others // unsure: refused
+}
+
 // DomainHostnames are the hostnames of every domain of every service.
 func (s *Store) DomainHostnames(ctx context.Context) ([]string, error) {
 	// The names still served after a move count too: the tunnel must keep their records (ADR 0095).

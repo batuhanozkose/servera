@@ -449,6 +449,18 @@ func (d *dockerDatabase) mongo(t *testing.T) {
 	if _, err := d.s.mongoDocuments(t.Context(), d.t, mongoQuery{Database: "shop", Collection: "orders", Filter: `{ n: db.orders.aggregate([{ "\u0024out": "copy" }]).toArray() }`}); err == nil {
 		t.Error("a filter wrote")
 	}
+	// One document is read as a page of them is, and a name with a sign that means something in an address
+	// is still that name.
+	if doc, err := d.s.mongoDocument(t.Context(), d.t, "shop", "orders", "1"); err != nil || strings.Join(strings.Fields(string(doc.RawMessage)), "") != `{"_id":1,"n":1,"s":"a/b"}` {
+		t.Errorf("a document: %s %v", doc.RawMessage, err)
+	}
+	if doc, err := d.s.mongoDocument(t.Context(), d.t, "admin", "system.users", `"admin.root"`); err == nil {
+		t.Errorf("a user's document: %s", doc.RawMessage)
+	}
+	var name string
+	if _, err := d.s.mongoRun(t.Context(), d.t, "a#b&c%25", "db.getName()", 10*time.Second, &name); err != nil || name != "a#b&c%25" {
+		t.Errorf("the database's name: %q %v", name, err)
+	}
 	d.writes(t, `db.getSiblingDB("admin").dropUser("servera_reader")`)
 	d.reads(t, map[string]string{`db.getCollectionNames()`: `["orders"]`, `db.orders.countDocuments()`: `2`})
 }

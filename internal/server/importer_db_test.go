@@ -165,6 +165,35 @@ func TestImportRailwayRefusesDomains(t *testing.T) {
 		t.Errorf("a member's import stored %v, want %v", hosts, own)
 	}
 
+	// A wildcard of another workspace covers a name that comes with the project: it stays there.
+	_, theirs, err := store.CreateProject(ctx, func() uuid.UUID {
+		ws, err := store.CreateWorkspace(ctx, owner.ID, "Other")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ws.ID
+	}(), "Theirs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wild, err := store.CreateService(ctx, NewService{ProjectID: theirs.ProjectID, Name: "wild", Kind: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(ctx, `DELETE FROM domains`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateDomain(ctx, wild.ID, theirs.ID, "*.example.test", "custom", nil); err != nil {
+		t.Fatal(err)
+	}
+	run(tokenFor(member), "/import/railway", &res)
+	if hosts, err = store.DomainHostnames(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Sort(hosts); !slices.Equal(hosts, []string{"*.example.test", "*.shop.example.test"}) {
+		t.Errorf("beside another workspace's wildcard a member's import left %v", hosts)
+	}
+
 	// The administrator may choose a name under the apps domain, but none of Servera's own.
 	run(tokenFor(owner.ID), "/import/railway/plan", &plan)
 	want := []string{"*.apps.test", "*.shop.example.test", "old.apps.test", "other.apps.test", "shop.example.test"}

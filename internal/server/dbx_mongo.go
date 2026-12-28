@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ import (
 // database's container with --json, its values passed as JSON string literals and read back as
 // relaxed Extended JSON. Documents are shown and edited as Extended JSON, the way Compass does.
 
-// mongoCmd runs mongosh as the container's root user on a database (SERVERA_DB) with a script
+// mongoCmd runs mongosh as the container's root user on a database (SERVERA_DB, escaped as part of an address) with a script
 // (SERVERA_CODE), both from the environment, so nothing is quoted for a shell.
 var mongoCmd = mongoCmdAs("$MONGO_INITDB_ROOT_USERNAME", "$MONGO_INITDB_ROOT_PASSWORD")
 
@@ -44,7 +45,7 @@ func (s *Server) mongoRun(ctx context.Context, t *dbTarget, database, code strin
 	if !mongoDBName.MatchString(database) {
 		return false, validationError{fmt.Errorf("%q is not a database name", database)}
 	}
-	cmd, env := mongoCmd, map[string]string{"SERVERA_DB": database, "SERVERA_CODE": code}
+	cmd, env := mongoCmd, map[string]string{"SERVERA_DB": url.PathEscape(database), "SERVERA_CODE": code}
 	if t.reader != "" {
 		cmd, env["SERVERA_READER"] = mongoCmdAs(dbengine.Reader, "$SERVERA_READER"), t.reader
 	}
@@ -406,7 +407,10 @@ try { total = Number(c.countDocuments(filter, { maxTimeMS: 3000 })); exact = tru
 func (s *Server) mongoDocument(ctx context.Context, t *dbTarget, database, collection, id string) (mongoDocumentResponse, error) {
 	code := mongoExact + fmt.Sprintf(`__exact(db.getCollection(%s).findOne({ _id: %s }))`, jsLit(collection), mongoValue(id))
 	var doc mongoDocumentResponse
-	if _, err := s.mongoRun(ctx, t, database, code, 15*time.Second, &doc); err != nil {
+	if err := s.asReader(ctx, t, func(t *dbTarget) error {
+		_, err := s.mongoRun(ctx, t, database, code, 15*time.Second, &doc)
+		return err
+	}); err != nil {
 		return mongoDocumentResponse{}, err
 	}
 	if string(doc.RawMessage) == "null" {

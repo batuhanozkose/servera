@@ -43,7 +43,14 @@ func pgOptions(timeout time.Duration) map[string]string {
 }
 
 // pgRun runs a script and returns stdout; a failure carries psql's message.
+//
+// A script with a zero byte is refused: psql drops the rest of the line after one, a closing quote with it,
+// and what stands in the quotes next would be read as SQL and as psql's own commands (\! runs a shell).
+// PostgreSQL's text cannot hold one anyway.
 func (s *Server) pgRun(ctx context.Context, t *dbTarget, script string, timeout time.Duration) (string, bool, error) {
+	if strings.ContainsRune(script, 0) {
+		return "", false, errZeroByte
+	}
 	cmd, env := psqlCmd, pgOptions(timeout)
 	if t.reader != "" {
 		cmd, env["SERVERA_READER"] = psqlReaderCmd, t.reader

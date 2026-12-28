@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -142,6 +143,15 @@ func splitTable(v string) (string, string, error) {
 	return schema, name, nil
 }
 
+// systemSchema is a schema that the table list leaves out. The grid reads as the superuser, whom these
+// show more than the login of read-only queries (ADR 0119): a standby's settings hold a password.
+func systemSchema(engine, schema string) bool {
+	if engine == "mysql" {
+		return slices.Contains([]string{"mysql", "information_schema", "performance_schema", "sys"}, strings.ToLower(schema))
+	}
+	return schema == "information_schema" || strings.HasPrefix(schema, "pg_")
+}
+
 // needEngine refuses a request for engines other than the ones named.
 func needEngines(t *dbTarget, engines ...string) error {
 	for _, e := range engines {
@@ -190,6 +200,10 @@ func (s *Server) dbRows(w http.ResponseWriter, r *http.Request) {
 	schema, name, err := splitTable(q.Get("table"))
 	if err != nil {
 		s.fail(w, err)
+		return
+	}
+	if systemSchema(t.engine, schema) {
+		s.fail(w, validationError{errors.New("the grid shows the database's own tables: read a system table with a query")})
 		return
 	}
 	rq := rowsQuery{Schema: schema, Name: name, Sort: q.Get("sort"), Desc: q.Get("desc") == "true", Full: q.Get("full") == "true",

@@ -116,13 +116,15 @@ var errForbidden = errors.New("forbidden")
 // errOthersImage: an image Servera built for another service (ADR 0042).
 var errOthersImage = errors.New("this image was built by Servera for another service; deploy that service's source instead")
 
+var errZeroByte = validationError{errors.New("the text has a zero byte in it, which nothing here can keep: copy it again as plain text")}
+
 func decode(r *http.Request, v any) error {
 	var raw bytes.Buffer
 	if err := decodeAny(r, v, &raw); err != nil {
 		return err
 	}
 	if hasZeroByte(raw.Bytes()) {
-		return validationError{errors.New("the text has a zero byte in it, which nothing here can keep: copy it again as plain text")}
+		return errZeroByte
 	}
 	return nil
 }
@@ -1804,6 +1806,10 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if err := s.maySetVariables(r, sv, in.Set); err != nil {
+		s.fail(w, err)
+		return
+	}
 	if err := s.store.UpsertVariablesSealing(r.Context(), sv.ProjectID, env.ID, &sv.ID, in.Set, in.Remove, in.Seal); err != nil {
 		s.fail(w, err)
 		return
@@ -2138,6 +2144,9 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.mayDeploy(r.Context(), sv, old.EnvironmentID, "redeploy") // before a rollback changes the settings
 	}
+	if err == nil {
+		err = s.mayRepeat(r, sv, old)
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -2345,8 +2354,8 @@ func (s *Server) refusesDomain(host string, custom, admin bool) (status int, why
 	// too (ADR 0095).
 	if custom && !admin {
 		for _, base := range n.appBases() {
-			if strings.HasSuffix(host, "."+base) {
-				return http.StatusUnprocessableEntity, "names under " + base + " are given out by Servera; use a domain of your own"
+			if host == base || strings.HasSuffix(host, "."+base) {
+				return http.StatusUnprocessableEntity, base + " and the names under " + base + " are given out by Servera; use a domain of your own"
 			}
 		}
 	}
@@ -2393,6 +2402,17 @@ func (s *Server) createDomain(w http.ResponseWriter, r *http.Request) {
 	if in.TargetPort != nil && (*in.TargetPort < 1 || *in.TargetPort > 65535) {
 		writeError(w, http.StatusUnprocessableEntity, "targetPort must be between 1 and 65535")
 		return
+	}
+	if kind == "custom" && !s.isInstanceAdmin(r) {
+		p, err := s.store.GetProject(r.Context(), sv.ProjectID)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if s.store.UnderOthersWildcard(r.Context(), host, p.WorkspaceID) {
+			writeError(w, http.StatusConflict, underOthersWildcard)
+			return
+		}
 	}
 	d, err := s.store.CreateDomain(r.Context(), sv.ID, env.ID, host, kind, in.TargetPort)
 	if errors.Is(err, ErrConflict) {

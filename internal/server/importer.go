@@ -1211,6 +1211,20 @@ func (s *Server) importWorkspace(r *http.Request, access string, asked uuid.UUID
 // (ADR 0025). Finishing the move drops it.
 func (s *Server) importPlanned(r *http.Request, wsID uuid.UUID, plan *ImportPlan, m *Migration, token string, in importOptions) (*ImportResult, error) {
 	uid := principal(r.Context()).UserID
+	if !s.isInstanceAdmin(r) {
+		for _, ep := range plan.Environments {
+			for i := range ep.Services {
+				sp := &ep.Services[i]
+				sp.CustomDomains = slices.DeleteFunc(sp.CustomDomains, func(host string) bool {
+					others := s.store.UnderOthersWildcard(r.Context(), host, wsID)
+					if others {
+						sp.Warnings = append(sp.Warnings, host+" does not come over: "+underOthersWildcard)
+					}
+					return others
+				})
+			}
+		}
+	}
 	res, err := s.applyImport(r.Context(), wsID, plan)
 	if err != nil {
 		return nil, err
