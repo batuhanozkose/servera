@@ -98,7 +98,7 @@ what it says.
 
 - **Someone with a Servera account** signs in to it when the provider confirms the same email
   address. The first time links the provider's account to it; after that the provider's own id finds
-  it, even if the address changes.
+  it, even if the address changes, as long as it is in the provider's **Email domains** (when it has any).
 - **An account with two-step sign-in, or an administrator's,** is never opened by an address
   alone: a provider would skip its second step. Its owner signs in with the password and code once,
   then chooses **Connect** next to the provider in **Settings → You**; from then on the provider

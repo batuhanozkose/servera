@@ -20,7 +20,9 @@ Run the test scripts named here against a dev stack to check a control still hol
 See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-test.sh`.
 
 - Symlinks that resolve outside the source are removed before the agent reads it; the root directory
-  and Dockerfile must resolve inside it.
+  and Dockerfile must resolve inside it, and so must the files that Railpack's variables name.
+- Planning a build runs none of the repository's code: a package is asked for by its name alone, and the tool that
+  looks up versions (mise) runs in its safe mode.
 - Git credentials are sent only to `https://<host>/<owner>/` of the repository; submodules may only use
   HTTPS; repository URLs with credentials are rejected; GitHub tokens are never sent to other hosts. With
   the GitHub App a server fetches code with a token that can only read code; `SERVERA_GITHUB_TOKEN` and an
@@ -93,7 +95,8 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-tes
   anything a browser could read as another host (`//`, `/\`, a control character it drops) goes to
   the start page instead. A protected domain's sign-in link names a hostname, checked as one before
   any lookup ([ADR 0072](../adr/0072-internal-security-review.md)).
-- A database's commands (start, health check, pre-deploy, cron) and image are an admin's.
+- A database's commands (start, health check, pre-deploy, cron) and image are an admin's, and so are the variables
+  that a shell or a program loader takes code from and a redeploy that brings back another image.
 - A read-only query in the data browser, a member's, runs as `servera_reader`, a login Servera makes in
   the database that has the right to read data and statistics and no other: no files, no server
   settings, no functions that act. The transaction is read-only too, only statements that read are
@@ -125,7 +128,10 @@ See [ADR 0017](../adr/0017-object-storage.md); checked by `scripts/storage-test.
   sniffing on the environment network), with an init process and a limit of 4096 processes; Servera
   only touches Docker objects labelled `dev.servera.managed=true`.
 - Traffic from containers to link-local addresses (cloud metadata services such as
-  `169.254.169.254`) is dropped by the node firewall.
+  `169.254.169.254`) is dropped by the node firewall, from build steps and functions' preparation too. Only names
+  (port 53) may be asked there.
+- Between servers, only environments and Servera's own containers send traffic. A build step cannot reach a service
+  on another server except through its domain, like any visitor.
 - The agent joins every environment network (for health checks); its only listener, the edge's
   on-demand TLS check and wake-ups, answers the edge alone, whose addresses it asks of Docker.
 - The names of Servera's own containers, and those it gives the containers of services, cannot be a
@@ -150,7 +156,8 @@ See [ADR 0017](../adr/0017-object-storage.md); checked by `scripts/storage-test.
   and all their data.
 - Agents authenticate with per-node tokens.
   What a node reports (workload states and addresses, logs) is kept only for the deployments placed
-  on it, so a stolen node token reaches no other server's work; its mesh key must be a WireGuard
+  on it, so a stolen node token changes no other server's. A server that was taken over can still offer itself
+  as a replica of a service whose deployment id it knows and get some of its requests: remove it at once. Its mesh key must be a WireGuard
   key no other node has ([ADR 0072](../adr/0072-internal-security-review.md)).
 - Pre-deploy commands and cron runs get the same limits as long-running containers.
 

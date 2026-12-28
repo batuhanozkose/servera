@@ -154,6 +154,8 @@ A custom domain can be `*.example.com`: every name one label under it (`acme.exa
 - Each name gets its own certificate on its first HTTPS visit. Let's Encrypt issues at most 50 a week
   per registered domain, so a product with more new names than that a week is not served well yet.
 - Team only (below) covers every name under it.
+- A name under it can have a domain of its own in the same workspace. In another workspace only the
+  installation's administrator can add one, as it would take the wildcard's visitors.
 
 See [ADR 0061](../adr/0061-wildcard-domains.md).
 

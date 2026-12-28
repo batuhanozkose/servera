@@ -15,6 +15,39 @@ How to write an entry:
   series: what does not have to hold it back goes in a bullet that begins with "Nothing to do".
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
+## Unreleased
+
+### Security
+
+Most of these were found and reported privately by @EminCimen, two of them with a fix; the rest came up while we
+checked the report. All of them take an account that can already deploy or change something, except where it says
+otherwise. Installations whose members all trust each other are at much less risk, but please upgrade.
+
+- **A repository could run commands on the server while its build was planned** (critical). A package name in
+  `railpack.json` or `RAILPACK_PACKAGES` could carry more than a name. Names are now only names, and the tool that
+  looks them up runs in its safe mode.
+- **A build variable could show files of the server in the build log** (high), among them the key of the private network
+  between servers. The two variables that name a file now stay inside the repository.
+- **The data browser could run commands in a PostgreSQL container** (high), with a filter that had a character no text
+  can hold. Such a filter is refused.
+- **A member could make a database run a command or an earlier image.** Variables that a shell takes code from, and
+  a redeploy that brings back another image, are now an admin's on a database, as its image and commands were.
+- **A name under another workspace's wildcard domain** could be taken by any member of the installation, and with it
+  that wildcard's visitors. Only an administrator can add one now, and the apps domain itself.
+- **Build steps reached services on other servers past the edge**, and so past sign-in and limits, on installations with
+  several servers. On servers that had Docker settings of their own, they also reached the cloud's metadata service.
+- **A server that was taken over** could change the state of deployments on other servers by reporting them twice.
+- **MySQL behind a TCP proxy with Require TLS** took unencrypted clients until the certificate had arrived.
+- **A sign-in provider's email domains** now hold for accounts that were linked before they were set.
+- **The sign-in cookie of a protected domain** no longer reaches a service at the same name without protection.
+- **The data browser's table view** no longer opens the database's system tables, which show more to it than to a query.
+
+### Upgrade notes
+
+- Nothing to do for most installations. Three things that worked before no longer do: a build step that used the cloud's
+  own credentials from the metadata service, a MySQL client without TLS behind a proxy that requires it, and signing in
+  with an address outside the provider's email domains.
+
 ## v0.1.0-rc.59 (2026-12-28)
 
 ### Security

@@ -47,7 +47,10 @@ welcome; since 2026-12-25 1.0 no longer waits for one ([roadmap](../ROADMAP.md))
 
 8. **A command run in a database's container is an admin's**, as its image and start command
    already were (ADR 0042): the health check command, the pre-deploy command and the cron schedule.
-   Each runs as the database's superuser, beside its files.
+   Each runs as the database's superuser, beside its files. Since 2026-12-29 the same holds for the
+   variables a shell or a program loader takes code from (`BASH_ENV`, `LD_PRELOAD`, `PATH` and their
+   kind), set by hand or copied from another environment, and for repeating a deployment that ran
+   another image than the last one that went live: it is an image update undone.
 9. **The data browser's read-only mode is a boundary.** It is what members have, and it connects as
    the superuser. PostgreSQL lets `DO` and `COPY … TO PROGRAM` run in a read-only transaction, so
    read-only runs only statements that read (`SELECT`, `WITH`, `EXPLAIN`, `SHOW`, `TABLE`,
@@ -55,7 +58,10 @@ welcome; since 2026-12-25 1.0 no longer waits for one ([roadmap](../ROADMAP.md))
    MongoDB request is a query and nothing else: `db`, its collections, read and cursor methods, and
    values; any other word is refused. Valkey's container commands (`CONFIG`, `ACL`) carry no flags of
    their own, so the subcommand's flags decide. Since 2026-12-24 a read-only query also runs as a login
-   that can only read ([ADR 0119](0119-a-login-that-can-only-read.md)).
+   that can only read ([ADR 0119](0119-a-login-that-can-only-read.md)). Since 2026-12-29 a script with
+   a zero byte never reaches `psql`, which drops the rest of a line after one, the closing quote with
+   it. The grid still reads as the superuser, to show and change every table, so it opens no system
+   schema: those are for a query, which the reader's rights hold.
 
 ### Agent
 
@@ -64,21 +70,38 @@ welcome; since 2026-12-25 1.0 no longer waits for one ([roadmap](../ROADMAP.md))
     the checkout are removed and the root folder is resolved inside it, as builds already did
     (ADR 0016).
 
+    **Planning a build runs nothing of the source's and reads nothing outside it** (2026-12-29).
+    Railpack plans in the agent's process, beside the Docker socket. It asks mise for versions, and a
+    package's name could carry options, whose templates run commands. A package's name is now a name
+    and nothing else, and mise always runs in its safe mode, through a script in the place where
+    Railpack keeps it. The two variables that name a file (`RAILPACK_CONFIG_FILE`,
+    `RAILPACK_SHELL_SCRIPT`) stay inside the repository. Planning in a process of its own, without the
+    socket, is the stronger wall and comes after 1.0.
+
 11. **A node speaks for what runs on it.** A node's token lets its agent report workload states,
     addresses and logs; a stolen one could mark other nodes' deployments crashed, give their
     replicas its own addresses (where every other node's proxies would send their traffic) or write
     logs into other projects. An address in another node's range of environment subnets
     (`10.<128+mesh index>.0.0/16`) is dropped, so no node can name another's replicas. A report
-    marks crashed or recovered only deployments placed on the node, or that its last report already
-    had, and a log line counts only for those, with the service and environment of its deployment,
+    marks crashed or recovered only deployments placed on the node, or that its last report was
+    already heard for (not merely named: until 2026-12-29 naming one twice was enough), and a log line counts only for those, with the service and environment of its deployment,
     not what the line says. Filtering the routes by placement too was tried and dropped: a replica
     moved away keeps serving where it was until its replacement is up, and reports that ran ahead
     of the database cost a request in a hundred during a drain.
+    What this leaves: a server that was taken over can still offer itself as a replica of a
+    deployment whose id it knows, and get a part of its requests.
 12. **A node's mesh key is a WireGuard key, and its own.** It must decode to 32 bytes, its endpoint
     must be a host and port, and no other node may have it; it goes into every peer list.
 13. **One-off containers have the workload's limits**: a pre-deploy command or a cron run gets
     `NET_RAW` dropped, the process limit and the service's CPU limit, as its long-running
     containers do.
+
+### Network
+
+- **Only environments and Servera's own containers leave over the mesh** (2026-12-29). Docker replaces a
+  build step's address by the server's own, which the other servers take for its edge, and the edge may
+  reach every service with a domain. The metadata service is closed to the networks where builds and
+  functions are prepared too, wherever Docker put them; a name server at a link-local address stays open.
 
 ### Outbound requests and mail
 

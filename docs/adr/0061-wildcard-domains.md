@@ -22,6 +22,9 @@ Every domain was one name. A product that gives each customer an address (`acme.
    wildcard record answers, and reports it live once it points here, without probing HTTPS: a probe
    would spend a certificate on a name nobody uses. The record to create is `*`.
 4. Behind sign-in (ADR 0058), the wildcard's setting covers every name under it.
+5. **A name under another workspace's wildcard is the administrator's to add** (2026-12-29). It would win over
+   the wildcard and get that service's visitors, with the cookies they have for it. Within the workspace that
+   has the wildcard, any member adds one.
 
 ## Consequences
 

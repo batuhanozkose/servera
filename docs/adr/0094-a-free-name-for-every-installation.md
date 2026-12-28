@@ -63,7 +63,7 @@ reason (`vercel.app`, `up.railway.app`, `netlify.app`, `github.io`).
 - A name follows each address family apart: a renewal over IPv4 sets its A records, over IPv6 its
   AAAA records; the control plane renews over both. A family not renewed for three days while the
   other is goes.
-- Limits: three claims a day and five names held per address, twelve challenges an hour per name.
+- Limits: three claims a day and five names held per address (IPv6: per /64 network), twelve challenges an hour per name.
   Challenge records go after an hour. A name is never handed out twice.
 - The edge image (`2.11.9-3`) has caddy-dns/acmedns. The control plane's edge gets the name's
   certificate, for the name and `*.name`, with DNS challenges only; hosts it covers get no

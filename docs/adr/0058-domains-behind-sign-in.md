@@ -26,7 +26,7 @@ keep strangers out. Railway offers this only on its Enterprise plan.
    cookies are sealed with the installation's key and bound to their host.
 4. **Access is checked on every request**, with each yes reused for a minute: someone removed from
    the workspace is shut out within a minute, whatever their cookie says.
-5. **The service never sees the access cookie**: the edge removes it before the request reaches the
+5. **The service never sees the access cookie** (since 2026-12-29 no service does, an open one neither): the edge removes it before the request reaches the
    service, so the service's logs cannot leak it.
 6. **A request that is not a page** (not a GET or HEAD, or asking for JSON) gets 401 instead of a
    redirect to a sign-in page it cannot show.

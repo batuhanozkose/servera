@@ -10,7 +10,7 @@ with the same name as a shared one wins. Changes apply on the next deploy:
 
 Shared variables are for apps. A database does not receive one whose name makes a program run other code:
 `PATH`, `HOME`, `LD_PRELOAD`, `NODE_OPTIONS`, `PYTHONPATH`, `BASH_ENV` and the like, and names that end in `_ARGS`
-or `_EXTRA_FLAGS`. Set it on the database itself when it needs one; an agent [asks first](ask-first.md).
+or `_EXTRA_FLAGS`. Set it on the database itself when it needs one, which takes a project admin; an agent [asks first](ask-first.md).
 
 ## Edit them
 
