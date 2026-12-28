@@ -1167,7 +1167,7 @@ func (s *Server) environmentServices(ctx context.Context, p Project, envID uuid.
 						}
 					}
 				}
-				for _, ws := range s.hub.WorkloadStatuses(d.ID) {
+				for _, ws := range s.hub.Workloads(d) {
 					n.CPU += ws.CPUPercent
 					n.MemoryMB += float64(ws.MemoryBytes) / (1 << 20)
 					n.Replicas = append(n.Replicas, ws)
@@ -2129,7 +2129,7 @@ func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.deployer.sayWhyQueued(&d)
-	writeJSON(w, http.StatusOK, deploymentDetail{Deployment: d, Replicas: s.hub.WorkloadStatuses(d.ID)})
+	writeJSON(w, http.StatusOK, deploymentDetail{Deployment: d, Replicas: s.hub.Workloads(d)})
 }
 
 type redeployRequest struct {

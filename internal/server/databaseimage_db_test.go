@@ -70,6 +70,33 @@ func TestMemberCannotPutBackADatabaseImage(t *testing.T) {
 	if code := ask(member.ID, now, ""); code != http.StatusCreated {
 		t.Errorf("member, the image it runs: %d", code)
 	}
+	// One that failed before its image was known runs what is saved, as Deploy would: with a digest in the
+	// settings, or with a tag that an admin has just chosen. What is no longer saved stays an admin's.
+	failed := func(image string) uuid.UUID {
+		t.Helper()
+		cfg := model.ServiceConfig{Source: model.SourceConfig{Type: model.SourceImage, Image: image}}
+		if err := store.UpdateInstanceConfig(ctx, f.service.ID, env, cfg); err != nil {
+			t.Fatal(err)
+		}
+		d := Deployment{ServiceID: f.service.ID, EnvironmentID: env, Trigger: "manual", Config: cfg}
+		if err := store.CreateDeployment(ctx, &d); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetDeploymentStatus(ctx, d.ID, StatusFailed, "pull"); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	pinned := failed("postgres:17@sha256:" + strings.Repeat("c", 64))
+	if code := ask(member.ID, pinned, ""); code != http.StatusCreated {
+		t.Errorf("member, a failed one with a digest: %d", code)
+	}
+	if code := ask(member.ID, failed("postgres:17.5"), ""); code != http.StatusCreated {
+		t.Errorf("member, a failed one with a new tag: %d", code)
+	}
+	if code := ask(member.ID, pinned, ""); code != http.StatusForbidden {
+		t.Errorf("member, a failed one of other settings: %d", code)
+	}
 	// Stopped, it is started again the same way.
 	if _, err := store.db.Exec(ctx, `UPDATE deployments SET status='removed' WHERE service_id=$1`, f.service.ID); err != nil {
 		t.Fatal(err)

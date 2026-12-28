@@ -88,6 +88,10 @@ welcome; since 2026-12-25 1.0 no longer waits for one ([roadmap](../ROADMAP.md))
     not what the line says. Filtering the routes by placement too was tried and dropped: a replica
     moved away keeps serving where it was until its replacement is up, and reports that ran ahead
     of the database cost a request in a hundred during a drain.
+    Since 2026-12-29 everything that decides or shows a deployment's state goes by the same rule: whether
+    it goes live, whether the version before has stopped, its alerts and measurements. Until then a server
+    could end a deployment on its way elsewhere, or have it go live, with one report.
+
     What this leaves: a server that was taken over can still offer itself as a replica of a
     deployment whose id it knows, and get a part of its requests.
 12. **A node's mesh key is a WireGuard key, and its own.** It must decode to 32 bytes, its endpoint

@@ -718,7 +718,9 @@ func (h *Hub) NodeStatus(nodeID uuid.UUID) (protocol.NodeStatus, bool) {
 	return st, ok
 }
 
-// WorkloadStatuses returns the last known status of every workload of a deployment.
+// WorkloadStatuses returns the last known status of every workload of a deployment, whichever node reported
+// it. That is for routes, where a replica serves until its replacement is up; what a deployment's state is
+// decided by, or shown as, comes from Workloads.
 func (h *Hub) WorkloadStatuses(deploymentID uuid.UUID) []protocol.WorkloadStatus {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -729,6 +731,33 @@ func (h *Hub) WorkloadStatuses(deploymentID uuid.UUID) []protocol.WorkloadStatus
 			if w.DeploymentID == id {
 				out = append(out, w)
 			}
+		}
+	}
+	return out
+}
+
+// Workloads are a deployment's workloads as reported by the nodes that may speak for it: those it is placed
+// on, and those that were heard for it before (ownReport).
+func (h *Hub) Workloads(d Deployment) []protocol.WorkloadStatus {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []protocol.WorkloadStatus
+	for node := range h.status {
+		out = append(out, h.workloadsLocked(node, d)...)
+	}
+	return out
+}
+
+// workloadsLocked are the workloads of a deployment on one node, when that node may speak for it.
+func (h *Hub) workloadsLocked(node uuid.UUID, d Deployment) []protocol.WorkloadStatus {
+	id := d.ID.String()
+	if !h.accepted[node][id] && !slices.Contains(d.Nodes(), node) {
+		return nil
+	}
+	var out []protocol.WorkloadStatus
+	for _, w := range h.status[node].Workloads {
+		if w.DeploymentID == id {
+			out = append(out, w)
 		}
 	}
 	return out

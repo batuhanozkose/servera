@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -106,8 +107,18 @@ func (s *Server) mayRepeat(r *http.Request, sv Service, old Deployment) error {
 		if err != nil {
 			return err
 		}
-		if last == "" || last == old.Image || old.Image == "" && imageName(last) == old.Config.Source.Image {
+		if last == "" || last == old.Image {
 			return nil
+		}
+		// One that failed before its image was known, of the source that is saved: Deploy would run the same.
+		if old.Image == "" {
+			inst, err := s.store.GetInstance(r.Context(), old.ServiceID, old.EnvironmentID)
+			if err != nil {
+				return err
+			}
+			if reflect.DeepEqual(inst.Config.Source, old.Config.Source) {
+				return nil
+			}
 		}
 	}
 	err := s.authorizeProject(r, sv.ProjectID, "admin")

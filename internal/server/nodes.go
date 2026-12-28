@@ -686,7 +686,7 @@ func (s *Server) runMove(sv Service, envID uuid.UUID, inst ServiceInstance, vol 
 		_, _ = s.store.db.Exec(ctx, `UPDATE deployments SET finished_at=now() - interval '1 hour' WHERE id=$1`, old.ID)
 		s.hub.Push(ctx, src.ID)
 		deadline := time.Now().Add(2 * time.Minute)
-		for len(s.hub.WorkloadStatuses(old.ID)) > 0 {
+		for len(s.hub.Workloads(old)) > 0 {
 			if time.Now().After(deadline) {
 				restart("It did not stop on " + src.Name + " within 2 minutes")
 				return

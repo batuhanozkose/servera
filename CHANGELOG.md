@@ -36,7 +36,8 @@ otherwise. Installations whose members all trust each other are at much less ris
   that wildcard's visitors. Only an administrator can add one now, and the apps domain itself.
 - **Build steps reached services on other servers past the edge**, and so past sign-in and limits, on installations with
   several servers. On servers that had Docker settings of their own, they also reached the cloud's metadata service.
-- **A server that was taken over** could change the state of deployments on other servers by reporting them twice.
+- **A server that was taken over** could change the state of deployments on other servers, or decide whether a new
+  one goes live there, by reporting them as its own.
 - **MySQL behind a TCP proxy with Require TLS** took unencrypted clients until the certificate had arrived.
 - **A sign-in provider's email domains** now hold for accounts that were linked before they were set.
 - **The sign-in cookie of a protected domain** no longer reaches a service at the same name without protection.

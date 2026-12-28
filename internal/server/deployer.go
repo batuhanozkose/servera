@@ -1150,7 +1150,14 @@ func structuredMessage(line string) (message string, wrong bool) {
 // containers, and those of the overtaken deployments that were still starting, are gone from
 // the node.
 func (d *deployer) stopPrevious(ctx context.Context, dep Deployment, overtaken []uuid.UUID) error {
-	wait := slices.Clone(overtaken)
+	var wait []Deployment
+	for _, id := range overtaken {
+		d, err := d.srv.store.GetDeployment(ctx, id)
+		if err != nil {
+			return err
+		}
+		wait = append(wait, d)
+	}
 	prev, err := d.srv.store.ActiveDeployment(ctx, dep.ServiceID, dep.EnvironmentID)
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -1163,7 +1170,7 @@ func (d *deployer) stopPrevious(ctx context.Context, dep Deployment, overtaken [
 		}
 		// Remove the drain window for this deployment: it must stop now.
 		_, _ = d.srv.store.db.Exec(ctx, `UPDATE deployments SET finished_at=now() - interval '1 hour' WHERE id=$1`, prev.ID)
-		wait = append(wait, prev.ID)
+		wait = append(wait, prev)
 	}
 	if len(wait) == 0 {
 		return nil
@@ -1172,8 +1179,8 @@ func (d *deployer) stopPrevious(ctx context.Context, dep Deployment, overtaken [
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		running := false
-		for _, id := range wait {
-			if len(d.srv.hub.WorkloadStatuses(id)) > 0 {
+		for _, old := range wait {
+			if len(d.srv.hub.Workloads(old)) > 0 {
 				running = true
 			}
 		}
@@ -1246,7 +1253,7 @@ func (d *deployer) watch(ctx context.Context, dep Deployment) {
 		if err != nil || cur.Status != StatusDeploying {
 			return
 		}
-		statuses := d.srv.hub.WorkloadStatuses(dep.ID)
+		statuses := d.srv.hub.Workloads(cur)
 		if at, all := runningSince(statuses, want, cur.StartedAt); all && !checking {
 			checking = true
 			deadline = at.Add(timeout)

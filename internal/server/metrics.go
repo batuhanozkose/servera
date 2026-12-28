@@ -82,7 +82,7 @@ func (s *Server) sampleMetrics(ctx context.Context, ts time.Time) {
 	deps, err := s.store.DeploymentsByStatus(ctx, "active", "crashed")
 	if err == nil {
 		for _, d := range deps {
-			ws := s.hub.WorkloadStatuses(d.ID)
+			ws := s.hub.Workloads(d)
 			if len(ws) == 0 {
 				continue
 			}

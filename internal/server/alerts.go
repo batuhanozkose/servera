@@ -1306,7 +1306,7 @@ func (s *Server) monitorValue(ctx context.Context, m Monitor) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	ws := s.hub.WorkloadStatuses(dep.ID)
+	ws := s.hub.Workloads(dep)
 	switch m.Metric {
 	case "cpu_percent", "memory_mb", "memory_percent", "restarts":
 		if len(ws) == 0 {

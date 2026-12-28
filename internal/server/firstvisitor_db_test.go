@@ -191,7 +191,7 @@ func (f *visitFixture) agent(t *testing.T, boot string, features []string, pages
 		}
 	}()
 	deadline := time.Now().Add(10 * time.Second)
-	for len(f.s.hub.healthyContainers(f.new.ID)) == 0 {
+	for len(f.s.hub.healthyContainers(f.new)) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("the agent did not connect")
 		}
@@ -654,6 +654,7 @@ func TestFirstVisitWhileTheServerGoesDown(t *testing.T) {
 			return ws
 		}
 		hub.status[other] = protocol.NodeStatus{Workloads: of(f.old)}
+		hub.accepted[other] = map[string]bool{f.old.ID.String(): true}
 		st.Workloads = of(f.new)
 		hub.status[f.node.ID] = st
 		hub.mu.Unlock()
@@ -890,6 +891,7 @@ func TestFirstVisitWaitsForTheVersionBefore(t *testing.T) {
 					}
 				}
 				hub.status[other] = protocol.NodeStatus{Workloads: []protocol.WorkloadStatus{{Name: "old", DeploymentID: f.old.ID.String(), State: state, IP: "10.9.0.2"}}}
+				hub.accepted[other] = map[string]bool{f.old.ID.String(): true}
 				if delete(hub.agents, other); agent != nil {
 					hub.agents[other] = agent
 				}
@@ -1040,7 +1042,7 @@ func TestFirstVisitOfARollback(t *testing.T) {
 	if d.Check == nil || d.Check.Why != putBackWhy || len(d.Check.Leaks) != 1 {
 		t.Fatalf("one that was: %+v", d.Check)
 	}
-	f.exec(t, `UPDATE deployments SET status='deploying' WHERE id=$1`, d.ID)
+	f.exec(t, `UPDATE deployments SET status='deploying', node_id=$2 WHERE id=$1`, d.ID, f.node.ID)
 	f.new, _ = f.s.store.GetDeployment(t.Context(), d.ID)
 	a := f.agent(t, "1", withPageCheck, nil, same)
 	if _, is := f.watch(t); is.Status != StatusActive || a.asked.Load() != 0 || strings.Contains(f.log(t), "heck") {
@@ -1078,7 +1080,7 @@ func TestDeployAnyway(t *testing.T) {
 	}
 
 	// It goes live although the page is still broken: nobody is asked.
-	f.exec(t, `UPDATE deployments SET status='deploying' WHERE id=$1`, d.ID)
+	f.exec(t, `UPDATE deployments SET status='deploying', node_id=$2 WHERE id=$1`, d.ID, f.node.ID)
 	f.new, _ = f.s.store.GetDeployment(ctx, d.ID)
 	a := f.agent(t, "1", withPageCheck, nil, func(req protocol.CheckPagesRequest) (protocol.CheckPagesResult, error) {
 		out, _ := same(req)

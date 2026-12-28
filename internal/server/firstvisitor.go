@@ -266,7 +266,7 @@ func (d *deployer) visit(ctx context.Context, dep Deployment, v *firstVisit) boo
 	}
 	start := time.Now()
 	plan, why, err := d.srv.planVisit(ctx, dep)
-	if (v.lost >= visitPatience || v.cuts >= visitCuts) && (plan != nil || errors.Is(err, errVisitCutOff)) && d.srv.hub.holds(dep.ID) {
+	if (v.lost >= visitPatience || v.cuts >= visitCuts) && (plan != nil || errors.Is(err, errVisitCutOff)) && d.srv.hub.holds(dep) {
 		why, err = "The server did not stay connected.", nil
 	}
 	if !errors.Is(err, errVisitCutOff) {
@@ -294,7 +294,7 @@ func (d *deployer) visit(ctx context.Context, dep Deployment, v *firstVisit) boo
 	if ctx.Err() != nil {
 		return true // Servera is stopping: the next one starts over
 	}
-	if err != nil && !d.srv.hub.holds(dep.ID) {
+	if err != nil && !d.srv.hub.holds(dep) {
 		err = errVisitCutOff // an error of ours is no reason to go live where nobody is
 	}
 	if errors.Is(err, errVisitCutOff) { // the server's agent restarted, or lost its connection
@@ -302,12 +302,12 @@ func (d *deployer) visit(ctx context.Context, dep Deployment, v *firstVisit) boo
 		if visiting { // longer each time: together they are the patience
 			pause <<= v.cuts
 			v.cuts++
-		} else if !d.srv.hub.holds(dep.ID) {
+		} else if !d.srv.hub.holds(dep) {
 			pause *= 3 // it may be away for days
 		}
 		if errors.Is(err, errVisitEarly) {
 			d.visitWaits(ctx, dep, v, "the version before", "Waiting for the version before to be ready, then comparing the pages with it")
-		} else if visiting || !d.srv.hub.holds(dep.ID) {
+		} else if visiting || !d.srv.hub.holds(dep) {
 			d.visitWaits(ctx, dep, v, "its server", "Lost the connection to its server. Waiting for it, then opening the pages")
 		}
 		select {
@@ -315,7 +315,7 @@ func (d *deployer) visit(ctx context.Context, dep Deployment, v *firstVisit) boo
 			return true
 		case <-time.After(pause):
 		}
-		if d.srv.hub.holds(dep.ID) {
+		if d.srv.hub.holds(dep) {
 			v.lost += time.Since(start)
 		}
 		return true
@@ -640,11 +640,11 @@ func (s *Server) planVisit(ctx context.Context, dep Deployment) (plan *visitPlan
 	if err != nil || len(domains) == 0 {
 		return nil, "", err
 	}
-	now := s.hub.healthyContainers(dep.ID)
+	now := s.hub.healthyContainers(dep)
 	if len(now) == 0 {
 		return nil, "", errVisitCutOff // its server went away: the version before may have gone with it
 	}
-	before := s.hub.healthyContainers(prev.ID)
+	before := s.hub.healthyContainers(prev)
 	if len(before) == 0 {
 		if s.hub.unsettled(prev) {
 			return nil, "", errVisitEarly // it may well serve: nobody can say yet
@@ -754,16 +754,16 @@ func (h *Hub) speaks(ctx context.Context, nodes ...uuid.UUID) bool {
 }
 
 // healthyContainers is one healthy container of a deployment on each server that is there and has one.
-func (h *Hub) healthyContainers(deployment uuid.UUID) map[uuid.UUID]protocol.WorkloadStatus {
+func (h *Hub) healthyContainers(d Deployment) map[uuid.UUID]protocol.WorkloadStatus {
 	out := map[uuid.UUID]protocol.WorkloadStatus{}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for node, st := range h.status {
+	for node := range h.status {
 		if !h.presentLocked(node) {
 			continue
 		}
-		for _, w := range st.Workloads {
-			if w.DeploymentID == deployment.String() && w.State == protocol.StateHealthy {
+		for _, w := range h.workloadsLocked(node, d) {
+			if w.State == protocol.StateHealthy {
 				out[node] = w
 				break
 			}
@@ -773,11 +773,11 @@ func (h *Hub) healthyContainers(deployment uuid.UUID) map[uuid.UUID]protocol.Wor
 }
 
 // holds reports whether a server that is there has containers of a deployment, healthy or not.
-func (h *Hub) holds(deployment uuid.UUID) bool {
+func (h *Hub) holds(d Deployment) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for node, st := range h.status {
-		if h.presentLocked(node) && slices.ContainsFunc(st.Workloads, func(w protocol.WorkloadStatus) bool { return w.DeploymentID == deployment.String() }) {
+	for node := range h.status {
+		if h.presentLocked(node) && len(h.workloadsLocked(node, d)) > 0 {
 			return true
 		}
 	}
@@ -796,11 +796,9 @@ func (h *Hub) unsettled(d Deployment) bool {
 	if d.NodeID != nil {
 		servers[*d.NodeID] = false
 	}
-	for node, st := range h.status {
-		for _, w := range st.Workloads {
-			if w.DeploymentID == d.ID.String() {
-				servers[node] = servers[node] || w.State == protocol.StateStarting
-			}
+	for node := range h.status {
+		for _, w := range h.workloadsLocked(node, d) {
+			servers[node] = servers[node] || w.State == protocol.StateStarting
 		}
 	}
 	for node, starting := range servers {
