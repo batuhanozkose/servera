@@ -61,3 +61,10 @@ func TestValidateBlocks(t *testing.T) {
 		}
 	}
 }
+
+func TestGridFutureSince(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	if got := grid(now.Add(time.Hour), now, time.Minute); len(got) != 0 {
+		t.Fatalf("expected empty grid for future since, got %v", got)
+	}
+}

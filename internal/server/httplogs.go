@@ -247,7 +247,13 @@ func mergeHTTPMetrics(buckets []protocol.HTTPMetricBucket, since time.Time, step
 		b    protocol.HTTPMetricBucket
 		hist []int
 	}
+	if step <= 0 {
+		step = time.Minute
+	}
 	start := since.Truncate(step)
+	if now.Before(start) {
+		return HTTPMetricPoint{TS: start}, []HTTPMetricPoint{}
+	}
 	n := int(now.Sub(start)/step) + 1
 	steps := make([]acc, n)
 	total := acc{hist: make([]int, len(protocol.HTTPLatencyBoundsMS)+1)}
@@ -320,8 +326,13 @@ func (s *Server) httpMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	if time.Since(since) > 24*time.Hour {
-		since = time.Now().Add(-24 * time.Hour)
+	now := time.Now()
+	if since.After(now) {
+		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
+		return
+	}
+	if now.Sub(since) > 24*time.Hour {
+		since = now.Add(-24 * time.Hour)
 	}
 	step := time.Minute
 	if v := r.URL.Query().Get("step"); v != "" {

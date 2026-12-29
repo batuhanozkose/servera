@@ -2,6 +2,8 @@ package server
 
 import (
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -74,5 +76,21 @@ func TestListLimit(t *testing.T) {
 		if got := listLimit(asked, 30, 100); got != c.want {
 			t.Errorf("limit=%s gives %d, want %d", c.asked, got, c.want)
 		}
+	}
+}
+
+func TestMergeHTTPMetricsFutureSince(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	future := now.Add(24 * time.Hour)
+	sum, pts := mergeHTTPMetrics(nil, future, time.Minute, now)
+	if len(pts) != 0 || sum.Requests != 0 {
+		t.Fatalf("expected empty result for future since, got sum=%+v pts=%d", sum, len(pts))
+	}
+}
+
+func TestMetricWindowRejectsFutureSince(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/metrics?since=2099-01-01T00:00:00Z", nil)
+	if _, _, err := metricWindow(req); err == nil {
+		t.Fatal("expected error for future since timestamp")
 	}
 }

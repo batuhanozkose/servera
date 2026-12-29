@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -174,10 +175,14 @@ func metricWindow(r *http.Request) (time.Time, time.Duration, error) {
 	if err != nil {
 		return since, 0, err
 	}
-	if time.Since(since) > metricsRetention {
-		since = time.Now().Add(-metricsRetention)
+	now := time.Now()
+	if since.After(now) {
+		return since, 0, errors.New("since must not be in the future")
 	}
-	span := time.Since(since)
+	if now.Sub(since) > metricsRetention {
+		since = now.Add(-metricsRetention)
+	}
+	span := now.Sub(since)
 	step := time.Minute
 	switch {
 	case span > 48*time.Hour:

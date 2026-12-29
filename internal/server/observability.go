@@ -258,6 +258,10 @@ func (s *Server) observabilitySeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if since.After(time.Now()) {
+		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
+		return
+	}
 	res, err := s.series(r.Context(), r, p.ID, envID, metric, since)
 	if err != nil {
 		s.fail(w, err)
@@ -278,6 +282,9 @@ func (s *Server) series(ctx context.Context, r *http.Request, projectID, envID u
 	step := stepFor(now.Sub(since))
 	times := grid(since, now, step)
 	res := SeriesResult{Metric: observabilityMetric(metric), Since: since, Step: step.String(), Times: times, Series: []Series{}, Warnings: []string{}}
+	if len(times) == 0 {
+		return res, nil
+	}
 	svcs, err := s.presentServices(ctx, r, projectID, envID)
 	if err != nil {
 		return res, err
@@ -438,6 +445,10 @@ func (s *Server) observabilityUsage(w http.ResponseWriter, r *http.Request) {
 	since, err := parseSince(r.URL.Query().Get("since"), time.Hour)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if since.After(time.Now()) {
+		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
 		return
 	}
 	var u Usage
