@@ -177,7 +177,7 @@ func metricWindow(r *http.Request) (time.Time, time.Duration, error) {
 	}
 	now := time.Now()
 	if since.After(now) {
-		return since, 0, errors.New("since must not be in the future")
+		return since, 0, errors.New("the start of the window (since) is in the future")
 	}
 	if now.Sub(since) > metricsRetention {
 		since = now.Add(-metricsRetention)

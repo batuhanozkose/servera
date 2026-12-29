@@ -259,7 +259,7 @@ func (s *Server) observabilitySeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if since.After(time.Now()) {
-		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
+		writeError(w, http.StatusUnprocessableEntity, "the start of the window (since) is in the future")
 		return
 	}
 	res, err := s.series(r.Context(), r, p.ID, envID, metric, since)
@@ -448,7 +448,7 @@ func (s *Server) observabilityUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if since.After(time.Now()) {
-		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
+		writeError(w, http.StatusUnprocessableEntity, "the start of the window (since) is in the future")
 		return
 	}
 	var u Usage

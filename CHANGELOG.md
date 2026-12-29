@@ -19,7 +19,8 @@ How to write an entry:
 
 ### Fixed
 
-- Metrics and observability endpoints now return a validation error when `since` is in the future instead of failing the request.
+- **Charts asked for from a time in the future.** `since` in the future made the requests for metrics and observability
+  fail without an answer. They now say what is wrong. Thanks to @batuhanozkose.
 
 ## v0.1.0-rc.60 (2026-12-29)
 

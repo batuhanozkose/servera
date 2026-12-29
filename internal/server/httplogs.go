@@ -328,7 +328,7 @@ func (s *Server) httpMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	if since.After(now) {
-		writeError(w, http.StatusUnprocessableEntity, "since must not be in the future")
+		writeError(w, http.StatusUnprocessableEntity, "the start of the window (since) is in the future")
 		return
 	}
 	if now.Sub(since) > 24*time.Hour {
